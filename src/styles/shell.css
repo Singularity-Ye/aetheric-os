@@ -6372,20 +6372,22 @@ body.aetheric-os-shell-active .aos-shell.aos-hide-context-pane .aos-context-pane
 
 .aos-coupon-get-btn {
   font-size: 10px;
-  font-weight: 700;
-  color: var(--aos-gold-dark, #a96f17);
-  background: rgba(169, 111, 23, 0.08);
-  border: 1px solid rgba(169, 111, 23, 0.2);
+  font-weight: 600;
+  color: #8b550e;
+  background: rgba(255, 252, 245, 0.95);
+  border: 1px solid rgba(171, 118, 42, 0.28);
   border-radius: 4px;
   padding: 3px 8px;
   cursor: pointer;
   white-space: nowrap;
-  transition: all 0.15s ease;
+  transition: all var(--aos-dur-micro, 120ms) var(--aos-ease-paper, cubic-bezier(0.16, 1, 0.3, 1));
 }
 
 .aos-coupon-get-btn:hover {
-  background: var(--aos-gold, #a96f17);
-  color: #ffffff;
+  background: #ffffff;
+  color: var(--aos-gold, #a96f17);
+  border-color: rgba(171, 118, 42, 0.45);
+  box-shadow: 0 1px 3px rgba(169, 111, 23, 0.1);
 }
 
 .aos-hermes-input-box {
@@ -6646,10 +6648,10 @@ body.aetheric-os-shell-active .aos-shell.aos-hide-context-pane .aos-context-pane
   border-radius: 4px !important;
   border: 1px solid rgba(171, 118, 42, 0.28) !important;
   background: rgba(255, 252, 245, 0.95) !important;
-  color: var(--aos-gold-dark, #a96f17) !important;
+  color: #8b550e !important;
   cursor: pointer !important;
   flex-shrink: 0 !important;
-  transition: opacity 0.18s cubic-bezier(0.16, 1, 0.3, 1), transform 0.18s cubic-bezier(0.16, 1, 0.3, 1) !important;
+  transition: opacity 0.18s cubic-bezier(0.16, 1, 0.3, 1), transform 0.18s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.12s ease, color 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease !important;
   transform: translateX(4px) !important;
 }
 .aos-life-focus-item:hover .aos-focus-pin-btn {
@@ -6658,9 +6660,10 @@ body.aetheric-os-shell-active .aos-shell.aos-hide-context-pane .aos-context-pane
   transform: translateX(0) !important;
 }
 .aos-focus-pin-btn:hover {
-  background: var(--aos-gold, #a96f17) !important;
-  color: #ffffff !important;
-  border-color: var(--aos-gold, #a96f17) !important;
+  background: #ffffff !important;
+  color: var(--aos-gold, #a96f17) !important;
+  border-color: rgba(171, 118, 42, 0.45) !important;
+  box-shadow: 0 1px 3px rgba(169, 111, 23, 0.1) !important;
 }
 .aos-focus-pin-btn .pin-ico svg {
   width: 10px !important;
