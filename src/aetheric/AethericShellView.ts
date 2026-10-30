@@ -282,6 +282,9 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
   private navigator!: HTMLDivElement;
   private mainPane!: HTMLDivElement;
   private contextPane!: HTMLDivElement;
+  private contextPaneCollapsed = false;
+  private contextFloatingStrip: HTMLButtonElement | null = null;
+  private navigationContextToggleBtn: HTMLButtonElement | null = null;
   private indexStatus!: HTMLSpanElement;
   private commandInput!: HTMLInputElement;
   private workspaceSelect!: HTMLSelectElement;
@@ -568,6 +571,27 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
 
   getSelectedNodePath(): string | null {
     return this.selectedNode?.path ?? this.plugin.store.getSnapshot().selectedFilePath;
+  }
+
+  getSelectedNode(): KnowledgeNodeViewModel | null {
+    return this.selectedNode;
+  }
+
+  isContextPaneCollapsed(): boolean {
+    return this.contextPaneCollapsed;
+  }
+
+  toggleContextPane(force?: boolean): void {
+    this.contextPaneCollapsed = force !== undefined ? force : !this.contextPaneCollapsed;
+    this.renderContext();
+    this.atlasPage?.updateContextToggleBtn?.();
+    this.updateNavigationContextToggleBtn();
+    setTimeout(() => {
+      this.atlasPage?.onResize();
+      if (this.nativeGraphView && typeof this.nativeGraphView.onResize === "function") {
+        this.nativeGraphView.onResize();
+      }
+    }, 200);
   }
 
   /** Receive Obsidian's real file-open context instead of guessing from the
@@ -1111,7 +1135,8 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     this.lifeDashboard = null;
     this.mainPane.empty();
 
-    if (module === "navigation" || module === "knowledge") this.renderKnowledgeAtlas();
+    if (module === "navigation") this.renderNavigation();
+    else if (module === "knowledge") this.renderKnowledgeAtlas();
     else if (module === "schedule") this.renderSchedule();
     else if (module === "collection") this.renderCollection();
     else if (module === "tasks") this.renderTasks();
@@ -3475,6 +3500,27 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     const createNote = this.createWorkbenchActionButton(toolbarActions, "新建笔记", "file-plus-2", "is-primary", "在当前目录新建 Markdown 笔记");
     createNote.addEventListener("click", () => void this.openNoteEditorModal());
 
+    const isContextOpen = !this.contextPaneCollapsed && this.selectedNode !== null;
+    const toggleInfo = this.createWorkbenchActionButton(
+      toolbarActions,
+      isContextOpen ? "收起详情" : "展开详情",
+      isContextOpen ? "panel-right-close" : "panel-right-open",
+      isContextOpen ? "is-quiet" : "is-primary",
+      "展开或收起右侧笔记详情面板",
+    );
+    this.navigationContextToggleBtn = toggleInfo;
+    toggleInfo.addEventListener("click", () => {
+      if (!this.selectedNode) {
+        const folder = this.plugin.store.getSnapshot().selectedFolderPath;
+        const files = this.plugin.indexService.listFiles(folder);
+        if (files.length > 0) {
+          const firstNode = this.toNode(files[0].path);
+          if (firstNode) this.selectNode(firstNode);
+        }
+      }
+      this.toggleContextPane();
+    });
+
     const listHeader = page.createDiv({ cls: "aos-list-header" });
     listHeader.createSpan({ text: "知识节点" });
     listHeader.createSpan({ text: "单击查看上下文 · 双击在原生编辑器打开" });
@@ -3486,6 +3532,14 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
       onToggleFavorite: path => this.toggleFavorite(path),
     });
     this.refreshVirtualList();
+  }
+
+  private updateNavigationContextToggleBtn(): void {
+    if (!this.navigationContextToggleBtn) return;
+    const isContextOpen = !this.contextPaneCollapsed && this.selectedNode !== null;
+    this.navigationContextToggleBtn.setText(isContextOpen ? "收起详情" : "展开详情");
+    this.navigationContextToggleBtn.classList.toggle("is-primary", !isContextOpen);
+    this.navigationContextToggleBtn.classList.toggle("is-quiet", isContextOpen);
   }
 
   private async openNoteEditorModal(node?: KnowledgeNodeViewModel): Promise<void> {
@@ -3584,29 +3638,57 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     this.renderContext();
   }
 
+  private renderContextFloatingStrip(): void {
+    const module = this.plugin.store.getSnapshot().activeModule;
+    if (!moduleUsesContextPane(module) || !this.selectedNode || !this.root) {
+      this.removeContextFloatingStrip();
+      return;
+    }
+    if (this.contextFloatingStrip) return;
+    const strip = this.root.createEl("button", {
+      cls: "aos-context-floating-strip",
+      attr: { "aria-label": "展开笔记详情面板", title: `展开详情：${this.selectedNode.title}` }
+    });
+    const ico = strip.createSpan({ cls: "strip-ico" });
+    setIcon(ico, "panel-right-open");
+    strip.createSpan({ text: "详情" });
+    strip.addEventListener("click", () => {
+      this.toggleContextPane(false);
+    });
+    this.contextFloatingStrip = strip;
+  }
+
+  private removeContextFloatingStrip(): void {
+    if (this.contextFloatingStrip) {
+      this.contextFloatingStrip.remove();
+      this.contextFloatingStrip = null;
+    }
+  }
+
   public renderContext(): void {
     const module = this.plugin.store.getSnapshot().activeModule;
     this.applyModuleSurfacePolicy(module);
     this.contextPane.empty();
-    if (!moduleUsesContextPane(module) || (module === "navigation" && !this.selectedNode)) return;
+    if (!moduleUsesContextPane(module)) {
+      this.removeContextFloatingStrip();
+      return;
+    }
+    if (this.contextPaneCollapsed || !this.selectedNode) {
+      this.renderContextFloatingStrip();
+      return;
+    }
+    this.removeContextFloatingStrip();
+
     const header = this.contextPane.createDiv({ cls: "aos-context-header" });
     const titleRow = header.createDiv({ cls: "aos-context-title-row" });
     titleRow.createDiv({ cls: "aos-context-title", text: this.selectedNode?.title ?? "节点上下文" });
     const closeBtn = titleRow.createEl("button", {
       cls: "aos-context-close-btn",
-      attr: { "aria-label": "关闭上下文面板", title: "关闭" },
+      attr: { "aria-label": "收起详情面板", title: "收起" },
     });
     setIcon(closeBtn, "x");
     closeBtn.addEventListener("click", () => {
-      this.selectedNode = null;
-      this.renderContext();
-      this.mainPane.querySelectorAll(".aos-atlas-note-card.is-selected").forEach(el => el.classList.remove("is-selected"));
-      setTimeout(() => {
-        this.atlasPage?.onResize();
-        if (this.nativeGraphView && typeof this.nativeGraphView.onResize === "function") {
-          this.nativeGraphView.onResize();
-        }
-      }, 240);
+      this.toggleContextPane(true);
     });
     if (this.selectedNode) header.createDiv({ cls: "aos-context-path", text: this.selectedNode.path });
     else header.createDiv({ cls: "aos-context-path", text: "选择知识节点后显示真实上下文" });
@@ -6555,6 +6637,7 @@ private async renderContextPreview(parent: HTMLElement, node: KnowledgeNodeViewM
   private selectNode(node: KnowledgeNodeViewModel, pushHistory = true): void {
     const state = this.plugin.store.getSnapshot();
     this.selectedNode = node;
+    this.contextPaneCollapsed = false;
     this.plugin.store.patch({
       selectedFilePath: node.path,
       workspaceHistory: {
@@ -6563,6 +6646,8 @@ private async renderContextPreview(parent: HTMLElement, node: KnowledgeNodeViewM
       },
     });
     this.renderContext();
+    this.atlasPage?.updateContextToggleBtn?.();
+    this.updateNavigationContextToggleBtn();
     this.plugin.logBus.append("info", "navigation.node", `选择知识节点：${node.path}`);
     if (pushHistory) this.recordHistoryState(true);
   }
@@ -6687,7 +6772,9 @@ private async renderContextPreview(parent: HTMLElement, node: KnowledgeNodeViewM
   private applyModuleSurfacePolicy(module = this.plugin.store.getSnapshot().activeModule): void {
     if (!this.root) return;
     this.root.dataset.aosModule = module;
-    const contextVisible = moduleUsesContextPane(module) && (module !== "navigation" || this.selectedNode !== null);
+    const moduleAllows = moduleUsesContextPane(module);
+    const hasNode = this.selectedNode !== null;
+    const contextVisible = moduleAllows && hasNode && !this.contextPaneCollapsed;
     this.root.classList.toggle("aos-hide-context-pane", !contextVisible);
     this.contextPane?.setAttribute("aria-hidden", contextVisible ? "false" : "true");
   }

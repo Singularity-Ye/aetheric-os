@@ -38,6 +38,7 @@ export class AtlasPage {
   private isStreamCollapsed = false;
   private graphToolsEl: HTMLElement | null = null;
   private streamToggleBtn: HTMLButtonElement | null = null;
+  private contextToggleBtn: HTMLButtonElement | null = null;
 
   constructor(private context: AtlasPageContext) {}
 
@@ -118,6 +119,33 @@ export class AtlasPage {
     toolsEl.prepend(this.streamToggleBtn);
   }
 
+  public updateContextToggleBtn(toolsEl = this.graphToolsEl, folderPath = this.currentFolderPath): void {
+    if (!toolsEl || !folderPath) return;
+    if (this.contextToggleBtn) {
+      this.contextToggleBtn.remove();
+      this.contextToggleBtn = null;
+    }
+    const isContextOpen = !this.context.shell.isContextPaneCollapsed() && this.context.shell.getSelectedNode() !== null;
+    this.contextToggleBtn = AosUI.button(toolsEl, {
+      label: isContextOpen ? "◨ 收起信息" : "◨ 节点信息",
+      icon: isContextOpen ? "panel-right-close" : "panel-right-open",
+      isActive: isContextOpen,
+      variant: isContextOpen ? "secondary" : "primary",
+      title: isContextOpen ? "收起右侧节点详情面板" : "展开右侧节点详情面板",
+      onClick: () => {
+        if (!this.context.shell.getSelectedNode()) {
+          const files = this.context.plugin.indexService.listFiles(folderPath);
+          if (files.length > 0) {
+            const firstNode = this.context.toNode(files[0].path);
+            if (firstNode) this.context.selectNode(firstNode);
+          }
+        }
+        this.context.shell.toggleContextPane();
+        this.updateContextToggleBtn(toolsEl, folderPath);
+      },
+    });
+  }
+
   private renderNoteStream(parent: HTMLElement, folderPath: string): void {
     const state = this.context.plugin.store.getSnapshot();
 
@@ -185,6 +213,7 @@ export class AtlasPage {
               }
             }
             listContainer.querySelectorAll(".aos-atlas-note-card").forEach(el => el.classList.remove("is-selected"));
+            this.updateContextToggleBtn();
           },
           onDblClick: () => void this.context.openNode(node),
           onContextMenu: event => {
@@ -263,7 +292,10 @@ export class AtlasPage {
       });
     }
 
-    // 5. Native Obsidian Graph Canvas Host
+    // 5. Context Details Pane Toggle Button
+    this.updateContextToggleBtn(toolsEl, folderPath);
+
+    // 6. Native Obsidian Graph Canvas Host
     const canvasHost = parent.createDiv({ cls: "aos-atlas-canvas-host" });
     const seedPath = (state.selectedFilePath && rawData.nodes.some((n: any) => n.path === state.selectedFilePath))
       ? state.selectedFilePath

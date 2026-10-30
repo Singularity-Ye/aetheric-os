@@ -6741,3 +6741,55 @@ body.aetheric-os-shell-active .aos-shell.aos-hide-context-pane .aos-context-pane
   width: 13px !important;
   height: 13px !important;
 }
+
+/* ========================================================================= */
+/* 右侧笔记详情上下文面板 · 悬浮展开拉手条 (Floating Strip Handle)          */
+/* ========================================================================= */
+.aos-context-floating-strip {
+  position: absolute !important;
+  right: 0 !important;
+  top: 50% !important;
+  transform: translateY(-50%) !important;
+  z-index: 80 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 5px !important;
+  padding: 8px 6px 8px 8px !important;
+  writing-mode: vertical-rl !important;
+  text-orientation: mixed !important;
+  border-top-left-radius: 8px !important;
+  border-bottom-left-radius: 8px !important;
+  border-top-right-radius: 0 !important;
+  border-bottom-right-radius: 0 !important;
+  background: linear-gradient(180deg, #fffdf8 0%, #faefe0 100%) !important;
+  border: 1px solid rgba(169, 111, 23, 0.35) !important;
+  border-right: none !important;
+  color: #8b550e !important;
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  letter-spacing: 2px !important;
+  cursor: pointer !important;
+  box-shadow: -2px 2px 8px rgba(169, 111, 23, 0.12) !important;
+  transition: all var(--aos-dur-micro, 120ms) var(--aos-ease-paper, cubic-bezier(0.16, 1, 0.3, 1)) !important;
+}
+
+.aos-context-floating-strip:hover {
+  background: #ffffff !important;
+  color: var(--aos-gold, #a96f17) !important;
+  border-color: rgba(169, 111, 23, 0.6) !important;
+  box-shadow: -4px 3px 12px rgba(169, 111, 23, 0.2) !important;
+  padding-left: 11px !important;
+}
+
+.aos-context-floating-strip .strip-ico {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  margin-bottom: 4px !important;
+}
+
+.aos-context-floating-strip .strip-ico svg {
+  width: 14px !important;
+  height: 14px !important;
+  stroke-width: 2.2 !important;
+}
