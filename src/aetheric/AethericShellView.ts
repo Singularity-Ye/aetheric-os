@@ -7822,9 +7822,29 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
 
   private static lifeDashboardMemCache: { weather: any; focusItems: any[]; foodChoice: string; todos: any[]; cloudSnapshot: any } | null = null;
 
+  private getLifeDashboardCache(): { weather: any; focusItems: any[]; foodChoice: string; todos: any[]; cloudSnapshot: any } | null {
+    if (AethericShellView.lifeDashboardMemCache) return AethericShellView.lifeDashboardMemCache;
+    try {
+      const raw = localStorage.getItem("aos_life_dashboard_cache");
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        AethericShellView.lifeDashboardMemCache = parsed;
+        return parsed;
+      }
+    } catch {}
+    return null;
+  }
+
+  private saveLifeDashboardCache(data: any): void {
+    AethericShellView.lifeDashboardMemCache = data;
+    try {
+      localStorage.setItem("aos_life_dashboard_cache", JSON.stringify(data));
+    } catch {}
+  }
+
   private renderLifeDashboard(parent: HTMLElement): void {
     const grid = parent.createDiv({ cls: "aos-life-grid" });
-    const cached = AethericShellView.lifeDashboardMemCache;
+    const cached = this.getLifeDashboardCache();
 
     const statusCard = grid.createDiv({ cls: `aos-panel aos-life-status-card ${cached ? "" : "is-loading"}` });
     const todoCard = grid.createDiv({ cls: `aos-panel aos-life-todo-card ${cached ? "" : "is-loading"}` });
@@ -7832,7 +7852,7 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     this.lifeDashboard = { statusCard, todoCard };
 
     if (cached) {
-      // 0毫秒秒级呈现，绝不无谓等待转圈
+      // 即使初次冷启动，直接使用持久化快照 0 毫秒秒级呈现，绝不无谓等待转圈
       this.populateLifeStatus(statusCard, cached.weather, cached.focusItems, cached.foodChoice);
       this.populateLifeBotHub(todoCard, cached.todos);
       // 后台静默刷新
@@ -7857,7 +7877,7 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
       this.cloudBotService.loadSnapshot(),
     ]).then(([weather, focusItems, foodChoice, todos, cloudSnapshot]) => {
       if (tx !== this.lifeRefreshTx || !dashboard.statusCard.isConnected || !dashboard.todoCard.isConnected) return;
-      AethericShellView.lifeDashboardMemCache = { weather, focusItems, foodChoice, todos, cloudSnapshot };
+      this.saveLifeDashboardCache({ weather, focusItems, foodChoice, todos, cloudSnapshot });
       this.cloudBotSnapshot = cloudSnapshot;
       this.populateLifeStatus(dashboard.statusCard, weather, focusItems, foodChoice);
       this.populateLifeBotHub(dashboard.todoCard, todos);

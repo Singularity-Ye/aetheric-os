@@ -737,9 +737,13 @@ ${content}
     const typingIndicator = this.messageListEl.createDiv({
       cls: "aos-hermes-msg-assistant aos-hermes-typing",
     });
-    const typingSpan = typingIndicator.createSpan();
-    setIcon(typingSpan, "loader");
-    typingIndicator.createSpan({ text: " Hermes 正在深入思考与执行工造..." });
+    const typingIcon = typingIndicator.createSpan({ cls: "aos-typing-icon" });
+    setIcon(typingIcon, "sparkles");
+    typingIndicator.createSpan({ cls: "aos-typing-text", text: "蛤蟆祥正在深入推演与执行工造" });
+    const dots = typingIndicator.createSpan({ cls: "aos-typing-dots" });
+    dots.createSpan({ cls: "aos-typing-dot" });
+    dots.createSpan({ cls: "aos-typing-dot" });
+    dots.createSpan({ cls: "aos-typing-dot" });
 
     try {
       const response = await this.hermes.sendMessage(this.activeSessionId, text);

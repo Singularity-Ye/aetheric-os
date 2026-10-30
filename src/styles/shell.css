@@ -6504,10 +6504,66 @@ body.aetheric-os-shell-active .aos-shell.aos-hide-context-pane .aos-context-pane
 }
 
 .aos-hermes-typing {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  opacity: 0.85;
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+  padding: 8px 14px !important;
+  border-radius: 12px !important;
+  background: rgba(169, 111, 23, 0.06) !important;
+  border: 1px dashed rgba(169, 111, 23, 0.3) !important;
+  animation: aosTypingGlow 2.5s ease-in-out infinite !important;
+}
+
+.aos-typing-icon {
+  display: inline-flex !important;
+  color: var(--aos-gold, #a96f17) !important;
+}
+
+.aos-typing-icon svg {
+  width: 15px !important;
+  height: 15px !important;
+  animation: aosIconSpin 3s linear infinite !important;
+}
+
+.aos-typing-text {
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  color: var(--aos-gold-dark, #8b550e) !important;
+}
+
+.aos-typing-dots {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 4px !important;
+  margin-left: 2px !important;
+}
+
+.aos-typing-dot {
+  width: 4px !important;
+  height: 4px !important;
+  border-radius: 50% !important;
+  background: var(--aos-gold, #a96f17) !important;
+  animation: aosBounceDot 1.4s ease-in-out infinite both !important;
+}
+
+.aos-typing-dot:nth-child(1) { animation-delay: -0.32s !important; }
+.aos-typing-dot:nth-child(2) { animation-delay: -0.16s !important; }
+.aos-typing-dot:nth-child(3) { animation-delay: 0s !important; }
+
+@keyframes aosIconSpin {
+  0% { transform: rotate(0deg) scale(0.95); opacity: 0.8; }
+  50% { transform: rotate(180deg) scale(1.1); opacity: 1; }
+  100% { transform: rotate(360deg) scale(0.95); opacity: 0.8; }
+}
+
+@keyframes aosBounceDot {
+  0%, 80%, 100% { transform: scale(0.6); opacity: 0.4; }
+  40% { transform: scale(1.2) translateY(-2px); opacity: 1; }
+}
+
+@keyframes aosTypingGlow {
+  0%, 100% { box-shadow: 0 0 0 rgba(169, 111, 23, 0); }
+  50% { box-shadow: 0 0 8px rgba(169, 111, 23, 0.15); }
 }
 
 /* --------------------------------------------------------------------------
@@ -6958,10 +7014,11 @@ body.aetheric-os-shell-active .aos-shell.aos-hide-context-pane .aos-context-pane
 }
 
 .aos-doc-switch-pill.is-active {
-  background: #a96f17 !important;
-  border-color: #a96f17 !important;
-  color: #ffffff !important;
+  background: rgba(169, 111, 23, 0.12) !important;
+  border-color: var(--aos-gold, #a96f17) !important;
+  color: var(--aos-gold-dark, #8b550e) !important;
   font-weight: 700 !important;
+  box-shadow: 0 1px 4px rgba(169, 111, 23, 0.1) !important;
 }
 
 /* Document Body Markdown Typography */
