@@ -605,7 +605,6 @@ export class PlanLedgerService {
   async deletePlanItem(item: PlanItem): Promise<void> {
     return this.serializeMutation(async () => {
       const state = await this.loadLedgerState();
-      if (state.deleted.has(item.item_id)) return;
       let current = item;
       if (item.source.channel === "plan_ledger") {
         current = this.requirePlanItemFromState(item.item_id, state);
@@ -620,13 +619,31 @@ export class PlanLedgerService {
         event_type: "plan_deleted",
         actor: { kind: "user", id: "local-user" },
         source: { surface: "workbench", operation: "plan_delete" },
-        payload: { item_id: current.item_id },
+        payload: { item_id: current.item_id, title: current.title },
         requires_confirmation: false,
         idempotency_key: `plan_deleted:${current.item_id}`,
         created_at: timestamp,
       };
       await this.appendEvent(eventPath, event);
       await this.syncSourceNoteLifecycle(normalizeSourceNotePath(current.source_note?.path), "candidate");
+
+      // 彻底消除底层的 legacy checklist 幽灵行
+      const legacyPath = current.source?.legacy_path || TODO_PATH;
+      if (legacyPath && legacyPath.endsWith(".md")) {
+        try {
+          const file = this.app.vault.getAbstractFileByPath(legacyPath);
+          if (file instanceof TFile) {
+            const content = await this.app.vault.read(file);
+            const lines = content.split(/\r?\n/);
+            const nextLines = lines.filter(l => !l.includes(current.title));
+            if (nextLines.length !== lines.length) {
+              await this.app.vault.modify(file, nextLines.join("\n"));
+            }
+          }
+        } catch (e) {
+          console.warn("[PlanLedger] Failed to prune legacy markdown line:", e);
+        }
+      }
     });
   }
 

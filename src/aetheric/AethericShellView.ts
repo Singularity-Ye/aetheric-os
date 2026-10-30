@@ -2281,14 +2281,10 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
 
   private openInspirationRecycleModal(file: KnowledgeNodeViewModel): void {
     if (this.isInspirationRecycleBinPath(file.path)) {
-      new Notice("这条笔记已在工作台回收站中。请从回收站恢复或彻底删除。");
+      new Notice("这条笔记已在工作台回收站中。");
       return;
     }
-    new NoteDeleteModal(this.app, file.title, () => this.moveInspirationToRecycleBin(file), {
-      heading: "移入工作台回收站",
-      warning: `确定将「${file.title}」移入工作台回收站吗？可在回收站恢复；不会立即调用系统回收站或永久删除。`,
-      confirmLabel: "移入工作台回收站",
-    }).open();
+    void this.moveInspirationToRecycleBin(file);
   }
 
   private async moveInspirationToRecycleBin(node: KnowledgeNodeViewModel): Promise<void> {
@@ -3313,14 +3309,32 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
         { label: "彻底删除", icon: "trash", danger: true, run: () => this.openPermanentDeleteModal(file) },
       ];
       return actions;
-    }, "回收站为空：只有点击“回收站”操作后真正移入的灵感笔记会出现在这里。");
+    }, "回收站为空：只有点击“回收站”操作后真正移入的灵感笔记会出现在这里。", true);
     this.renderRecycleBinSection(panel, "已归档灵感", "archive", archivedFiles, file => {
       const actions = [
         { label: "打开", icon: "external-link", run: () => void this.openNode(file) },
         { label: "恢复灵感", icon: "rotate-ccw", run: () => void this.updateInspirationStatus(file, "candidate") },
+        { label: "移入回收站", icon: "trash-2", run: () => void this.moveInspirationToRecycleBin(file) },
+        { label: "彻底删除", icon: "trash", danger: true, run: () => this.openPermanentDeleteModal(file) },
       ];
       return actions;
     }, "暂无已归档灵感。");
+  }
+
+  private async emptyRecycleBin(files: KnowledgeNodeViewModel[]): Promise<void> {
+    if (!files.length) return;
+    try {
+      for (const f of files) {
+        const abstractFile = this.app.vault.getAbstractFileByPath(f.path);
+        if (abstractFile) {
+          await this.app.vault.delete(abstractFile, true);
+        }
+      }
+      new Notice(`已彻底清空回收站（已清理 ${files.length} 篇笔记）`);
+      this.renderMain();
+    } catch (e) {
+      new Notice(`清空回收站失败：${e instanceof Error ? e.message : String(e)}`);
+    }
   }
 
   private renderRecycleBinSection(
@@ -3330,13 +3344,24 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     files: KnowledgeNodeViewModel[],
     buildActions: (file: KnowledgeNodeViewModel) => Array<{ label: string; icon: string; danger?: boolean; run: () => void }>,
     emptyText: string,
+    allowEmptyAll = false,
   ): void {
     const section = parent.createDiv({ cls: "aos-inspiration-recycle-section" });
     const heading = section.createDiv({ cls: "aos-inspiration-recycle-heading" });
-    const icon = heading.createSpan({ cls: "aos-inspiration-recycle-heading-icon" });
+    const titleGroup = heading.createDiv({ cls: "aos-inspiration-recycle-title-group", attr: { style: "display: flex; align-items: center; gap: 8px;" } });
+    const icon = titleGroup.createSpan({ cls: "aos-inspiration-recycle-heading-icon" });
     setIcon(icon, iconName);
-    heading.createSpan({ cls: "aos-panel-title", text: title });
-    heading.createSpan({ cls: "aos-inspiration-month-count", text: `${files.length} 条` });
+    titleGroup.createSpan({ cls: "aos-panel-title", text: title });
+    titleGroup.createSpan({ cls: "aos-inspiration-month-count", text: `${files.length} 条` });
+
+    if (allowEmptyAll && files.length > 0) {
+      const emptyBtn = heading.createEl("button", {
+        cls: "aos-btn aos-btn-danger aos-btn-compact",
+        text: "一键清空回收站",
+        attr: { style: "margin-left: auto; font-size: 11px; padding: 3px 8px;" }
+      });
+      emptyBtn.addEventListener("click", () => void this.emptyRecycleBin(files));
+    }
     if (!files.length) {
       section.createDiv({ cls: "aos-empty-state", text: emptyText });
       return;
@@ -7603,25 +7628,27 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
       return cache.data;
     }
     try {
-      const response = await requestUrl({
+      const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error("weather_timeout")), 1500));
+      const fetchPromise = requestUrl({
         url: "https://wttr.in/Hangzhou?format=j1",
         method: "GET",
         contentType: "application/json",
         throw: false,
       });
-      if (response.status === 200) {
+      const response: any = await Promise.race([fetchPromise, timeoutPromise]);
+      if (response && response.status === 200) {
         let data = response.json;
         if (typeof data === "string") {
           try { data = JSON.parse(data); } catch(e) {}
         }
         if (data && data.current_condition) {
           this.plugin.settings.weatherCache = { data, timestamp: now };
-          await this.plugin.saveSettings();
+          void this.plugin.saveSettings();
           return data;
         }
       }
     } catch (e) {
-      console.warn("Failed to fetch weather from wttr.in", e);
+      // 容错降级，不阻塞界面渲染
     }
     return cache ? cache.data : null;
   }
@@ -7793,19 +7820,31 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     return random.replace(/\*\*/g, "").replace(/📍/g, "").replace(/#美食\/待探/g, "").trim();
   }
 
+  private static lifeDashboardMemCache: { weather: any; focusItems: any[]; foodChoice: string; todos: any[]; cloudSnapshot: any } | null = null;
+
   private renderLifeDashboard(parent: HTMLElement): void {
     const grid = parent.createDiv({ cls: "aos-life-grid" });
-    const statusCard = grid.createDiv({ cls: "aos-panel aos-life-status-card is-loading" });
-    const todoCard = grid.createDiv({ cls: "aos-panel aos-life-todo-card is-loading" });
+    const cached = AethericShellView.lifeDashboardMemCache;
 
-    statusCard.createDiv({ cls: "aos-spinner-small" });
-    todoCard.createDiv({ cls: "aos-spinner-small" });
+    const statusCard = grid.createDiv({ cls: `aos-panel aos-life-status-card ${cached ? "" : "is-loading"}` });
+    const todoCard = grid.createDiv({ cls: `aos-panel aos-life-todo-card ${cached ? "" : "is-loading"}` });
 
     this.lifeDashboard = { statusCard, todoCard };
-    this.refreshLifeDashboard();
+
+    if (cached) {
+      // 0毫秒秒级呈现，绝不无谓等待转圈
+      this.populateLifeStatus(statusCard, cached.weather, cached.focusItems, cached.foodChoice);
+      this.populateLifeBotHub(todoCard, cached.todos);
+      // 后台静默刷新
+      void this.refreshLifeDashboard(true);
+    } else {
+      statusCard.createDiv({ cls: "aos-spinner-small" });
+      todoCard.createDiv({ cls: "aos-spinner-small" });
+      this.refreshLifeDashboard(false);
+    }
   }
 
-  private refreshLifeDashboard(): void {
+  private refreshLifeDashboard(silent = false): void {
     const dashboard = this.lifeDashboard;
     if (!dashboard || !dashboard.statusCard.isConnected || !dashboard.todoCard.isConnected) return;
     const tx = ++this.lifeRefreshTx;
@@ -7818,18 +7857,20 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
       this.cloudBotService.loadSnapshot(),
     ]).then(([weather, focusItems, foodChoice, todos, cloudSnapshot]) => {
       if (tx !== this.lifeRefreshTx || !dashboard.statusCard.isConnected || !dashboard.todoCard.isConnected) return;
+      AethericShellView.lifeDashboardMemCache = { weather, focusItems, foodChoice, todos, cloudSnapshot };
       this.cloudBotSnapshot = cloudSnapshot;
       this.populateLifeStatus(dashboard.statusCard, weather, focusItems, foodChoice);
       this.populateLifeBotHub(dashboard.todoCard, todos);
     }).catch(err => {
       if (tx !== this.lifeRefreshTx || !dashboard.statusCard.isConnected || !dashboard.todoCard.isConnected) return;
-      console.error("Failed to load life dashboard data", err);
-      dashboard.statusCard.classList.remove("is-loading");
-      dashboard.statusCard.empty();
-      dashboard.statusCard.createDiv({ text: "生活数据加载失败", cls: "aos-panel-note" });
-      dashboard.todoCard.classList.remove("is-loading");
-      dashboard.todoCard.empty();
-      dashboard.todoCard.createDiv({ text: "待办数据加载失败", cls: "aos-panel-note" });
+      if (!silent) {
+        dashboard.statusCard.classList.remove("is-loading");
+        dashboard.statusCard.empty();
+        dashboard.statusCard.createDiv({ text: "生活数据加载失败", cls: "aos-panel-note" });
+        dashboard.todoCard.classList.remove("is-loading");
+        dashboard.todoCard.empty();
+        dashboard.todoCard.createDiv({ text: "待办数据加载失败", cls: "aos-panel-note" });
+      }
     });
   }
 
