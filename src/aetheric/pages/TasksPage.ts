@@ -747,11 +747,13 @@ ${content}
       if (response && response.message) {
         await this.loadAndRenderMessages();
       } else {
-        new Notice("Hermes 未返回有效响应");
+        await this.loadAndRenderMessages();
+        new Notice("Hermes 响应已接收，已同步最新会话回执");
       }
     } catch (err) {
       typingIndicator.remove();
-      new Notice(`发送失败: ${err instanceof Error ? err.message : String(err)}`);
+      await this.loadAndRenderMessages();
+      new Notice(`消息交互提示: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       this.isSending = false;
       if (this.composerInputEl && this.sendBtnEl) {

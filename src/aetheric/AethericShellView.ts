@@ -257,7 +257,7 @@ const INBOX_SOURCE_LABELS: Record<string, { id: string; label: string; icon: str
   "其他": { id: "other", label: "其他网页", icon: "globe-2" },
 };
 
-type ContextTab = "overview" | "relations" | "preview";
+type ContextTab = "overview" | "outline" | "relations" | "preview";
 
 interface NoteEditorDraft {
   path: string;
@@ -703,7 +703,7 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
   restoreNavigationSnapshot(snapshot: AethericShellHistorySnapshot): void {
     const activeModule = snapshot.activeModule as AethericModule;
     const contextTab = snapshot.contextTab as ContextTab;
-    this.contextTab = contextTab;
+    this.contextTab = contextTab === "preview" ? "outline" : contextTab;
     if (["current-file", "current-folder", "current-workspace", "current-tag", "vault"].includes(snapshot.graphScope ?? "")) {
       this.graphScope = snapshot.graphScope as GraphScope;
     }
@@ -3900,11 +3900,14 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     if (this.selectedNode) header.createDiv({ cls: "aos-context-path", text: this.selectedNode.path });
     else header.createDiv({ cls: "aos-context-path", text: "选择知识节点后显示真实上下文" });
 
-    if (!(["overview", "relations", "preview"] as string[]).includes(this.contextTab)) {
+    if (!(["overview", "outline", "relations", "preview"] as string[]).includes(this.contextTab)) {
       this.contextTab = "overview";
     }
+    if (this.contextTab === "preview") {
+      this.contextTab = "outline";
+    }
     const tabs = this.contextPane.createDiv({ cls: "aos-context-tabs" });
-    const tabItems: Array<[ContextTab, string]> = [["overview", "概览"], ["relations", "关联"], ["preview", "预览"]];
+    const tabItems: Array<[ContextTab, string]> = [["overview", "概览"], ["outline", "目录"], ["relations", "关联"]];
     for (const [id, label] of tabItems) {
       const button = tabs.createEl("button", { text: label });
       button.classList.toggle("is-active", this.contextTab === id);
@@ -3922,8 +3925,8 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
       return;
     }
     if (this.contextTab === "overview") this.renderContextOverview(body, this.selectedNode);
+    if (this.contextTab === "outline") void this.renderContextOutline(body, this.selectedNode);
     if (this.contextTab === "relations") this.renderContextRelations(body, this.selectedNode);
-    if (this.contextTab === "preview") void this.renderContextPreview(body, this.selectedNode);
 
     const actions = this.contextPane.createDiv({ cls: "aos-context-actions" });
     const open = this.createWorkbenchActionButton(actions, "打开", "external-link", "is-quiet", "在 Obsidian 编辑器打开笔记");
@@ -4195,38 +4198,89 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     }
   }
 
-private async renderContextPreview(parent: HTMLElement, node: KnowledgeNodeViewModel): Promise<void> {
-    const card = parent.createDiv({ cls: "aos-context-card" });
-    card.addClass("aos-markdown-preview");
+  private async renderContextOutline(parent: HTMLElement, node: KnowledgeNodeViewModel): Promise<void> {
+    const card = parent.createDiv({ cls: "aos-context-card aos-context-outline" });
     const file = this.app.vault.getAbstractFileByPath(node.path);
     if (!(file instanceof TFile) || file.extension !== "md") {
-      card.createDiv({ cls: "aos-empty-state", text: "该节点不是 Markdown 文件，无法生成正文预览。" });
+      card.createDiv({ cls: "aos-empty-state", text: "该节点非 Markdown 文件，无法提取篇章大纲。" });
       return;
     }
-    const loading = card.createDiv({ cls: "aos-empty-state", text: "正在渲染正文预览…" });
-    try {
-      const markdown = await this.app.vault.cachedRead(file);
-      if (this.selectedNode?.path !== node.path || this.contextTab !== "preview") return;
-      loading.remove();
-      await MarkdownRenderer.render(this.app, markdown, card, file.path, this);
-      this.registerDomEvent(card, "mouseover", (event) => {
-        const target = event.target as HTMLElement;
-        if (target.tagName === "A" && target.hasClass("internal-link")) {
-          const linktext = target.getAttribute("data-href") || target.getAttribute("href");
-          if (linktext) {
-            this.app.workspace.trigger("hover-link", {
-              event,
-              source: "aetheric-os",
-              hoverParent: this,
-              targetEl: target,
-              linktext: linktext,
-              sourcePath: node.path,
+
+    let headings = this.app.metadataCache.getFileCache(file)?.headings;
+    if (!headings || headings.length === 0) {
+      try {
+        const markdown = await this.app.vault.cachedRead(file);
+        const lines = markdown.split(/\r?\n/);
+        const parsedHeadings: Array<{ heading: string; level: number }> = [];
+        for (const line of lines) {
+          const m = line.match(/^(#{1,6})\s+(.*)$/);
+          if (m) {
+            parsedHeadings.push({
+              level: m[1].length,
+              heading: m[2].trim(),
+            });
+          }
+        }
+        if (parsedHeadings.length > 0) {
+          headings = parsedHeadings as any;
+        }
+      } catch {
+        // fallback
+      }
+    }
+
+    if (!headings || headings.length === 0) {
+      const empty = card.createDiv({ cls: "aos-empty-state aos-outline-empty" });
+      const emptyIcon = empty.createSpan({ cls: "empty-icon" });
+      setIcon(emptyIcon, "list-ordered");
+      empty.createDiv({ text: "本文暂无层级标题 (H1~H6)" });
+      empty.createDiv({ cls: "aos-empty-hint", text: "编辑正文添加 # 一级标题 或 ## 二级标题 即可生成篇章目录树" });
+      return;
+    }
+
+    const headBar = card.createDiv({ cls: "aos-outline-bar" });
+    const countSpan = headBar.createSpan({ cls: "aos-outline-count" });
+    const listIco = countSpan.createSpan({ cls: "bar-icon" });
+    setIcon(listIco, "list-tree");
+    countSpan.createSpan({ text: `全书纲目 · ${headings.length} 节` });
+
+    headBar.createSpan({ cls: "aos-outline-hint", text: "点击直接平滑跳读" });
+
+    const list = card.createDiv({ cls: "aos-outline-list" });
+    for (let i = 0; i < headings.length; i++) {
+      const h = headings[i];
+      const cleanTitle = h.heading.replace(/[#*`~\[\]]/g, "").trim() || h.heading;
+      const item = list.createEl("button", {
+        cls: `aos-outline-item depth-${h.level}`,
+      });
+
+      item.createSpan({ cls: `aos-outline-badge level-${h.level}`, text: `H${h.level}` });
+      item.createSpan({ cls: "aos-outline-title", text: cleanTitle });
+
+      item.addEventListener("click", () => {
+        list.querySelectorAll(".aos-outline-item").forEach(el => el.classList.remove("is-active"));
+        item.classList.add("is-active");
+
+        const readerBody = document.querySelector(".aos-doc-body");
+        if (readerBody) {
+          const headerTags = Array.from(readerBody.querySelectorAll("h1, h2, h3, h4, h5, h6")) as HTMLElement[];
+          const matched = headerTags.find(el => {
+            const elText = el.textContent?.replace(/[#*`~\[\]]/g, "").trim() || "";
+            return elText === cleanTitle || elText.includes(cleanTitle) || cleanTitle.includes(elText);
+          }) || headerTags[i];
+
+          if (matched) {
+            matched.scrollIntoView({ behavior: "smooth", block: "start" });
+            matched.classList.remove("aos-heading-target-active");
+            window.requestAnimationFrame(() => {
+              matched.classList.add("aos-heading-target-active");
+              setTimeout(() => {
+                matched.classList.remove("aos-heading-target-active");
+              }, 1800);
             });
           }
         }
       });
-    } catch (error) {
-      loading.setText(`预览失败：${error instanceof Error ? error.message : String(error)}`);
     }
   }
 
