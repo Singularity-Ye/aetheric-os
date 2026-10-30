@@ -1117,7 +1117,9 @@
   position: relative;
   overflow: hidden;
   min-height: 0;
-  contain: layout size;
+  contain: strict;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .aos-atlas-canvas-host canvas {
@@ -1125,6 +1127,4 @@
   width: 100%;
   height: 100%;
   touch-action: none;
-  transform: translateZ(0);
-  will-change: transform;
 }
