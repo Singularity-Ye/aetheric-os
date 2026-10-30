@@ -55,7 +55,6 @@ import type {
 import { sortImageGovernanceCandidates } from "./ImageGovernanceService";
 import { CloudBotService, type CloudBotSnapshot } from "./services/CloudBotService";
 import type { CreatePlanItemInput, PlanItem, PlanItemKind, PlanTodaySnapshot, UpdatePlanItemPatch } from "./PlanLedgerService";
-import { VirtualFileList } from "./VirtualFileList";
 import {
   buildWorkspaceRelationGraph,
   buildWorkspaceSemanticGraph,
@@ -288,7 +287,6 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
   private indexStatus!: HTMLSpanElement;
   private commandInput!: HTMLInputElement;
   private workspaceSelect!: HTMLSelectElement;
-  private virtualList: VirtualFileList | null = null;
   private logDock: LogDock | null = null;
   private unsubscribeIndex: (() => void) | null = null;
   private unsubscribeHamasxiang: (() => void) | null = null;
@@ -376,7 +374,6 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     navigator: false,
     main: false,
     context: false,
-    virtualList: false,
   };
   private currentRenderId = 0;
   private overviewPage: HTMLDivElement | null = null;
@@ -483,14 +480,12 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
           navigator: navigatorChanged,
           main: mainChanged,
           context: contextChanged,
-          virtualList: listChanged,
         });
         return;
       }
       this.updateIndexStatus();
       if (navigatorChanged) this.renderNavigator();
       if (state.activeModule === "overview" && mainChanged) this.renderOverview();
-      if (listChanged) this.refreshVirtualList();
       if (state.activeModule === "knowledge" && mainChanged) this.scheduleKnowledgeGraphRefresh();
       if (contextChanged) this.renderContext();
     });
@@ -545,8 +540,6 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     this.canvasGraph = null;
     this.disposeInboxGraphRuntime();
     this.disposeNativeGraphView();
-    this.virtualList?.destroy();
-    this.virtualList = null;
     this.logDock?.destroy();
     this.logDock = null;
     this.unsubscribeIndex?.();
@@ -626,14 +619,13 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     if (!this.isShellActive()) return;
     const activationStartedAt = performance.now();
     const pending = this.deferredSurfaceRefresh;
-    this.deferredSurfaceRefresh = { navigator: false, main: false, context: false, virtualList: false };
+    this.deferredSurfaceRefresh = { navigator: false, main: false, context: false };
     const activeModule = this.plugin.store.getSnapshot().activeModule;
-    const dirtySurfaces = (["navigator", "main", "context", "virtualList"] as const)
+    const dirtySurfaces = (["navigator", "main", "context"] as const)
       .filter(surface => pending[surface]);
     this.updateIndexStatus();
     if (pending.navigator) this.renderNavigator();
     if (pending.main) this.renderMain();
-    else if (pending.virtualList) this.refreshVirtualList();
     if (pending.context) this.renderContext();
     const syncMs = performance.now() - activationStartedAt;
 
@@ -666,7 +658,6 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     this.deferredSurfaceRefresh.navigator ||= patch.navigator === true;
     this.deferredSurfaceRefresh.main ||= patch.main === true;
     this.deferredSurfaceRefresh.context ||= patch.context === true;
-    this.deferredSurfaceRefresh.virtualList ||= patch.virtualList === true;
   }
 
   private captureActiveDocumentFolder(file: TFile | null): string | undefined {
@@ -738,7 +729,6 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
         },
       },
     }, false);
-    if (node) this.virtualList?.focusPath(node.path);
 
     if (activeModule !== this.plugin.store.getSnapshot().activeModule) {
       this.switchModule(activeModule, false);
@@ -1112,8 +1102,6 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     this.collectionRenderToken += 1;
     this.scheduleRenderToken += 1;
     this.disposeInboxGraphRuntime();
-    this.virtualList?.destroy();
-    this.virtualList = null;
     const module = this.plugin.store.getSnapshot().activeModule;
     this.applyModuleSurfacePolicy(module);
 
@@ -3997,7 +3985,6 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
             this.switchModule("navigation");
             this.selectFolder(targetNode.parentPath);
             this.selectNode(targetNode);
-            this.virtualList?.focusPath(targetNode.path);
           } else {
             new Notice(`无法在索引中找到节点：${targetPath}`);
           }
@@ -4022,7 +4009,6 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
             this.switchModule("navigation");
             this.selectFolder(sourceNode.parentPath);
             this.selectNode(sourceNode);
-            this.virtualList?.focusPath(sourceNode.path);
           } else {
             new Notice(`无法在索引中找到节点：${sourcePath}`);
           }
@@ -6682,14 +6668,6 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     const actions = page.createDiv({ cls: "aos-action-row" });
   }
 
-  private refreshVirtualList(): void {
-    if (!this.virtualList) return;
-    const state = this.plugin.store.getSnapshot();
-    const workspace = this.getWorkspace();
-    const items = this.plugin.indexService.search(state.searchQuery, workspace, state.selectedFolderPath, state.searchScope);
-    this.virtualList.setItems(items, state.selectedFilePath);
-  }
-
   private switchModule(module: AethericModule, pushHistory = true): void {
     const previousModule = this.plugin.store.getSnapshot().activeModule;
     if (module === previousModule) {
@@ -6859,7 +6837,6 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     this.hideCommandResults();
     this.selectFolder(node.parentPath);
     this.selectNode(node);
-    this.virtualList?.focusPath(node.path);
   }
 
   private executeCommandCenter(raw: string): void {
@@ -6891,7 +6868,7 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     }
     this.switchModule("navigation");
     this.plugin.store.patch({ searchQuery: value }, false);
-    this.refreshVirtualList();
+    this.renderNavigation();
     this.hideCommandResults();
   }
 
@@ -6976,13 +6953,17 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     this.switchModule("navigation");
     const paths = new Set(this.plugin.store.getSnapshot().recentFilePaths);
     const items = [...paths].map(path => this.toNode(path)).filter((node): node is KnowledgeNodeViewModel => node !== null);
-    this.virtualList?.setItems(items, this.plugin.store.getSnapshot().selectedFilePath);
+    if (items.length > 0) {
+      this.selectNode(items[0]);
+    }
   }
 
   private showFavoriteFiles(): void {
     this.switchModule("navigation");
     const items = this.plugin.store.getSnapshot().favoritePaths.map(path => this.toNode(path)).filter((node): node is KnowledgeNodeViewModel => node !== null);
-    this.virtualList?.setItems(items, this.plugin.store.getSnapshot().selectedFilePath);
+    if (items.length > 0) {
+      this.selectNode(items[0]);
+    }
   }
 
   private toNode(path: string): KnowledgeNodeViewModel | null {
@@ -7544,7 +7525,6 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
         this.switchModule("navigation");
         this.selectFolder(node.parentPath);
         this.selectNode(node);
-        this.virtualList?.focusPath(node.path);
       });
       button.addEventListener("mouseover", event => {
         this.app.workspace.trigger("hover-link", {
