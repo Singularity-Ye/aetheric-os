@@ -20,7 +20,7 @@ export const MODULE_SURFACE_POLICY: Readonly<Record<AethericModule, ModuleSurfac
   tasks: { contextPane: "hidden" },
   intelligence: { contextPane: "hidden" },
   inspiration: { contextPane: "hidden" },
-  knowledge: { contextPane: "node" },
+  knowledge: { contextPane: "hidden" },
   logs: { contextPane: "hidden" },
 };
 

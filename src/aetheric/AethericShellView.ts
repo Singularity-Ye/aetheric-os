@@ -568,8 +568,7 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
   toggleContextPane(force?: boolean): void {
     this.contextPaneCollapsed = force !== undefined ? force : !this.contextPaneCollapsed;
     this.renderContext();
-    this.atlasPage?.updateContextToggleBtn?.();
-    this.updateNavigationContextToggleBtn();
+        this.updateNavigationContextToggleBtn();
     setTimeout(() => {
       this.atlasPage?.onResize();
       if (this.nativeGraphView && typeof this.nativeGraphView.onResize === "function") {
@@ -6547,13 +6546,11 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
       // 右侧上下文（TOC 大纲与反链关系）分帧轻量计算，杜绝争抢主线程 CPU 造成掉帧卡顿
       requestAnimationFrame(() => {
         this.renderContext();
-        this.atlasPage?.updateContextToggleBtn?.();
-        this.updateNavigationContextToggleBtn();
+                this.updateNavigationContextToggleBtn();
       });
     } else {
       this.renderContext();
-      this.atlasPage?.updateContextToggleBtn?.();
-      this.updateNavigationContextToggleBtn();
+            this.updateNavigationContextToggleBtn();
     }
     if (pushHistory) this.recordHistoryState(true);
   }
