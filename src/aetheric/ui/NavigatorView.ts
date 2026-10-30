@@ -9,6 +9,8 @@ export interface NavigatorViewContext {
   getInspirationFiles: (includeArchived?: boolean) => any[];
   selectWorkspace: (id: string) => void;
   selectFolder: (path: string) => void;
+  selectNode?: (node: any) => void;
+  toNode?: (path: string) => any;
   promptAddFolder: () => void;
   openNoteEditorModal: (path?: string) => void;
   showFavoriteFiles: () => void;
@@ -298,9 +300,28 @@ export class NavigatorView {
       menu.showAtPosition({ x: event.clientX, y: event.clientY });
     });
 
-    if (isExpanded && children.length > 0) {
+    if (isExpanded) {
       for (const child of children) {
         this.renderPillarNode(parent, child, depth + 1, expanded, selectedFolderPath);
+      }
+      const files = this.context.plugin.indexService.listFiles(folder.path, false);
+      for (const file of files) {
+        if (!file.path.endsWith(".md")) continue;
+        const fileRow = parent.createDiv({ cls: `aos-pillar-file-row depth-${depth + 1}` });
+        fileRow.style.setProperty("--aos-folder-depth", `${depth + 1}`);
+        const isFileSelected = this.context.plugin.store.getSnapshot().selectedFilePath === file.path;
+        fileRow.classList.toggle("is-selected", isFileSelected);
+        const fileIcon = fileRow.createSpan({ cls: "aos-pillar-file-icon" });
+        setIcon(fileIcon, "file-text");
+        const fileLabel = fileRow.createSpan({ cls: "aos-pillar-file-label", text: file.name.replace(/\.md$/, "") });
+        fileLabel.setAttribute("title", file.path);
+        fileRow.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const node = this.context.toNode ? this.context.toNode(file.path) : null;
+          if (node && this.context.selectNode) {
+            this.context.selectNode(node);
+          }
+        });
       }
     }
   }

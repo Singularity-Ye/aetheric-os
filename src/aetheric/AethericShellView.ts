@@ -1093,6 +1093,8 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
         getInspirationFiles: (includeArchived) => this.getInspirationFiles(includeArchived),
         selectWorkspace: (id) => this.selectWorkspace(id),
         selectFolder: (path) => this.selectFolder(path),
+        selectNode: (node) => this.selectNode(node),
+        toNode: (path) => this.toNode(path),
         promptAddFolder: () => this.promptAddFolder(),
         openNoteEditorModal: (path) => this.openNoteEditorModal(path ? this.toNode(path) ?? undefined : undefined),
         showFavoriteFiles: () => this.showFavoriteFiles(),
@@ -3461,43 +3463,94 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
   }
 
   private renderNavigation(): void {
-    const page = this.mainPane.createDiv({ cls: "aos-page aos-navigation-page" });
-    const toolbar = page.createDiv({ cls: "aos-file-toolbar" });
-    const breadcrumbContainer = toolbar.createDiv({ cls: "aos-breadcrumb-container" });
-    const breadcrumb = breadcrumbContainer.createDiv({ cls: "aos-breadcrumb" });
+    const page = this.mainPane.createDiv({ cls: "aos-page aos-navigation-page aos-doc-reader-view" });
     const folderPath = this.plugin.store.getSnapshot().selectedFolderPath;
-    const pathParts = folderPath.split("/").filter(Boolean);
-    breadcrumb.createSpan({ text: "导航工作区" });
-    for (const part of pathParts.slice(-4)) breadcrumb.createSpan({ text: `› ${part}` });
 
-    if (folderPath) {
-      const favoriteFolderPaths = this.plugin.store.getSnapshot().favoriteFolderPaths || [];
-      const isFav = favoriteFolderPaths.includes(folderPath);
-      const favBtn = breadcrumbContainer.createEl("button", {
-        cls: "aos-folder-header-fav-btn",
-        text: isFav ? "★" : "☆",
-        attr: { title: isFav ? "取消收藏此目录" : "收藏此目录" }
-      });
-      favBtn.addEventListener("click", () => this.toggleFavoriteFolder(folderPath));
+    // If no node selected, try picking the primary/first note in the current folder
+    if (!this.selectedNode && folderPath) {
+      const files = this.plugin.indexService.listFiles(folderPath);
+      if (files.length > 0) {
+        const primary = files.find(f => f.name.toLowerCase().startsWith("readme") || f.name.toLowerCase().startsWith("index") || f.name.toLowerCase() === folderPath.split("/").pop()?.toLowerCase()) || files[0];
+        const node = this.toNode(primary.path);
+        if (node) {
+          this.selectedNode = node;
+          this.plugin.store.patch({ selectedFilePath: node.path });
+          this.renderContext();
+        }
+      }
     }
 
-    const search = toolbar.createEl("input", { cls: "aos-file-search", attr: { placeholder: "搜索文件名、路径或标签…" } });
-    search.value = this.plugin.store.getSnapshot().searchQuery;
-    search.addEventListener("input", () => {
-      this.plugin.store.patch({ searchQuery: search.value }, false);
-      this.commandInput.value = search.value;
-      this.refreshVirtualList();
-    });
-    const scope = toolbar.createEl("select", { cls: "aos-scope-select" });
-    for (const [value, text] of [["current-folder", "当前目录"], ["current-workspace", "当前工作域"], ["vault", "全库"]]) scope.createEl("option", { value, text });
-    scope.value = this.plugin.store.getSnapshot().searchScope;
-    scope.addEventListener("change", () => {
-      this.plugin.store.patch({ searchScope: scope.value as "current-folder" | "current-workspace" | "vault" });
-      this.refreshVirtualList();
-    });
+    // Top Navigation & Action Toolbar
+    const toolbar = page.createDiv({ cls: "aos-file-toolbar aos-doc-toolbar" });
+    const breadcrumbContainer = toolbar.createDiv({ cls: "aos-breadcrumb-container" });
+    const breadcrumb = breadcrumbContainer.createDiv({ cls: "aos-breadcrumb" });
+    const currentPath = this.selectedNode ? this.selectedNode.path : folderPath;
+    const pathParts = currentPath.split("/").filter(Boolean);
+    breadcrumb.createSpan({ text: "林下书卷" });
+    for (let i = 0; i < pathParts.length; i++) {
+      const part = pathParts[i];
+      const isLast = i === pathParts.length - 1;
+      const partEl = breadcrumb.createSpan({ cls: isLast ? "aos-breadcrumb-current" : "aos-breadcrumb-link", text: `› ${part}` });
+      if (!isLast) {
+        const subFolder = pathParts.slice(0, i + 1).join("/");
+        partEl.addEventListener("click", () => this.selectFolder(subFolder));
+      }
+    }
 
     const toolbarActions = toolbar.createDiv({ cls: "aos-file-toolbar-actions" });
-    const createNote = this.createWorkbenchActionButton(toolbarActions, "新建笔记", "file-plus-2", "is-primary", "在当前目录新建 Markdown 笔记");
+
+    if (this.selectedNode) {
+      const openNative = this.createWorkbenchActionButton(
+        toolbarActions,
+        "原生打开",
+        "external-link",
+        "is-quiet",
+        "在系统默认/原生标签页中打开"
+      );
+      openNative.addEventListener("click", () => void this.openNode(this.selectedNode!));
+
+      const editNote = this.createWorkbenchActionButton(
+        toolbarActions,
+        "源码编辑",
+        "pencil",
+        "is-quiet",
+        "编辑此笔记 Markdown 源码"
+      );
+      editNote.addEventListener("click", () => void this.openNoteEditorModal(this.selectedNode!));
+
+      const isFav = this.plugin.store.getSnapshot().favoritePaths.includes(this.selectedNode.path);
+      const favBtn = this.createWorkbenchActionButton(
+        toolbarActions,
+        isFav ? "已收藏" : "收藏",
+        "star",
+        isFav ? "is-primary" : "is-quiet",
+        isFav ? "取消收藏" : "收藏此笔记"
+      );
+      favBtn.addEventListener("click", () => {
+        this.toggleFavorite(this.selectedNode!.path);
+        this.renderNavigation();
+      });
+
+      const copyPathBtn = this.createWorkbenchActionButton(
+        toolbarActions,
+        "复制路径",
+        "copy",
+        "is-quiet",
+        "复制笔记路径到剪贴板"
+      );
+      copyPathBtn.addEventListener("click", () => {
+        void navigator.clipboard.writeText(this.selectedNode!.path);
+        new Notice("已复制笔记路径");
+      });
+    }
+
+    const createNote = this.createWorkbenchActionButton(
+      toolbarActions,
+      "新建笔记",
+      "file-plus-2",
+      "is-primary",
+      "在当前目录新建 Markdown 笔记"
+    );
     createNote.addEventListener("click", () => void this.openNoteEditorModal());
 
     const isContextOpen = !this.contextPaneCollapsed && this.selectedNode !== null;
@@ -3506,32 +3559,186 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
       isContextOpen ? "收起详情" : "展开详情",
       isContextOpen ? "panel-right-close" : "panel-right-open",
       isContextOpen ? "is-quiet" : "is-primary",
-      "展开或收起右侧笔记详情面板",
+      "展开或收起右侧笔记详情面板"
     );
     this.navigationContextToggleBtn = toggleInfo;
-    toggleInfo.addEventListener("click", () => {
-      if (!this.selectedNode) {
-        const folder = this.plugin.store.getSnapshot().selectedFolderPath;
-        const files = this.plugin.indexService.listFiles(folder);
-        if (files.length > 0) {
-          const firstNode = this.toNode(files[0].path);
-          if (firstNode) this.selectNode(firstNode);
+    toggleInfo.addEventListener("click", () => this.toggleContextPane());
+
+    // If a node is selected, render the document body!
+    if (this.selectedNode) {
+      void this.renderDocumentPresentation(page, this.selectedNode);
+    } else {
+      this.renderDocumentLanding(page, folderPath);
+    }
+  }
+
+  private async renderDocumentPresentation(parent: HTMLElement, node: KnowledgeNodeViewModel): Promise<void> {
+    const readerWrap = parent.createDiv({ cls: "aos-doc-reader-scroll" });
+    const paper = readerWrap.createDiv({ cls: "aos-doc-paper" });
+
+    // Document Header
+    const docHeader = paper.createDiv({ cls: "aos-doc-header" });
+    docHeader.createEl("h1", { cls: "aos-doc-title", text: node.title });
+
+    // Metadata Bar
+    const metaBar = docHeader.createDiv({ cls: "aos-doc-meta-bar" });
+    const file = this.app.vault.getAbstractFileByPath(node.path);
+    if (file instanceof TFile) {
+      const cache = this.app.metadataCache.getFileCache(file);
+      const fm = cache?.frontmatter || {};
+
+      if (node.parentPath) {
+        const folderChip = metaBar.createSpan({ cls: "aos-doc-chip is-folder" });
+        const fIcon = folderChip.createSpan({ cls: "chip-icon" });
+        setIcon(fIcon, "folder");
+        folderChip.createSpan({ text: node.parentPath.split("/").pop() || node.parentPath });
+      }
+
+      const rawTags = [...(cache?.tags?.map((t: any) => t.tag) || []), ...(Array.isArray(fm.tags) ? fm.tags.map((t: any) => `#${t}`) : [])];
+      const uniqueTags = [...new Set(rawTags)];
+      for (const tag of uniqueTags.slice(0, 5)) {
+        const tagChip = metaBar.createSpan({ cls: "aos-doc-chip is-tag" });
+        tagChip.setText(tag.startsWith("#") ? tag : `#${tag}`);
+      }
+
+      const timeChip = metaBar.createSpan({ cls: "aos-doc-chip is-time" });
+      const tIcon = timeChip.createSpan({ cls: "chip-icon" });
+      setIcon(tIcon, "clock");
+      timeChip.createSpan({ text: new Date(file.stat.mtime).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) });
+
+      const sizeChip = metaBar.createSpan({ cls: "aos-doc-chip is-size" });
+      sizeChip.setText(`${(file.stat.size / 1024).toFixed(1)} KB`);
+    }
+
+    // Horizontal Folder File Quick Switcher (if folder contains multiple notes)
+    if (node.parentPath) {
+      const siblingFiles = this.plugin.indexService.listFiles(node.parentPath);
+      if (siblingFiles.length > 1) {
+        const switcherRow = paper.createDiv({ cls: "aos-doc-folder-switcher" });
+        switcherRow.createSpan({ cls: "switcher-label", text: "本卷册目：" });
+        const switcherList = switcherRow.createDiv({ cls: "switcher-list" });
+        for (const sib of siblingFiles.slice(0, 10)) {
+          if (!sib.path.endsWith(".md")) continue;
+          const isCurrent = sib.path === node.path;
+          const pill = switcherList.createEl("button", {
+            cls: `aos-doc-switch-pill ${isCurrent ? "is-active" : ""}`,
+            text: sib.name.replace(/\.md$/, ""),
+          });
+          if (!isCurrent) {
+            pill.addEventListener("click", () => {
+              const targetNode = this.toNode(sib.path);
+              if (targetNode) {
+                this.selectNode(targetNode);
+                this.renderNavigation();
+              }
+            });
+          }
         }
       }
-      this.toggleContextPane();
+    }
+
+    // Document Body
+    const bodyEl = paper.createDiv({ cls: "aos-doc-body markdown-rendered markdown-preview-view" });
+
+    if (!(file instanceof TFile) || file.extension !== "md") {
+      bodyEl.createDiv({ cls: "aos-empty-hint", text: "当前节点非 Markdown 文件，无法渲染正文。" });
+      return;
+    }
+
+    try {
+      const markdown = await this.app.vault.cachedRead(file);
+      await MarkdownRenderer.render(this.app, markdown, bodyEl, file.path, this);
+
+      // Register hover link previews
+      this.registerDomEvent(bodyEl, "mouseover", (event) => {
+        const target = event.target as HTMLElement;
+        if (target.tagName === "A" && target.hasClass("internal-link")) {
+          const linktext = target.getAttribute("data-href") || target.getAttribute("href");
+          if (linktext) {
+            this.app.workspace.trigger("hover-link", {
+              event,
+              source: "aetheric-os",
+              hoverParent: this,
+              targetEl: target,
+              linktext: linktext,
+              sourcePath: node.path,
+            });
+          }
+        }
+      });
+
+      // Internal link click interception
+      this.registerDomEvent(bodyEl, "click", (event) => {
+        const target = (event.target as HTMLElement).closest("a.internal-link");
+        if (target) {
+          event.preventDefault();
+          const linktext = target.getAttribute("data-href") || target.getAttribute("href");
+          if (linktext) {
+            const destFile = this.app.metadataCache.getFirstLinkpathDest(linktext, file.path);
+            if (destFile instanceof TFile) {
+              const targetNode = this.toNode(destFile.path);
+              if (targetNode) {
+                this.selectNode(targetNode);
+                this.renderNavigation();
+              }
+            } else {
+              new Notice(`链接目标暂未创建：${linktext}`);
+            }
+          }
+        }
+      });
+
+      // Graceful fallback for missing or offline images
+      bodyEl.querySelectorAll("img").forEach((img) => {
+        img.addEventListener("error", () => {
+          img.style.display = "none";
+          const fallback = document.createElement("div");
+          fallback.className = "aos-img-fallback";
+          fallback.innerHTML = `<span class="fallback-icon">🖼️</span> <span>本地资源离线或尚未下载：${img.getAttribute("alt") || img.getAttribute("src") || "图片"}</span>`;
+          img.parentElement?.appendChild(fallback);
+        });
+      });
+
+    } catch (err) {
+      bodyEl.createDiv({
+        cls: "aos-doc-error",
+        text: `正文渲染失败：${err instanceof Error ? err.message : String(err)}`,
+      });
+    }
+  }
+
+  private renderDocumentLanding(parent: HTMLElement, folderPath: string): void {
+    const landing = parent.createDiv({ cls: "aos-doc-landing" });
+    const hero = landing.createDiv({ cls: "aos-doc-landing-hero" });
+    const heroIcon = hero.createSpan({ cls: "aos-doc-landing-icon" });
+    setIcon(heroIcon, "book-open");
+    hero.createEl("h2", { text: folderPath ? `卷帙书斋 · ${folderPath.split("/").pop()}` : "林下书卷 · 本机卷帙" });
+    hero.createEl("p", {
+      text: "从左侧导航树选择任意知识节点，即可在此舒心研读。支持 Callout 警示框、Mermaid 流程图、KaTeX 算式与双链漫游。",
     });
 
-    const listHeader = page.createDiv({ cls: "aos-list-header" });
-    listHeader.createSpan({ text: "知识节点" });
-    listHeader.createSpan({ text: "单击查看上下文 · 双击在原生编辑器打开" });
-    this.virtualList = new VirtualFileList(page, this.app, {
-      view: this,
-      onSelect: node => this.selectNode(node),
-      onOpen: node => void this.openNode(node),
-      isFavorite: path => this.plugin.store.getSnapshot().favoritePaths.includes(path),
-      onToggleFavorite: path => this.toggleFavorite(path),
-    });
-    this.refreshVirtualList();
+    const recentPaths = this.plugin.store.getSnapshot().recentFilePaths.slice(0, 6);
+    if (recentPaths.length > 0) {
+      landing.createDiv({ cls: "aos-doc-landing-section-title", text: "最近研读卷帙" });
+      const grid = landing.createDiv({ cls: "aos-doc-landing-grid" });
+      for (const path of recentPaths) {
+        const file = this.app.vault.getAbstractFileByPath(path);
+        if (!(file instanceof TFile)) continue;
+        const card = grid.createDiv({ cls: "aos-doc-landing-card" });
+        const cardTop = card.createDiv({ cls: "aos-doc-landing-card-top" });
+        const iconSpan = cardTop.createSpan({ cls: "card-icon" });
+        setIcon(iconSpan, "file-text");
+        cardTop.createSpan({ cls: "card-title", text: file.basename });
+        card.createDiv({ cls: "card-path", text: file.path });
+        card.addEventListener("click", () => {
+          const node = this.toNode(file.path);
+          if (node) {
+            this.selectNode(node);
+            this.renderNavigation();
+          }
+        });
+      }
+    }
   }
 
   private updateNavigationContextToggleBtn(): void {
@@ -6648,7 +6855,9 @@ private async renderContextPreview(parent: HTMLElement, node: KnowledgeNodeViewM
     this.renderContext();
     this.atlasPage?.updateContextToggleBtn?.();
     this.updateNavigationContextToggleBtn();
-    this.plugin.logBus.append("info", "navigation.node", `选择知识节点：${node.path}`);
+    if (state.activeModule === "navigation") {
+      this.renderNavigation();
+    }
     if (pushHistory) this.recordHistoryState(true);
   }
 
