@@ -5907,67 +5907,40 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
         }
       }
 
-      // Check if we can reuse the existing view
+      // Check if we can reuse the existing view without costly unload/re-instantiation
       if (this.nativeGraphView) {
         const currentViewType = this.nativeGraphView.getViewType();
-        if (currentViewType === viewType && this.nativeGraphLeaf && this.nativeGraphLeaf.containerEl === canvas) {
-          const overlay = canvas.createDiv({ cls: "aos-graph-overlay" });
-          const spinner = overlay.createDiv({ cls: "aos-spinner" });
-          overlay.style.opacity = "0";
-          void overlay.offsetHeight;
-          overlay.style.opacity = "1";
+        if (currentViewType === viewType && this.nativeGraphLeaf) {
+          if (this.nativeGraphLeaf.containerEl !== canvas) {
+            canvas.empty();
+            if (this.nativeGraphView.containerEl) {
+              canvas.appendChild(this.nativeGraphView.containerEl);
+            }
+            this.nativeGraphLeaf.containerEl = canvas;
+          }
 
           if (viewType === "localgraph" && tFile) {
             CompatAdapter.safeSetGraphFile(this.nativeGraphView, tFile);
-          }
-          const graphState = viewType === "localgraph" ? {
-            file: tFile ? tFile.path : seedPath,
-            options: {
-              "collapse-filter": true,
-              "localJumps": 1,
-              "localBacklinks": true,
-              "localForelinks": true,
-              ...currentOptions,
-              "showTags": false,
-              "search": searchQuery
-            }
-          } : {
-            "collapse-filter": true,
-            ...currentOptions,
-            "showTags": scope === "current-tag",
-            "search": searchQuery,
-            options: {
-              "collapse-filter": true,
-              ...currentOptions,
-              "showTags": scope === "current-tag",
-              "search": searchQuery
-            }
-          };
-
-          if (viewType === "localgraph") {
-            await CompatAdapter.safeSetGraphState(this.nativeGraphView, graphState);
-            if (abortIfStale()) {
-              overlay.remove();
-              return;
-            }
-          }
-          applyEmbeddedGraphSearch(this.nativeGraphView);
-          await new Promise<void>(resolve => window.setTimeout(resolve, 240));
-          if (abortIfStale()) {
-            overlay.remove();
-            return;
+            const localGraphState = {
+              file: tFile ? tFile.path : seedPath,
+              options: {
+                "collapse-filter": true,
+                "localJumps": 1,
+                "localBacklinks": true,
+                "localForelinks": true,
+                ...currentOptions,
+                "showTags": false,
+                "search": searchQuery
+              }
+            };
+            await CompatAdapter.safeSetGraphState(this.nativeGraphView, localGraphState);
+          } else {
+            applyEmbeddedGraphSearch(this.nativeGraphView);
           }
 
-          // Fade out helper with timeout safety fallback
-          overlay.style.opacity = "0";
-          let removed = false;
-          const cleanup = () => {
-            if (removed) return;
-            removed = true;
-            overlay.remove();
-          };
-          overlay.addEventListener("transitionend", cleanup);
-          window.setTimeout(cleanup, 300);
+          if (typeof this.nativeGraphView.onResize === "function") {
+            this.nativeGraphView.onResize();
+          }
           return;
         }
 

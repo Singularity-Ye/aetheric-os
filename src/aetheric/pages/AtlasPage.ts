@@ -62,7 +62,6 @@ export class AtlasPage {
   }
 
   destroy(): void {
-    this.context.disposeNativeGraphView();
     if (this.containerEl) {
       this.containerEl.empty();
       this.containerEl = null;
@@ -267,8 +266,6 @@ export class AtlasPage {
 
     // 6. Native Obsidian Graph Canvas Host
     const canvasHost = parent.createDiv({ cls: "aos-atlas-canvas-host" });
-    canvasHost.addEventListener("pointerdown", e => e.stopPropagation(), { capture: false });
-    canvasHost.addEventListener("mousedown", e => e.stopPropagation(), { capture: false });
     const seedPath = (state.selectedFilePath && rawData.nodes.some((n: any) => n.path === state.selectedFilePath))
       ? state.selectedFilePath
       : (rawData.nodes[0]?.path || "");
