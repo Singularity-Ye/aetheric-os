@@ -53,6 +53,14 @@ import { AtlasPage } from "./pages/AtlasPage";
 import { ContextPaneView } from "./ui/ContextPaneView";
 import { ImageGovernancePanel } from "./pages/ImageGovernancePanel";
 import { LogsPage } from "./pages/LogsPage";
+import { WorkspaceShortcutModal } from "./pages/WorkspaceShortcutModal";
+import {
+  FolderSuggestModal,
+  NoteDeleteModal,
+  NoteEditorModal,
+  type NoteEditorDraft,
+} from "./pages/NoteActionModals";
+import { renderArtifactList, renderTaskList, taskStatusLabel } from "./ui/OperationTaskViews";
 import { TasksPage } from "./pages/TasksPage";
 import { IntelligencePage } from "./pages/IntelligencePage";
 import { CollectionPage } from "./pages/CollectionPage";
@@ -182,10 +190,7 @@ const MODULES: Array<{ id: AethericModule; label: string; icon: string }> = [
 
 export type ContextTab = "overview" | "outline" | "relations" | "preview";
 
-interface NoteEditorDraft {
-  path: string;
-  content: string;
-}
+
 
 export class AethericShellView extends ItemView implements AethericShellHistoryHost {
   private root!: HTMLDivElement;
@@ -252,8 +257,6 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
   private schedulePage: SchedulePage | null = null;
   private tasksPage: TasksPage | null = null;
   private navigatorView: NavigatorView | null = null;
-  private nativeGraphView: any = null;
-  private nativeGraphLeaf: any = null;
   private knowledgeGraphRefreshTimer: number | null = null;
   private deferredSurfaceRefresh = {
     navigator: false,
@@ -426,7 +429,6 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     this.collectionPage = null;
     this.schedulePage = null;
     this.navigatorView = null;
-    this.disposeNativeGraphView();
     this.logDock?.destroy();
     this.logDock = null;
     this.unsubscribeIndex?.();
@@ -443,9 +445,6 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
   onResize(): void {
     super.onResize();
     this.atlasPage?.onResize();
-    if (this.nativeGraphView && typeof this.nativeGraphView.onResize === "function") {
-      this.nativeGraphView.onResize();
-    }
   }
 
   getSelectedNodePath(): string | null {
@@ -463,12 +462,9 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
   toggleContextPane(force?: boolean): void {
     this.contextPaneCollapsed = force !== undefined ? force : !this.contextPaneCollapsed;
     this.renderContext();
-        this.updateNavigationContextToggleBtn();
+    this.updateNavigationContextToggleBtn();
     setTimeout(() => {
       this.atlasPage?.onResize();
-      if (this.nativeGraphView && typeof this.nativeGraphView.onResize === "function") {
-        this.nativeGraphView.onResize();
-      }
     }, 200);
   }
 
@@ -1139,7 +1135,6 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
 
   private renderKnowledgeAtlas(): void {
     this.currentRenderId += 1;
-    this.disposeNativeGraphView();
     this.mainPane.empty();
 
     const state = this.plugin.store.getSnapshot();
@@ -1157,9 +1152,6 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
         selectFolder: (folder, push) => this.selectFolder(folder, push),
         toggleFavorite: path => this.toggleFavorite(path),
         openNoteEditorModal: () => this.openNoteEditorModal(),
-        mountNativeGraph: (canvas, seed, data, scope, tags) => this.mountNativeGraph(canvas, seed, data, scope, tags),
-        disposeNativeGraphView: () => this.disposeNativeGraphView(),
-        getNativeGraphView: () => this.nativeGraphView,
       });
     }
 
@@ -1468,8 +1460,6 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
         setEnvLoaded: (v) => { this.envLoaded = v; },
         renderTaskList: (parent, tasks, mini) => this.renderTaskList(parent, tasks, mini),
         renderArtifactList: (parent, artifacts) => this.renderArtifactList(parent, artifacts),
-        renderPlatformHealth: (parent, health) => this.renderPlatformHealth(parent, health),
-        renderCaptureReceipt: (parent, receipt) => this.renderCaptureReceipt(parent, receipt),
         runXWatch: () => this.runXWatch(),
       });
     }
@@ -1505,80 +1495,6 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
       rerender: () => this.renderIntelligence(),
     });
     intelligencePage.mount(this.mainPane);
-  }
-
-  private renderPlatformHealth(parent: HTMLElement, health: HamasxiangPlatformHealthSnapshot): void {
-    const panel = parent.createDiv({ cls: "aos-platform-health-panel" });
-    const header = panel.createDiv({ cls: "aos-platform-health-header" });
-    header.createDiv({ cls: "aos-panel-title", text: "🩺 平台体检中心" });
-    header.createDiv({
-      cls: "aos-panel-note",
-      text: `只读本机检查 · ${this.formatSnapshotTime(health.checkedAt)} · 不访问平台、不启动浏览器`,
-    });
-
-    const platformMeta: Array<[string, string, string]> = [
-      ["bilibili", "B站", "📺"],
-      ["douyin", "抖音", "🎵"],
-      ["xiaohongshu", "小红书", "📕"],
-      ["x", "X / Twitter", "𝕏"],
-      ["youtube", "YouTube", "▶"],
-    ];
-    const grid = panel.createDiv({ cls: "aos-platform-health-grid" });
-    for (const [key, label, icon] of platformMeta) {
-      const value = health.platforms[key] ?? {};
-      const tone = ["ready", "fallback_ready", "sidecar_ready"].includes(value.status ?? "")
-        ? "is-ready"
-        : ["degraded", "public_fallback_only", "login_unverified"].includes(value.status ?? "")
-          ? "is-warn"
-          : "is-error";
-      const card = grid.createDiv({ cls: `aos-platform-health-card ${tone}` });
-      const title = card.createDiv({ cls: "aos-platform-health-title" });
-      title.createSpan({ text: icon });
-      title.createSpan({ text: label });
-      title.createSpan({ cls: "aos-platform-health-state", text: this.platformHealthStatusLabel(value.status) });
-      const details: string[] = [];
-      if (value.login) details.push(this.platformLoginStatusLabel(value.login));
-      if (key === "bilibili") details.push(value.clipper_installed ? "Clipper 已装" : "旧 Playwright 回退");
-      if (key === "douyin" && value.audio_strategy) details.push(`音轨 ${value.audio_strategy}`);
-      if (key === "xiaohongshu") details.push(value.direct_core_installed ? "直连核心" : value.sidecar_installed ? "按需 Sidecar" : "公开页兜底");
-      if (key === "x" && value.media_extension) details.push(value.media_extension === "ready" ? "媒体扩展开启" : value.media_extension === "available_off" ? "媒体扩展待启用" : "仅正文/页面媒体");
-      if (key === "youtube") details.push(value.asr_fallback ? "ASR 兜底开启" : "字幕优先");
-      card.createDiv({ cls: "aos-platform-health-detail", text: details.filter(Boolean).join(" · ") || "等待本机检查" });
-    }
-
-    const dependencies = health.dependencies;
-    const cache = health.evidenceCache;
-    const footer = panel.createDiv({ cls: "aos-platform-health-footer" });
-    footer.createSpan({ text: `Playwright ${dependencies.playwright?.available ? "✓" : "×"}` });
-    footer.createSpan({ text: `ffmpeg ${dependencies.ffmpeg?.available ? "✓" : "×"}` });
-    footer.createSpan({ text: `yt-dlp ${dependencies.yt_dlp?.available ? "✓" : "×"}` });
-    footer.createSpan({ text: `Groq ${dependencies.groq?.configured ? "已配置" : "未配置"}` });
-    if (cache) {
-      const kilobytes = Math.round((cache.bytes ?? 0) / 1024);
-      footer.createSpan({ text: `重启证据 ${cache.entries ?? 0}/${cache.max_entries ?? 0} · ${kilobytes} KB · TTL ${Math.round((cache.ttl_seconds ?? 0) / 60)} 分钟` });
-    }
-    if (health.daemon?.capture_busy) footer.createSpan({ cls: "is-busy", text: "采集锁占用中" });
-  }
-
-  private platformHealthStatusLabel(status: string | undefined): string {
-    const labels: Record<string, string> = {
-      ready: "可用",
-      fallback_ready: "回退链可用",
-      sidecar_ready: "Sidecar 可用",
-      degraded: "部分能力",
-      public_fallback_only: "公开页兜底",
-      dependency_missing: "缺少依赖",
-    };
-    return labels[status ?? ""] ?? "待检查";
-  }
-
-  private platformLoginStatusLabel(status: string): string {
-    const labels: Record<string, string> = {
-      ready: "登录快照已认证",
-      login_unverified: "已有 Profile，登录待验证",
-      login_required: "尚无专用登录态",
-    };
-    return labels[status] ?? status;
   }
 
   private scheduleKnowledgeGraphRefresh(): void {
@@ -1623,287 +1539,6 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
       consume();
       if (module !== activeModule) this.switchModule(module);
       return;
-    }
-  }
-
-  private disposeNativeGraphView(): void {
-    const graphView = this.nativeGraphView;
-    this.nativeGraphView = null;
-    this.nativeGraphLeaf = null;
-    if (!graphView) return;
-    try {
-      if (typeof graphView.unload === "function") graphView.unload();
-    } catch (error) {
-      console.warn("Unloading native graph view error", error);
-    }
-  }
-
-  private async mountNativeGraph(
-    canvas: HTMLDivElement,
-    seedPath: string,
-    data: any,
-    scope: GraphScope,
-    selectedTags: readonly string[],
-  ): Promise<void> {
-    const renderId = this.currentRenderId;
-    let ownedGraphView: any = null;
-    const disposeOwnedView = (): void => {
-      if (!ownedGraphView) return;
-      try {
-        if (typeof ownedGraphView.unload === "function") ownedGraphView.unload();
-      } catch (error) {
-        console.warn("Failed to unload stale native graph view", error);
-      }
-      if (this.nativeGraphView === ownedGraphView) {
-        this.nativeGraphView = null;
-        this.nativeGraphLeaf = null;
-      }
-      ownedGraphView = null;
-    };
-    const abortIfStale = (): boolean => {
-      if (this.currentRenderId === renderId) return false;
-      disposeOwnedView();
-      return true;
-    };
-
-    try {
-      const viewType = scope === "current-file" ? "localgraph" : "graph";
-      const viewCreator = (this.app as any).viewRegistry.getViewCreatorByType(viewType);
-      if (!viewCreator) throw new Error(`No view creator for ${viewType}`);
-
-      const nextGraphLeaf = {
-        app: this.app,
-        workspace: this.app.workspace,
-        containerEl: canvas,
-        view: null as any,
-        getDisplayText: () => viewType === "localgraph" ? "Local Graph" : "Graph",
-        getViewState: () => ({ type: viewType, state: {} }),
-        setViewState: () => Promise.resolve(),
-        getIcon: () => "graph",
-        history: {
-          backHistory: [],
-          forwardHistory: [],
-          back: () => {},
-          forward: () => {},
-          go: () => {},
-          pushState: () => {},
-          replaceState: () => {},
-        },
-        tabHeaderEl: document.createElement("div"),
-        tabHeaderInnerIconEl: document.createElement("div"),
-        tabHeaderTitleEl: document.createElement("div"),
-        tabHeaderCloseEl: document.createElement("div"),
-        parent: this.app.workspace.rootSplit,
-        on: (name: string, callback: any, ctx?: any) => { return {}; },
-        off: (name: string, callback: any) => {},
-        trigger: (name: string, ...args: any[]) => {},
-        onResize: () => {
-          if (ownedGraphView && typeof ownedGraphView.onResize === "function") {
-            ownedGraphView.onResize();
-          }
-        },
-        updateHeader: () => {},
-      } as any;
-
-      let currentOptions: any = {};
-      const folderPath = this.effectiveGraphFolderPath(this.plugin.store.getSnapshot().selectedFolderPath);
-      let searchQuery = "";
-
-      const applyEmbeddedGraphSearch = (gv: any): void => {
-        if (viewType !== "graph") return;
-        CompatAdapter.safeApplyGraphSearch(gv, searchQuery, scope === "current-tag");
-      };
-
-      if (scope === "current-folder" && folderPath) {
-        searchQuery = `path:"${normalizePath(folderPath)}"`;
-      } else if (scope === "current-workspace") {
-        const ws = this.getWorkspace();
-        if (ws && ws.rootPaths && ws.rootPaths.length > 0) {
-          searchQuery = ws.rootPaths.map(p => `path:"${normalizePath(p)}"`).join(" OR ");
-        }
-      } else if (scope === "current-tag") {
-        if (selectedTags.length > 0) {
-          searchQuery = selectedTags.map(t => {
-            const name = t.startsWith("#") ? t : `#${t}`;
-            return `tag:${name}`;
-          }).join(" OR ");
-        }
-      }
-
-      if (viewType === "graph") {
-        delete currentOptions["localJumps"];
-        delete currentOptions["localBacklinks"];
-        delete currentOptions["localForelinks"];
-      }
-
-      let tFile = this.app.vault.getAbstractFileByPath(seedPath);
-      if (viewType === "localgraph") {
-        if (!(tFile instanceof TFile)) {
-          throw new Error(`Graph seed is not a file: ${seedPath}`);
-        }
-      }
-
-      // Check if we can reuse the existing view without costly unload/re-instantiation
-      if (this.nativeGraphView) {
-        const currentViewType = this.nativeGraphView.getViewType();
-        if (currentViewType === viewType && this.nativeGraphLeaf) {
-          if (this.nativeGraphLeaf.containerEl !== canvas) {
-            canvas.empty();
-            if (this.nativeGraphView.containerEl) {
-              canvas.appendChild(this.nativeGraphView.containerEl);
-            }
-            this.nativeGraphLeaf.containerEl = canvas;
-          }
-
-          if (viewType === "localgraph" && tFile) {
-            CompatAdapter.safeSetGraphFile(this.nativeGraphView, tFile);
-            const localGraphState = {
-              file: tFile ? tFile.path : seedPath,
-              options: {
-                "collapse-filter": true,
-                "localJumps": 1,
-                "localBacklinks": true,
-                "localForelinks": true,
-                ...currentOptions,
-                "showTags": false,
-                "search": searchQuery
-              }
-            };
-            await CompatAdapter.safeSetGraphState(this.nativeGraphView, localGraphState);
-          } else {
-            applyEmbeddedGraphSearch(this.nativeGraphView);
-          }
-
-          if (typeof this.nativeGraphView.onResize === "function") {
-            this.nativeGraphView.onResize();
-          }
-          return;
-        }
-
-        const previousGraphView = this.nativeGraphView;
-        const state = CompatAdapter.safeGetGraphState(previousGraphView);
-        if (state && state.options) {
-          currentOptions = state.options;
-        }
-
-        try {
-          if (typeof previousGraphView.unload === "function") {
-            previousGraphView.unload();
-          }
-        } catch (e) {
-          console.warn("Failed to unload previous graph view", e);
-        }
-        if (this.nativeGraphView === previousGraphView) {
-          this.nativeGraphView = null;
-          this.nativeGraphLeaf = null;
-        }
-      }
-      if (abortIfStale()) return;
-
-      canvas.empty();
-      const overlay = canvas.createDiv({ cls: "aos-graph-overlay" });
-      const spinner = overlay.createDiv({ cls: "aos-spinner" });
-
-      const graphView = viewCreator(nextGraphLeaf);
-      ownedGraphView = graphView;
-      nextGraphLeaf.view = graphView;
-      this.nativeGraphLeaf = nextGraphLeaf;
-      this.nativeGraphView = graphView;
-
-      graphView.load();
-      if (typeof graphView.onOpen === "function") {
-        await graphView.onOpen();
-        if (abortIfStale()) {
-          overlay.remove();
-          return;
-        }
-      }
-
-      if (viewType === "localgraph" && tFile) {
-        CompatAdapter.safeSetGraphFile(graphView, tFile);
-      }
-
-      const graphState = viewType === "localgraph" ? {
-        file: tFile ? tFile.path : seedPath,
-        options: {
-          "collapse-filter": true,
-          "localJumps": 1,
-          "localBacklinks": true,
-          "localForelinks": true,
-          ...currentOptions,
-          "showTags": false,
-          "search": searchQuery
-        }
-      } : {
-        "collapse-filter": true,
-        ...currentOptions,
-        "showTags": scope === "current-tag",
-        "search": searchQuery,
-        options: {
-          "collapse-filter": true,
-          ...currentOptions,
-          "showTags": scope === "current-tag",
-          "search": searchQuery
-        }
-      };
-
-      await CompatAdapter.safeSetGraphState(graphView, graphState);
-      if (abortIfStale()) {
-        overlay.remove();
-        return;
-      }
-
-      await new Promise<void>(resolve => window.setTimeout(resolve, 160));
-      if (abortIfStale()) {
-        overlay.remove();
-        return;
-      }
-      if (graphView && typeof graphView.onResize === "function") {
-        graphView.onResize();
-      }
-      await new Promise<void>(resolve => window.requestAnimationFrame(() => resolve()));
-      if (abortIfStale()) {
-        overlay.remove();
-        return;
-      }
-      const nativeCanvas = canvas.querySelector("canvas");
-      const nativeBounds = nativeCanvas?.getBoundingClientRect();
-      if (
-        !nativeCanvas
-        || !nativeBounds
-        || nativeBounds.width < 2
-        || nativeBounds.height < 2
-        || nativeCanvas.width < 2
-        || nativeCanvas.height < 2
-      ) {
-        throw new Error(`Native ${viewType} mounted without a renderable canvas`);
-      }
-
-      // Apply search query through the embedded engine's narrow search refresh.
-      applyEmbeddedGraphSearch(graphView);
-
-      // Fade out helper with timeout safety fallback
-      overlay.style.opacity = "0";
-      let removed = false;
-      const cleanup = () => {
-        if (removed) return;
-        removed = true;
-        overlay.remove();
-      };
-      overlay.addEventListener("transitionend", cleanup);
-      window.setTimeout(cleanup, 300);
-
-    } catch (err) {
-      if (abortIfStale()) return;
-      console.warn("Failed to load native localgraph, falling back to SVG force layout", err);
-      this.plugin.logBus.append(
-        "error",
-        "graph.render",
-        err instanceof Error ? err.message : String(err),
-      );
-      disposeOwnedView();
-      canvas.empty();
-      canvas.createDiv({ cls: "aos-empty-state", text: "未能加载原生图谱视图。" });
     }
   }
 
@@ -1953,32 +1588,6 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
       unknown: "未知",
     };
     return labels[status] ?? status;
-  }
-
-  private renderCaptureReceipt(parent: HTMLElement, receipt: HamasxiangCaptureReceipt): void {
-    parent.empty();
-    const task = this.plugin.hamasxiangAdapter.getTasks().find(item => item.id === `hamaxiang-job-${receipt.jobId}`);
-    const status = task ? task.status : receipt.status;
-    const row = parent.createDiv({ cls: `aos-capture-receipt ${status}` });
-    const header = row.createDiv({ cls: "aos-capture-receipt-header" });
-    header.createSpan({ cls: "aos-capture-receipt-title", text: "最近一次采集" });
-    header.createSpan({ cls: "aos-task-status-badge", text: this.taskStatusLabel(status) });
-    row.createDiv({
-      cls: "aos-capture-receipt-detail",
-      text: `${receipt.sourceUrls.length || 1} 条链接${receipt.platform ? ` · ${receipt.platform}` : ""} · 任务 ${receipt.jobId.slice(0, 8)}`,
-    });
-    const humanDetail = status === "success"
-      ? "已完成；请在收件箱或灵感轨查看结果。"
-      : status === "awaiting_sync"
-        ? "内容已抓取，正在等待 Vault / 云端同步。"
-        : status === "insufficient_evidence"
-          ? "页面已访问，但正文、字幕或 ASR 证据不足，未写入正式笔记。"
-          : status === "interrupted"
-            ? "Daemon 已尝试从本地证据断点续跑，但当前条件不足；证据过期或缺失时再按原链接重试。"
-            : status === "failed"
-            ? "采集失败；可在任务页查看发生层级后重试。"
-            : "任务已交给本地 Daemon，状态会自动刷新。";
-    row.createDiv({ cls: "aos-capture-receipt-message", text: humanDetail });
   }
 
   private renderPlannedModule(module: AethericModule): void {
@@ -2376,159 +1985,11 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
   }
 
   private renderArtifactList(parent: HTMLElement, artifacts: readonly OperationArtifact[]): void {
-    if (!artifacts.length) {
-      parent.createDiv({ cls: "aos-empty-state", text: "尚无可观测产物。" });
-      return;
-    }
-    const list = parent.createDiv({ cls: "aos-task-list aos-artifact-list" });
-    for (const artifact of artifacts) {
-      const row = list.createDiv({ cls: "aos-task-row aos-artifact-row" });
-      const dot = row.createSpan({ cls: "aos-status-dot" });
-      if (artifact.status === "failed" || artifact.status === "delivery_failed") dot.addClass("is-error");
-      const primary = row.createDiv({ cls: "aos-task-primary" });
-      primary.createDiv({ cls: "aos-task-title", text: artifact.title });
-
-      if (artifact.summary) {
-        const summaryBlock = primary.createDiv({ cls: "aos-artifact-summary-block" });
-        const cleanSummary = artifact.summary.trim();
-        const cleanOriginal = artifact.originalText ? artifact.originalText.trim() : "";
-        if (cleanOriginal && cleanOriginal !== cleanSummary) {
-          summaryBlock.addClass("is-bilingual");
-          summaryBlock.createDiv({ cls: "aos-summary-col-zh", text: cleanSummary });
-          summaryBlock.createDiv({ cls: "aos-summary-col-en", text: cleanOriginal });
-        } else {
-          summaryBlock.setText(cleanSummary);
-        }
-      }
-
-      const timeStr = new Date(artifact.createdAt).toLocaleString("zh-CN", { hour12: false });
-      const metaStr = artifact.kind === "capture" ? `任务完成 · ${timeStr}` : timeStr;
-      primary.createDiv({ cls: "aos-task-detail", text: metaStr });
-
-      if (artifact.sourceUrl) {
-        const actions = row.createDiv({ cls: "aos-task-actions" });
-        const button = actions.createEl("button", { cls: "aos-task-action-btn", text: "打开来源" });
-        button.addEventListener("click", () => window.open(artifact.sourceUrl, "_blank", "noopener"));
-      }
-    }
-  }
-
-  private renderIntelligenceList(parent: HTMLElement, items: readonly IntelligenceItem[]): void {
-    if (!items.length) {
-      parent.createDiv({ cls: "aos-empty-state", text: "尚无情报分类结果；Daemon 离线时保留最近一次成功快照。" });
-      return;
-    }
-    const list = parent.createDiv({ cls: "aos-task-list aos-intelligence-list" });
-    for (const item of items) {
-      const row = list.createDiv({ cls: "aos-task-row aos-intelligence-row" });
-      if (item.relevant) row.addClass("is-relevant");
-      if (item.shouldNotify) row.addClass("is-attention");
-      const dot = row.createSpan({ cls: "aos-status-dot" });
-      if (!item.relevant) dot.addClass("is-idle");
-      else if (item.shouldNotify) dot.addClass("is-running");
-
-      const primary = row.createDiv({ cls: "aos-task-primary" });
-      const titleRow = primary.createDiv({ cls: "aos-task-title-row" });
-      titleRow.createSpan({ cls: "aos-task-title", text: item.title });
-      titleRow.createSpan({ cls: "aos-intel-platform-badge", text: item.platform || "网页" });
-
-      if (item.relevant) {
-        titleRow.createSpan({ cls: "aos-core-badge", text: "高相关" });
-      }
-      if (item.shouldNotify) {
-        titleRow.createSpan({ cls: "aos-attention-badge", text: "需处理" });
-      }
-
-      const detailContainer = primary.createDiv({ cls: "aos-task-detail-container" });
-      const metadataParts = [
-        item.author,
-        `信号 ${item.signalLevel}`,
-        item.confidence !== undefined ? `置信度 ${Math.round(item.confidence * 100)}%` : "",
-        item.capturedAt ? `抓取 ${this.formatSnapshotTime(item.capturedAt)}` : "",
-      ].filter(Boolean);
-
-      detailContainer.createSpan({ cls: "aos-task-detail", text: metadataParts.join(" · ") || "暂无元数据" });
-      if (item.summary) {
-        const summary = item.summary.replace(/\s+/g, " ").trim();
-        detailContainer.createDiv({
-          cls: "aos-intelligence-summary",
-          text: summary.length > 260 ? `${summary.slice(0, 257)}…` : summary,
-        });
-      }
-
-      if (item.tags && item.tags.length > 0) {
-        const tagContainer = detailContainer.createDiv({ cls: "aos-intel-tag-container" });
-        item.tags.slice(0, 5).forEach(tag => {
-          tagContainer.createSpan({ cls: "aos-intel-tag", text: `#${tag}` });
-        });
-      }
-
-      if (item.resultPath || item.url) {
-        const actions = row.createDiv({ cls: "aos-task-actions" });
-        if (item.resultPath) {
-          const resultButton = actions.createEl("button", { cls: "aos-task-action-btn", text: "打开卷宗" });
-          resultButton.addEventListener("click", () => this.openFileByPath(item.resultPath!));
-        }
-        if (item.url) {
-          const sourceButton = actions.createEl("button", { cls: "aos-task-action-btn", text: "查看原文" });
-          sourceButton.addEventListener("click", () => window.open(item.url, "_blank", "noopener"));
-        }
-      }
-    }
+    renderArtifactList(parent, artifacts);
   }
 
   private renderTaskList(parent: HTMLElement, tasks: OperationTask[], mini: boolean): void {
-    if (!tasks.length) {
-      parent.createDiv({ cls: "aos-empty-state", text: "尚无任务记录。" });
-      return;
-    }
-    const container = parent.createDiv({ cls: "aos-task-list" });
-    for (const task of tasks) {
-      const row = container.createDiv({ cls: "aos-task-row" });
-      if (mini) row.addClass("is-mini");
-
-      const dot = row.createSpan({ cls: "aos-status-dot" });
-      if (task.status === "failed" || task.status === "interrupted" || task.status === "offline" || task.status === "blocked") {
-        dot.addClass("is-error");
-      } else if (task.status === "running" || task.status === "awaiting_sync") {
-        dot.addClass("is-running");
-      } else if (task.status === "queued" || task.status === "insufficient_evidence") {
-        dot.addClass("is-queued");
-      } else if (task.status === "idle" || task.status === "unknown") {
-        dot.addClass("is-idle");
-      }
-
-      const primary = row.createDiv({ cls: "aos-task-primary" });
-      const titleRow = primary.createDiv({ cls: "aos-task-title-row" });
-      titleRow.createSpan({ cls: "aos-task-title", text: task.title });
-      titleRow.createSpan({ cls: `aos-task-status-badge is-${task.status}`, text: this.taskStatusLabel(task.status) });
-      if (task.detail && !mini) {
-        primary.createDiv({ cls: "aos-task-detail", text: task.detail });
-      }
-
-      const meta = row.createDiv({ cls: "aos-task-meta" });
-      if (task.progress !== undefined && (task.status === "running" || task.status === "awaiting_sync" || task.status === "queued")) {
-        const progressTrack = meta.createDiv({ cls: "aos-task-progress-track" });
-        const progressFill = progressTrack.createDiv({ cls: "aos-task-progress-fill" });
-        progressFill.style.width = `${task.progress}%`;
-      } else if (task.detail && mini) {
-        meta.createSpan({ text: task.detail, cls: "aos-task-mini-detail" });
-      } else {
-        meta.createSpan({ text: this.taskStatusLabel(task.status), cls: "aos-task-source" });
-      }
-
-      const actions = row.createDiv({ cls: "aos-task-actions" });
-      if (task.action) {
-        const btn = actions.createEl("button", {
-          cls: "aos-task-action-btn",
-          text: task.action.label,
-        });
-        btn.addEventListener("click", event => {
-          event.stopPropagation();
-          this.handleTaskAction(task);
-        });
-      }
-    }
+    renderTaskList(parent, tasks, mini, task => this.handleTaskAction(task));
   }
 
   private handleTaskAction(task: OperationTask): void {
@@ -2851,230 +2312,5 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
       return `⚠️ ${base}配置已保存；当前 Daemon 由外部进程管理，请到原启动位置手动重启。`;
     }
     return `⚠️ ${base}保存配置并重启 Daemon 生效。`;
-  }
-}
-
-class NoteEditorModal extends Modal {
-  constructor(
-    app: App,
-    private initial: { mode: "create" | "edit"; path: string; content: string; onSubmit: (draft: NoteEditorDraft) => Promise<void> },
-  ) {
-    super(app);
-  }
-
-  onOpen(): void {
-    const { contentEl } = this;
-    contentEl.empty();
-    contentEl.addClass("aos-note-editor-modal");
-    contentEl.createEl("h2", { text: this.initial.mode === "create" ? "新建 Markdown 笔记" : "编辑 Markdown 笔记" });
-    contentEl.createDiv({
-      cls: "aos-note-editor-note",
-      text: this.initial.mode === "create"
-        ? "写入当前 Vault 的相对路径；目标已存在时会拒绝覆盖。"
-        : "直接编辑完整 Markdown；保存会写回当前笔记，不移动附件。",
-    });
-    const form = contentEl.createEl("form", { cls: "aos-note-editor-form" });
-    const pathLabel = form.createEl("label", { cls: "aos-note-editor-field" });
-    pathLabel.createSpan({ text: "Vault 相对路径" });
-    const pathInput = pathLabel.createEl("input", { attr: { type: "text", required: "true" } });
-    pathInput.value = this.initial.path;
-    pathInput.disabled = this.initial.mode === "edit";
-    const contentLabel = form.createEl("label", { cls: "aos-note-editor-field aos-note-editor-content-field" });
-    contentLabel.createSpan({ text: "Markdown 正文" });
-    const contentInput = contentLabel.createEl("textarea", { attr: { required: "true", spellcheck: "false" } });
-    contentInput.value = this.initial.content;
-    const actions = form.createDiv({ cls: "aos-note-editor-actions" });
-    const cancel = actions.createEl("button", { type: "button", text: "取消" });
-    const submit = actions.createEl("button", { type: "submit", cls: "mod-cta", text: this.initial.mode === "create" ? "写入笔记" : "保存修改" });
-    cancel.addEventListener("click", () => this.close());
-    form.addEventListener("submit", event => {
-      event.preventDefault();
-      const pathValue = pathInput.value.trim();
-      const contentValue = contentInput.value;
-      submit.disabled = true;
-      void this.initial.onSubmit({ path: pathValue, content: contentValue })
-        .then(() => this.close())
-        .catch(error => {
-          submit.disabled = false;
-          new Notice(`笔记保存失败：${error instanceof Error ? error.message : String(error)}`);
-        });
-    });
-    window.setTimeout(() => (this.initial.mode === "create" ? pathInput : contentInput).focus(), 0);
-  }
-}
-
-type NoteDeleteModalOptions = {
-  heading?: string;
-  warning?: string;
-  confirmLabel?: string;
-};
-
-class NoteDeleteModal extends Modal {
-  constructor(
-    app: App,
-    private title: string,
-    private onConfirm: () => Promise<void>,
-    private options: NoteDeleteModalOptions = {},
-  ) {
-    super(app);
-  }
-
-  onOpen(): void {
-    const { contentEl } = this;
-    const heading = this.options.heading ?? "移入系统回收站";
-    const confirmLabel = this.options.confirmLabel ?? "移入回收站";
-    const warning = this.options.warning ?? `确定将「${this.title}」移入 Obsidian 系统回收站吗？原文不会被永久删除。`;
-    contentEl.empty();
-    contentEl.addClass("aos-note-delete-modal");
-    contentEl.createEl("h2", { text: heading });
-    contentEl.createDiv({ cls: "aos-note-delete-warning", text: warning });
-    const actions = contentEl.createDiv({ cls: "aos-note-editor-actions" });
-    const cancel = actions.createEl("button", { type: "button", text: "取消" });
-    const confirm = actions.createEl("button", { type: "button", cls: "mod-warning", text: confirmLabel });
-    cancel.addEventListener("click", () => this.close());
-    confirm.addEventListener("click", () => {
-      confirm.disabled = true;
-      void this.onConfirm()
-        .then(() => this.close())
-        .catch(error => {
-          confirm.disabled = false;
-          new Notice(`${heading}失败：${error instanceof Error ? error.message : String(error)}`);
-        });
-    });
-  }
-}
-
-class WorkspaceShortcutModal extends Modal {
-  constructor(
-    app: App,
-    private plugin: ScriptoriumPlugin,
-    private onSaved: () => void,
-  ) {
-    super(app);
-  }
-
-  onOpen(): void {
-    const { contentEl } = this;
-    this.modalEl.addClass("aos-workspace-shortcut-shell");
-    contentEl.empty();
-    contentEl.addClass("aos-workspace-shortcut-modal");
-    contentEl.createEl("h2", { text: "工作台快捷键" });
-    contentEl.createDiv({
-      cls: "aos-workspace-shortcut-note",
-      text: "Alt + QWE / ASD / ZXC 切换模块；图谱内使用 A/D 与 Q/W/E/R。点击键位即可改键，鼠标侧键继续负责前进/后退。",
-    });
-
-    let draft: WorkspaceShortcutSettings = normalizeWorkspaceShortcuts(this.plugin.settings.workspaceShortcuts);
-    let capturing: WorkspaceShortcutId | null = null;
-    const captureButtons = new Map<WorkspaceShortcutId, HTMLButtonElement>();
-    const setCaptureText = (id: WorkspaceShortcutId, text?: string): void => {
-      const button = captureButtons.get(id);
-      if (!button) return;
-      button.empty();
-      button.createSpan({ text: text ?? formatShortcut(draft[id]) });
-    };
-    const stopCapturing = (): void => {
-      if (capturing) setCaptureText(capturing);
-      capturing = null;
-    };
-
-    const groups = new Map<string, typeof WORKSPACE_SHORTCUT_DEFINITIONS[number][]>();
-    for (const definition of WORKSPACE_SHORTCUT_DEFINITIONS) {
-      const definitions = groups.get(definition.group) ?? [];
-      definitions.push(definition);
-      groups.set(definition.group, definitions);
-    }
-    const list = contentEl.createDiv({ cls: "aos-workspace-shortcut-list" });
-    for (const [group, definitions] of groups) {
-      const isModuleGroup = group === "模块切换";
-      const section = list.createDiv({
-        cls: `aos-workspace-shortcut-group ${isModuleGroup ? "is-modules" : "is-graph"}`,
-      });
-      section.createDiv({ cls: "aos-workspace-shortcut-group-title", text: group });
-      const grid = section.createDiv({ cls: "aos-workspace-shortcut-grid" });
-      for (const definition of definitions) {
-        const item = grid.createDiv({ cls: "aos-workspace-shortcut-row" });
-        item.dataset.shortcutId = definition.id;
-        const copy = item.createDiv({ cls: "aos-workspace-shortcut-description" });
-        copy.createDiv({ cls: "aos-workspace-shortcut-label", text: definition.label });
-        copy.createDiv({ cls: "aos-workspace-shortcut-help", text: definition.description });
-        const capture = item.createEl("button", {
-          cls: "aos-workspace-shortcut-key aos-workspace-shortcut-capture",
-          attr: { type: "button", "aria-label": `设置${definition.label}快捷键` },
-        });
-        captureButtons.set(definition.id, capture);
-        setCaptureText(definition.id);
-        capture.addEventListener("click", () => {
-          if (capturing && capturing !== definition.id) setCaptureText(capturing);
-          capturing = definition.id;
-          capture.empty();
-          capture.createSpan({ cls: "is-capturing", text: "按下组合键…" });
-          capture.focus();
-        });
-        capture.addEventListener("keydown", event => {
-          if (capturing !== definition.id) return;
-          event.preventDefault();
-          event.stopPropagation();
-          if (event.key === "Escape") {
-            stopCapturing();
-            return;
-          }
-          const next = serializeShortcutEvent(event);
-          if (!next) return;
-          draft[definition.id] = next;
-          setCaptureText(definition.id);
-          capturing = null;
-        });
-      }
-    }
-
-    const footer = contentEl.createDiv({ cls: "aos-workspace-shortcut-actions" });
-    const reset = footer.createEl("button", { type: "button", text: "恢复默认" });
-    reset.addEventListener("click", () => {
-      stopCapturing();
-      draft = { ...DEFAULT_WORKSPACE_SHORTCUTS };
-      for (const definition of WORKSPACE_SHORTCUT_DEFINITIONS) setCaptureText(definition.id);
-    });
-    const cancel = footer.createEl("button", { type: "button", text: "取消" });
-    cancel.addEventListener("click", () => this.close());
-    const save = footer.createEl("button", { type: "button", cls: "mod-cta", text: "保存快捷键" });
-    save.addEventListener("click", () => {
-      stopCapturing();
-      const duplicates = new Map<string, string>();
-      for (const definition of WORKSPACE_SHORTCUT_DEFINITIONS) {
-        const binding = draft[definition.id];
-        const previous = duplicates.get(binding);
-        if (previous) {
-          new Notice(`快捷键冲突：${previous} 与 ${definition.label} 都是 ${formatShortcut(binding)}`);
-          return;
-        }
-        duplicates.set(binding, definition.label);
-      }
-      this.plugin.settings.workspaceShortcuts = normalizeWorkspaceShortcuts(draft);
-      void this.plugin.saveSettings().then(() => {
-        new Notice("工作台快捷键已保存");
-        this.onSaved();
-        this.close();
-      });
-    });
-  }
-}
-
-class FolderSuggestModal extends FuzzySuggestModal<string> {
-  constructor(app: App, private folders: string[], private onSelect: (folder: string) => void) {
-    super(app);
-    this.setPlaceholder("选择要添加的快捷目录…");
-  }
-
-  getItems(): string[] {
-    return this.folders;
-  }
-
-  getItemText(item: string): string {
-    return item;
-  }
-
-  onChooseItem(item: string, evt: MouseEvent | KeyboardEvent): void {
-    this.onSelect(item);
   }
 }

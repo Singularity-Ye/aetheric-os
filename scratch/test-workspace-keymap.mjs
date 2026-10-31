@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 const read = relative => fs.readFileSync(new URL(relative, import.meta.url), "utf8");
 const keymap = read("../src/aetheric/WorkspaceKeymap.ts");
 const shell = read("../src/aetheric/AethericShellView.ts");
+const shortcutModal = read("../src/aetheric/pages/WorkspaceShortcutModal.ts");
 const indexService = read("../src/aetheric/VaultIndexService.ts");
 const settings = read("../src/settings.ts");
 const styles = read("../src/styles/shell.css");
@@ -29,8 +30,8 @@ assert.ok(shell.includes('target.closest(".aos-claudian-embed, .modal-container,
 assert.ok(shell.includes("this.graphFolderPath = snapshot.graphFolderPath;"), "Mouse/keyboard history must restore graph folder context");
 assert.ok(shell.includes('closest<HTMLElement>("[aria-label][title]")'), "The Shell must deduplicate native and Obsidian tooltip layers");
 assert.ok(shell.includes('button.setAttribute("data-tooltip-position", "right")'), "Module shortcut hints must appear beside, not over, the rail");
-assert.ok(shell.includes('this.modalEl.addClass("aos-workspace-shortcut-shell")'), "Shortcut editor must own a bounded modal shell");
-assert.ok(shell.includes('const grid = section.createDiv({ cls: "aos-workspace-shortcut-grid" })'), "Shortcut groups must render as compact grids, not one long list");
+assert.ok(shortcutModal.includes('this.modalEl.addClass("aos-workspace-shortcut-shell")'), "Shortcut editor must own a bounded modal shell");
+assert.ok(shortcutModal.includes('const grid = section.createDiv({ cls: "aos-workspace-shortcut-grid" })'), "Shortcut groups must render as compact grids, not one long list");
 assert.ok(styles.includes(".aos-workspace-shortcut-group.is-modules"), "Module shortcuts must have a dedicated 3 × 3 layout");
 assert.ok(styles.includes("grid-template-columns: repeat(4, minmax(0, 1fr))"), "Graph shortcuts must use a compact 4 × 2 layout on desktop");
 assert.ok(indexService.includes("if (seed && matchesScope(seed))"), "A selected note outside the active scope must not leak into a local relationship graph");

@@ -1,7 +1,7 @@
-import { App, Menu, TFile, setIcon } from "obsidian";
+import { App, Menu, TFile, normalizePath, setIcon } from "obsidian";
 import { AosUI } from "../ui/AosUI";
 import { CompatAdapter } from "../CompatAdapter";
-import type { KnowledgeNodeViewModel } from "../types";
+import type { GraphScope, KnowledgeNodeViewModel } from "../types";
 
 export interface AtlasPageContext {
   app: App;
@@ -14,15 +14,6 @@ export interface AtlasPageContext {
   selectFolder: (folderPath: string, pushHistory?: boolean) => void;
   toggleFavorite: (path: string) => void;
   openNoteEditorModal: () => Promise<void>;
-  mountNativeGraph: (
-    canvas: HTMLDivElement,
-    seedPath: string,
-    data: any,
-    scope: any,
-    selectedTags: readonly string[],
-  ) => Promise<void>;
-  disposeNativeGraphView: () => void;
-  getNativeGraphView: () => any;
 }
 
 /**
@@ -38,6 +29,9 @@ export class AtlasPage {
   private isStreamCollapsed = false;
   private graphToolsEl: HTMLElement | null = null;
   private streamToggleBtn: HTMLButtonElement | null = null;
+  private nativeGraphView: any = null;
+  private nativeGraphLeaf: any = null;
+  private currentRenderId = 0;
 
   constructor(private context: AtlasPageContext) {}
 
@@ -61,13 +55,30 @@ export class AtlasPage {
     this.renderGraph(graphCol, folderPath);
   }
 
+  disposeNativeGraphView(): void {
+    const graphView = this.nativeGraphView;
+    this.nativeGraphView = null;
+    this.nativeGraphLeaf = null;
+    if (!graphView) return;
+    try {
+      if (typeof graphView.unload === "function") graphView.unload();
+    } catch (error) {
+      console.warn("Unloading native graph view error", error);
+    }
+  }
+
   destroy(): void {
+    this.disposeNativeGraphView();
     if (this.containerEl) {
       this.containerEl.empty();
       this.containerEl = null;
     }
     this.graphToolsEl = null;
     this.streamToggleBtn = null;
+  }
+
+  unmount(): void {
+    this.destroy();
   }
 
   refresh(folderPath?: string): void {
@@ -78,9 +89,8 @@ export class AtlasPage {
   }
 
   onResize(): void {
-    const nativeGv = this.context.getNativeGraphView();
-    if (nativeGv && typeof nativeGv.onResize === "function") {
-      nativeGv.onResize();
+    if (this.nativeGraphView && typeof this.nativeGraphView.onResize === "function") {
+      this.nativeGraphView.onResize();
     }
   }
 
@@ -184,7 +194,7 @@ export class AtlasPage {
           isSelected,
           onClick: () => {
             this.context.selectNode(node);
-            const nativeGv = this.context.getNativeGraphView();
+            const nativeGv = this.nativeGraphView;
             if (nativeGv && this.graphScope === "current-file") {
               const tFile = this.context.app.vault.getAbstractFileByPath(node.path);
               if (tFile instanceof TFile) {
@@ -277,7 +287,7 @@ export class AtlasPage {
       ? state.selectedFilePath
       : (rawData.nodes[0]?.path || "");
 
-    void this.context.mountNativeGraph(canvasHost, seedPath, rawData, this.graphScope, []);
+    void this.mountNativeGraph(canvasHost, seedPath, rawData, this.graphScope, []);
   }
 
   private formatDate(timestamp: number): string {
@@ -287,5 +297,272 @@ export class AtlasPage {
     const month = d.getMonth() + 1;
     const date = d.getDate();
     return isThisYear ? `${month}/${date}` : `${d.getFullYear()}/${month}/${date}`;
+  }
+
+  private async mountNativeGraph(
+    canvas: HTMLDivElement,
+    seedPath: string,
+    data: any,
+    scope: GraphScope,
+    selectedTags: readonly string[],
+  ): Promise<void> {
+    this.currentRenderId += 1;
+    const renderId = this.currentRenderId;
+    let ownedGraphView: any = null;
+    const disposeOwnedView = (): void => {
+      if (!ownedGraphView) return;
+      try {
+        if (typeof ownedGraphView.unload === "function") ownedGraphView.unload();
+      } catch (error) {
+        console.warn("Failed to unload stale native graph view", error);
+      }
+      if (this.nativeGraphView === ownedGraphView) {
+        this.nativeGraphView = null;
+        this.nativeGraphLeaf = null;
+      }
+      ownedGraphView = null;
+    };
+    const abortIfStale = (): boolean => {
+      if (this.currentRenderId !== renderId) {
+        disposeOwnedView();
+        return true;
+      }
+      return false;
+    };
+
+    try {
+      const viewType = scope === "current-file" ? "localgraph" : "graph";
+      const viewCreator = (this.context.app as any).viewRegistry.getViewCreatorByType(viewType);
+      if (!viewCreator) throw new Error(`No view creator for ${viewType}`);
+
+      const nextGraphLeaf = {
+        app: this.context.app,
+        workspace: this.context.app.workspace,
+        containerEl: canvas,
+        view: null as any,
+        getDisplayText: () => viewType === "localgraph" ? "Local Graph" : "Graph",
+        getViewState: () => ({ type: viewType, state: {} }),
+        setViewState: () => Promise.resolve(),
+        getIcon: () => "graph",
+        history: {
+          backHistory: [],
+          forwardHistory: [],
+          back: () => {},
+          forward: () => {},
+          go: () => {},
+          pushState: () => {},
+          replaceState: () => {},
+        },
+        tabHeaderEl: document.createElement("div"),
+        tabHeaderInnerIconEl: document.createElement("div"),
+        tabHeaderTitleEl: document.createElement("div"),
+        tabHeaderCloseEl: document.createElement("div"),
+        parent: this.context.app.workspace.rootSplit,
+        on: () => ({}),
+        off: () => {},
+        trigger: () => {},
+        onResize: () => {
+          if (ownedGraphView && typeof ownedGraphView.onResize === "function") {
+            ownedGraphView.onResize();
+          }
+        },
+        updateHeader: () => {},
+      } as any;
+
+      let currentOptions: any = {};
+      const folderPath = this.currentFolderPath;
+      let searchQuery = "";
+
+      const applyEmbeddedGraphSearch = (gv: any): void => {
+        if (viewType !== "graph") return;
+        CompatAdapter.safeApplyGraphSearch(gv, searchQuery, scope === "current-tag");
+      };
+
+      if (scope === "current-folder" && folderPath) {
+        searchQuery = `path:"${normalizePath(folderPath)}"`;
+      } else if (scope === "current-workspace") {
+        const ws = this.context.getWorkspace();
+        if (ws && ws.rootPaths && ws.rootPaths.length > 0) {
+          searchQuery = ws.rootPaths.map((p: string) => `path:"${normalizePath(p)}"`).join(" OR ");
+        }
+      } else if (scope === "current-tag") {
+        if (selectedTags.length > 0) {
+          searchQuery = selectedTags.map(t => {
+            const name = t.startsWith("#") ? t : `#${t}`;
+            return `tag:${name}`;
+          }).join(" OR ");
+        }
+      }
+
+      if (viewType === "graph") {
+        delete currentOptions["localJumps"];
+        delete currentOptions["localBacklinks"];
+        delete currentOptions["localForelinks"];
+      }
+
+      let tFile = this.context.app.vault.getAbstractFileByPath(seedPath);
+      if (viewType === "localgraph" && !(tFile instanceof TFile)) {
+        throw new Error(`Graph seed is not a file: ${seedPath}`);
+      }
+
+      if (this.nativeGraphView) {
+        const currentViewType = this.nativeGraphView.getViewType();
+        if (currentViewType === viewType && this.nativeGraphLeaf) {
+          if (this.nativeGraphLeaf.containerEl !== canvas) {
+            canvas.empty();
+            if (this.nativeGraphView.containerEl) {
+              canvas.appendChild(this.nativeGraphView.containerEl);
+            }
+            this.nativeGraphLeaf.containerEl = canvas;
+          }
+
+          if (viewType === "localgraph" && tFile) {
+            CompatAdapter.safeSetGraphFile(this.nativeGraphView, tFile);
+            const localGraphState = {
+              file: tFile ? tFile.path : seedPath,
+              options: {
+                "collapse-filter": true,
+                "localJumps": 1,
+                "localBacklinks": true,
+                "localForelinks": true,
+                ...currentOptions,
+                "showTags": false,
+                "search": searchQuery,
+              },
+            };
+            await CompatAdapter.safeSetGraphState(this.nativeGraphView, localGraphState);
+          } else {
+            applyEmbeddedGraphSearch(this.nativeGraphView);
+          }
+
+          if (typeof this.nativeGraphView.onResize === "function") {
+            this.nativeGraphView.onResize();
+          }
+          return;
+        }
+
+        const previousGraphView = this.nativeGraphView;
+        const state = CompatAdapter.safeGetGraphState(previousGraphView);
+        if (state && state.options) {
+          currentOptions = state.options;
+        }
+
+        try {
+          if (typeof previousGraphView.unload === "function") {
+            previousGraphView.unload();
+          }
+        } catch (e) {
+          console.warn("Failed to unload previous graph view", e);
+        }
+        if (this.nativeGraphView === previousGraphView) {
+          this.nativeGraphView = null;
+          this.nativeGraphLeaf = null;
+        }
+      }
+      if (abortIfStale()) return;
+
+      canvas.empty();
+      const overlay = canvas.createDiv({ cls: "aos-graph-overlay" });
+      overlay.createDiv({ cls: "aos-spinner" });
+
+      const graphView = viewCreator(nextGraphLeaf);
+      ownedGraphView = graphView;
+      nextGraphLeaf.view = graphView;
+      this.nativeGraphLeaf = nextGraphLeaf;
+      this.nativeGraphView = graphView;
+
+      graphView.load();
+      if (typeof graphView.onOpen === "function") {
+        await graphView.onOpen();
+        if (abortIfStale()) {
+          overlay.remove();
+          return;
+        }
+      }
+
+      if (viewType === "localgraph" && tFile) {
+        CompatAdapter.safeSetGraphFile(graphView, tFile);
+      }
+
+      const graphState = viewType === "localgraph" ? {
+        file: tFile ? tFile.path : seedPath,
+        options: {
+          "collapse-filter": true,
+          "localJumps": 1,
+          "localBacklinks": true,
+          "localForelinks": true,
+          ...currentOptions,
+          "showTags": false,
+          "search": searchQuery,
+        },
+      } : {
+        "collapse-filter": true,
+        ...currentOptions,
+        "showTags": scope === "current-tag",
+        "search": searchQuery,
+        options: {
+          "collapse-filter": true,
+          ...currentOptions,
+          "showTags": scope === "current-tag",
+          "search": searchQuery,
+        },
+      };
+
+      await CompatAdapter.safeSetGraphState(graphView, graphState);
+      if (abortIfStale()) {
+        overlay.remove();
+        return;
+      }
+
+      await new Promise<void>(resolve => window.setTimeout(resolve, 160));
+      if (abortIfStale()) {
+        overlay.remove();
+        return;
+      }
+      if (graphView && typeof graphView.onResize === "function") {
+        graphView.onResize();
+      }
+      await new Promise<void>(resolve => window.requestAnimationFrame(() => resolve()));
+      if (abortIfStale()) {
+        overlay.remove();
+        return;
+      }
+      const nativeCanvas = canvas.querySelector("canvas");
+      const nativeBounds = nativeCanvas?.getBoundingClientRect();
+      if (
+        !nativeCanvas
+        || !nativeBounds
+        || nativeBounds.width < 2
+        || nativeBounds.height < 2
+        || nativeCanvas.width < 2
+        || nativeCanvas.height < 2
+      ) {
+        throw new Error(`Native ${viewType} mounted without a renderable canvas`);
+      }
+
+      applyEmbeddedGraphSearch(graphView);
+
+      overlay.style.opacity = "0";
+      let removed = false;
+      const cleanup = () => {
+        if (removed) return;
+        removed = true;
+        overlay.remove();
+      };
+      overlay.addEventListener("transitionend", cleanup);
+      window.setTimeout(cleanup, 300);
+
+    } catch (err) {
+      if (abortIfStale()) return;
+      console.warn("Failed to load native localgraph", err);
+      this.context.plugin.logBus?.append(
+        "error",
+        "graph.render",
+        err instanceof Error ? err.message : String(err),
+      );
+      disposeOwnedView();
+      canvas.empty();
+      canvas.createDiv({ cls: "aos-empty-state", text: "未能加载原生图谱视图。" });
+    }
   }
 }

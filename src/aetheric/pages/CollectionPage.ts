@@ -4,6 +4,7 @@ import { GitStatusItem } from "../operations/HamasxiangOperationsService";
 import { ProcessRegistryEntry } from "../operations/ProcessRegistry";
 import { dedupeCaptureUrls, capturePlatformLabel } from "../CaptureUrlUtils";
 import { AosUI } from "../ui/AosUI";
+import { taskStatusLabel } from "../ui/OperationTaskViews";
 
 export interface CollectionPageContext {
   plugin: any;
@@ -26,8 +27,8 @@ export interface CollectionPageContext {
   setEnvLoaded: (v: boolean) => void;
   renderTaskList: (parent: HTMLElement, tasks: any[], mini: boolean) => void;
   renderArtifactList: (parent: HTMLElement, artifacts: readonly any[]) => void;
-  renderPlatformHealth: (parent: HTMLElement, health: any) => void;
-  renderCaptureReceipt: (parent: HTMLElement, receipt: any) => void;
+  renderPlatformHealth?: (parent: HTMLElement, health: any) => void;
+  renderCaptureReceipt?: (parent: HTMLElement, receipt: any) => void;
   runXWatch: () => void;
 }
 
@@ -193,7 +194,7 @@ export class CollectionPage {
       });
     }
     if (snapshot.online && snapshot.platformHealth) {
-      this.context.renderPlatformHealth(page, snapshot.platformHealth);
+      this.renderPlatformHealth(page, snapshot.platformHealth);
     }
 
     // Configuration drift detection warning banner
@@ -319,7 +320,7 @@ export class CollectionPage {
     });
     const receiptHost = enqueuePanel.createDiv({ cls: "aos-capture-receipt-host" });
     const previousReceipt = this.context.plugin.hamasxiangAdapter.getLastCaptureReceipt();
-    if (previousReceipt) this.context.renderCaptureReceipt(receiptHost, previousReceipt);
+    if (previousReceipt) this.renderCaptureReceipt(receiptHost, previousReceipt);
     submitBtn.addEventListener("click", async () => {
       const urls = dedupeCaptureUrls(urlInput.value);
       if (!urls.length) {
@@ -332,7 +333,7 @@ export class CollectionPage {
         const receipt = await this.enqueueCaptureJob(urlInput.value);
         urlInput.value = "";
         updateInputHint();
-        this.context.renderCaptureReceipt(receiptHost, receipt);
+        this.renderCaptureReceipt(receiptHost, receipt);
         new Notice(`🧭 已提交 ${receipt.sourceUrls.length || urls.length} 条链接；任务状态会自动更新。`);
       } catch (e) {
         new Notice(`采集未入队：${e instanceof Error ? e.message : String(e)}`);
@@ -1248,5 +1249,103 @@ export class CollectionPage {
     });
   }
 
+  private renderPlatformHealth(parent: HTMLElement, health: HamasxiangPlatformHealthSnapshot): void {
+    const panel = parent.createDiv({ cls: "aos-platform-health-panel" });
+    const header = panel.createDiv({ cls: "aos-platform-health-header" });
+    header.createDiv({ cls: "aos-panel-title", text: "🩺 平台体检中心" });
+    header.createDiv({
+      cls: "aos-panel-note",
+      text: `只读本机检查 · ${this.context.formatSnapshotTime(health.checkedAt)} · 不访问平台、不启动浏览器`,
+    });
 
+    const platformMeta: Array<[string, string, string]> = [
+      ["bilibili", "B站", "📺"],
+      ["douyin", "抖音", "🎵"],
+      ["xiaohongshu", "小红书", "📕"],
+      ["x", "X / Twitter", "𝕏"],
+      ["youtube", "YouTube", "▶"],
+    ];
+    const grid = panel.createDiv({ cls: "aos-platform-health-grid" });
+    for (const [key, label, icon] of platformMeta) {
+      const value = health.platforms[key] ?? {};
+      const tone = ["ready", "fallback_ready", "sidecar_ready"].includes(value.status ?? "")
+        ? "is-ready"
+        : ["degraded", "public_fallback_only", "login_unverified"].includes(value.status ?? "")
+          ? "is-warn"
+          : "is-error";
+      const card = grid.createDiv({ cls: `aos-platform-health-card ${tone}` });
+      const title = card.createDiv({ cls: "aos-platform-health-title" });
+      title.createSpan({ text: icon });
+      title.createSpan({ text: label });
+      title.createSpan({ cls: "aos-platform-health-state", text: this.platformHealthStatusLabel(value.status) });
+      const details: string[] = [];
+      if (value.login) details.push(this.platformLoginStatusLabel(value.login));
+      if (key === "bilibili") details.push(value.clipper_installed ? "Clipper 已装" : "旧 Playwright 回退");
+      if (key === "douyin" && value.audio_strategy) details.push(`音轨 ${value.audio_strategy}`);
+      if (key === "xiaohongshu") details.push(value.direct_core_installed ? "直连核心" : value.sidecar_installed ? "按需 Sidecar" : "公开页兜底");
+      if (key === "x" && value.media_extension) details.push(value.media_extension === "ready" ? "媒体扩展开启" : value.media_extension === "available_off" ? "媒体扩展待启用" : "仅正文/页面媒体");
+      if (key === "youtube") details.push(value.asr_fallback ? "ASR 兜底开启" : "字幕优先");
+      card.createDiv({ cls: "aos-platform-health-detail", text: details.filter(Boolean).join(" · ") || "等待本机检查" });
+    }
+
+    const dependencies = health.dependencies;
+    const cache = health.evidenceCache;
+    const footer = panel.createDiv({ cls: "aos-platform-health-footer" });
+    footer.createSpan({ text: `Playwright ${dependencies.playwright?.available ? "✓" : "×"}` });
+    footer.createSpan({ text: `ffmpeg ${dependencies.ffmpeg?.available ? "✓" : "×"}` });
+    footer.createSpan({ text: `yt-dlp ${dependencies.yt_dlp?.available ? "✓" : "×"}` });
+    footer.createSpan({ text: `Groq ${dependencies.groq?.configured ? "已配置" : "未配置"}` });
+    if (cache) {
+      const kilobytes = Math.round((cache.bytes ?? 0) / 1024);
+      footer.createSpan({ text: `重启证据 ${cache.entries ?? 0}/${cache.max_entries ?? 0} · ${kilobytes} KB · TTL ${Math.round((cache.ttl_seconds ?? 0) / 60)} 分钟` });
+    }
+    if (health.daemon?.capture_busy) footer.createSpan({ cls: "is-busy", text: "采集锁占用中" });
+  }
+
+  private platformHealthStatusLabel(status: string | undefined): string {
+    const labels: Record<string, string> = {
+      ready: "可用",
+      fallback_ready: "回退链可用",
+      sidecar_ready: "Sidecar 可用",
+      degraded: "部分能力",
+      public_fallback_only: "公开页兜底",
+      dependency_missing: "缺少依赖",
+    };
+    return labels[status ?? ""] ?? "待检查";
+  }
+
+  private platformLoginStatusLabel(status: string): string {
+    const labels: Record<string, string> = {
+      ready: "登录快照已认证",
+      login_unverified: "已有 Profile，登录待验证",
+      login_required: "尚无专用登录态",
+    };
+    return labels[status] ?? status;
+  }
+
+  private renderCaptureReceipt(parent: HTMLElement, receipt: HamasxiangCaptureReceipt): void {
+    parent.empty();
+    const task = this.context.plugin.hamasxiangAdapter.getTasks().find((item: any) => item.id === `hamaxiang-job-${receipt.jobId}`);
+    const status = task ? task.status : receipt.status;
+    const row = parent.createDiv({ cls: `aos-capture-receipt ${status}` });
+    const header = row.createDiv({ cls: "aos-capture-receipt-header" });
+    header.createSpan({ cls: "aos-capture-receipt-title", text: "最近一次采集" });
+    header.createSpan({ cls: "aos-task-status-badge", text: taskStatusLabel(status) });
+    row.createDiv({
+      cls: "aos-capture-receipt-detail",
+      text: `${receipt.sourceUrls.length || 1} 条链接${receipt.platform ? ` · ${receipt.platform}` : ""} · 任务 ${receipt.jobId.slice(0, 8)}`,
+    });
+    const humanDetail = status === "success"
+      ? "已完成；请在收件箱或灵感轨查看结果。"
+      : status === "awaiting_sync"
+        ? "内容已抓取，正在等待 Vault / 云端同步。"
+        : status === "insufficient_evidence"
+          ? "页面已访问，但正文、字幕或 ASR 证据不足，未写入正式笔记。"
+          : status === "interrupted"
+            ? "Daemon 已尝试从本地证据断点续跑，但当前条件不足；证据过期或缺失时再按原链接重试。"
+            : status === "failed"
+            ? "采集失败；可在任务页查看发生层级后重试。"
+            : "任务已交给本地 Daemon，状态会自动刷新。";
+    row.createDiv({ cls: "aos-capture-receipt-message", text: humanDetail });
+  }
 }
