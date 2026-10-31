@@ -70,6 +70,13 @@ export class AtlasPage {
     this.streamToggleBtn = null;
   }
 
+  refresh(folderPath?: string): void {
+    if (this.containerEl && this.containerEl.parentElement) {
+      const parent = this.containerEl.parentElement;
+      this.mount(parent, folderPath ?? this.currentFolderPath);
+    }
+  }
+
   onResize(): void {
     const nativeGv = this.context.getNativeGraphView();
     if (nativeGv && typeof nativeGv.onResize === "function") {
