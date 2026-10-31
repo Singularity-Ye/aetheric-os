@@ -26,6 +26,7 @@ import { AnalyticsService } from "./aetheric/operations/AnalyticsService";
 import { HamasxiangOperationsService } from "./aetheric/operations/HamasxiangOperationsService";
 import { NavigationHistoryService } from "./aetheric/NavigationHistoryService";
 import { ImageGovernanceService } from "./aetheric/ImageGovernanceService";
+import { PathResolver } from "./aetheric/PathResolver";
 
 
 export interface DaemonProbe {
@@ -69,6 +70,7 @@ export default class ScriptoriumPlugin extends Plugin {
   analyticsService!: AnalyticsService;
   hamasxiangOperations!: HamasxiangOperationsService;
   imageGovernance!: ImageGovernanceService;
+  pathResolver!: PathResolver;
 
   private saveTimer: number | null = null;
   private pollTimeout: number | null = null;
@@ -81,6 +83,10 @@ export default class ScriptoriumPlugin extends Plugin {
     addIcon("pinecone", `<g transform="translate(8, 8) scale(3.5)" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M12 2C11 3 9 6 9 9c0 4 3 8 3 11 0-3 3-7 3-11 0-3-2-6-3-7z" /><path d="M12 6c-2 1-4 3-5 5.5.8.5 1.7.5 2.5 0" /><path d="M12 6c2 1 4 3 5 5.5-.8.5-1.7.5-2.5 0" /><path d="M12 10c-3 1.5-5 4-5.5 7 1.2.3 2.5-.2 3.5-1" /><path d="M12 10c3 1.5 5 4 5.5 7-1.2.3-2.5-.2-3.5-1" /><path d="M12 14c-2 1-3.5 2.5-4 4.5 1.3 0 2.5-.8 3-1.5" /><path d="M12 14c2 1 3.5 2.5 4 4.5-1.3 0-2.5-.8-3-1.5" /></g>`);
 
     await this.loadSettings();
+    this.pathResolver = new PathResolver(this.app, () => this.settings.pathSchema);
+    this.registerEvent(this.app.vault.on("create", () => this.pathResolver.invalidateCache()));
+    this.registerEvent(this.app.vault.on("delete", () => this.pathResolver.invalidateCache()));
+    this.registerEvent(this.app.vault.on("rename", () => this.pathResolver.invalidateCache()));
     this.layoutCoordinator = new LayoutCoordinator(this.app, this.nativeUi);
     this.planLedger = new PlanLedgerService(this.app);
     this.copilotSessionBridge = new CopilotSessionBridge(this.app, this.logBus);

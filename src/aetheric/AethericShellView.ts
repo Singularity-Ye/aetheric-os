@@ -24,9 +24,6 @@ import type {
 import { capturePlatformLabel, dedupeCaptureUrls } from "./CaptureUrlUtils";
 import {
   InspirationPage,
-  INBOX_ROOT_PATH,
-  INSPIRATION_INBOX_PATH,
-  INSPIRATION_RECYCLE_BIN_PATH,
   type InspirationMediaRef,
   type InspirationMediaViewModel,
 } from "./pages/InspirationPage";

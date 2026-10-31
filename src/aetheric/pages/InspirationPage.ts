@@ -108,6 +108,18 @@ export class InspirationPage {
     this.inspirationRecycleOpen = value;
   }
 
+  get inboxRoot(): string {
+    return this.plugin.pathResolver?.getInboxRoot() ?? INBOX_ROOT_PATH;
+  }
+
+  get recycleBinRoot(): string {
+    return this.plugin.pathResolver?.getRecycleBinRoot() ?? INSPIRATION_RECYCLE_BIN_PATH;
+  }
+
+  get inspirationInbox(): string {
+    return this.plugin.pathResolver?.getInspirationInbox() ?? INSPIRATION_INBOX_PATH;
+  }
+
   openRecycleBin(): void {
     this.inspirationRecycleOpen = true;
     const activeModule = this.plugin.store.getSnapshot().activeModule;
@@ -121,7 +133,7 @@ export class InspirationPage {
 
   getInspirationFiles(includeArchived = false): KnowledgeNodeViewModel[] {
     return this.plugin.indexService
-      .listFiles(INBOX_ROOT_PATH)
+      .listFiles(this.inboxRoot)
       .filter((file: KnowledgeNodeViewModel) => file.extension.toLowerCase() === "md")
       .filter((file: KnowledgeNodeViewModel) => !this.isInspirationRecycleBinPath(file.path))
       .filter((file: KnowledgeNodeViewModel) => this.isInspirationCard(file))
@@ -132,12 +144,12 @@ export class InspirationPage {
 
   isInspirationRecycleBinPath(path: string): boolean {
     const normalized = normalizePath(path);
-    return normalized === INSPIRATION_RECYCLE_BIN_PATH || normalized.startsWith(`${INSPIRATION_RECYCLE_BIN_PATH}/`);
+    return normalized === this.recycleBinRoot || normalized.startsWith(`${this.recycleBinRoot}/`);
   }
 
   getInspirationRecycleFiles(): KnowledgeNodeViewModel[] {
     return this.plugin.indexService
-      .listFiles(INSPIRATION_RECYCLE_BIN_PATH)
+      .listFiles(this.recycleBinRoot)
       .filter((file: KnowledgeNodeViewModel) => file.extension.toLowerCase() === "md")
       .sort((a: KnowledgeNodeViewModel, b: KnowledgeNodeViewModel) => b.mtime - a.mtime);
   }
@@ -191,7 +203,7 @@ export class InspirationPage {
   }
 
   inboxSource(file: KnowledgeNodeViewModel): { id: string; label: string; icon: string } {
-    const prefix = `${INBOX_ROOT_PATH}/`;
+    const prefix = `${this.inboxRoot}/`;
     const relative = file.path.startsWith(prefix) ? file.path.slice(prefix.length) : "";
     const folder = relative.split("/").filter(Boolean)[0] ?? "";
     return INBOX_SOURCE_LABELS[folder] ?? { id: "other", label: folder || "其他网页", icon: "globe-2" };
@@ -199,24 +211,24 @@ export class InspirationPage {
 
   getInboxCaptureCandidates(): KnowledgeNodeViewModel[] {
     return this.plugin.indexService
-      .listFiles(INBOX_ROOT_PATH)
+      .listFiles(this.inboxRoot)
       .filter((file: KnowledgeNodeViewModel) => file.extension.toLowerCase() === "md")
       .filter((file: KnowledgeNodeViewModel) => !this.isInspirationCard(file))
       .filter((file: KnowledgeNodeViewModel) => !isInspirationEvidence(file.frontmatter))
       .filter((file: KnowledgeNodeViewModel) => shouldAutoProjectCaptureToInspiration(file.frontmatter))
       .filter((file: KnowledgeNodeViewModel) => this.frontmatterText(file, "status") !== "archived")
       .filter((file: KnowledgeNodeViewModel) => {
-        const prefix = `${INBOX_ROOT_PATH}/`;
+        const prefix = `${this.inboxRoot}/`;
         const relative = file.path.startsWith(prefix) ? file.path.slice(prefix.length) : "";
         const parts = relative.split("/").filter(Boolean);
-        return parts.length >= 2 && parts[0] !== "00_残卷回收站";
+        return parts.length >= 2 && !this.isInspirationRecycleBinPath(file.path);
       })
       .sort((a: KnowledgeNodeViewModel, b: KnowledgeNodeViewModel) => b.mtime - a.mtime);
   }
 
   getHighValueRadarSignals(): KnowledgeNodeViewModel[] {
     return this.plugin.indexService
-      .listFiles(INBOX_ROOT_PATH)
+      .listFiles(this.inboxRoot)
       .filter((file: KnowledgeNodeViewModel) => file.extension.toLowerCase() === "md")
       .filter((file: KnowledgeNodeViewModel) => isScheduledWatcherCapture(file.frontmatter))
       .filter((file: KnowledgeNodeViewModel) => !hasExplicitInspirationOptIn(file.frontmatter))
@@ -364,14 +376,14 @@ export class InspirationPage {
   async moveInspirationToRecycleBin(node: KnowledgeNodeViewModel): Promise<void> {
     const file = this.app.vault.getAbstractFileByPath(node.path);
     if (!(file instanceof TFile)) throw new Error("灵感笔记已不存在，请刷新后重试");
-    if (!file.path.startsWith(`${INBOX_ROOT_PATH}/`) || this.isInspirationRecycleBinPath(file.path)) {
+    if (!file.path.startsWith(`${this.inboxRoot}/`) || this.isInspirationRecycleBinPath(file.path)) {
       throw new Error("只有收件箱中的灵感笔记可以移入工作台回收站");
     }
     if (this.frontmatterText(node, "refinement_status") === "refining") {
       throw new Error("整理任务正在执行，请等待它结束后再移入回收站");
     }
-    const relativePath = file.path.slice(`${INBOX_ROOT_PATH}/`.length);
-    const destination = normalizePath(`${INSPIRATION_RECYCLE_BIN_PATH}/${relativePath}`);
+    const relativePath = file.path.slice(`${this.inboxRoot}/`.length);
+    const destination = normalizePath(`${this.recycleBinRoot}/${relativePath}`);
     if (this.app.vault.getAbstractFileByPath(destination)) {
       throw new Error(`回收站中已存在同路径笔记：${destination}`);
     }
@@ -393,9 +405,9 @@ export class InspirationPage {
   async restoreInspirationFromRecycleBin(node: KnowledgeNodeViewModel): Promise<void> {
     const file = this.app.vault.getAbstractFileByPath(node.path);
     if (!(file instanceof TFile)) throw new Error("回收站笔记已不存在，请刷新后重试");
-    const prefix = `${INSPIRATION_RECYCLE_BIN_PATH}/`;
+    const prefix = `${this.recycleBinRoot}/`;
     if (!file.path.startsWith(prefix)) throw new Error("这不是工作台回收站中的灵感笔记");
-    const destination = normalizePath(`${INBOX_ROOT_PATH}/${file.path.slice(prefix.length)}`);
+    const destination = normalizePath(`${this.inboxRoot}/${file.path.slice(prefix.length)}`);
     if (this.app.vault.getAbstractFileByPath(destination)) {
       throw new Error(`原位置已存在同名笔记，拒绝覆盖：${destination}`);
     }
@@ -1216,7 +1228,7 @@ export class InspirationPage {
     const refresh = this.createWorkbenchActionButton(actions, "刷新", "refresh-cw", "is-quiet", "重新读取灵感轨");
     refresh.addEventListener("click", () => this.context.renderMain());
     const openInbox = this.createWorkbenchActionButton(actions, "打开收件箱", "inbox", "is-quiet", "打开收件箱目录");
-    openInbox.addEventListener("click", () => this.context.selectFolder(INBOX_ROOT_PATH));
+    openInbox.addEventListener("click", () => this.context.selectFolder(this.inboxRoot));
 
     const files = this.getInspirationFiles(true);
     const recycleFiles = this.getInspirationRecycleFiles();
@@ -1244,7 +1256,7 @@ export class InspirationPage {
     this.context.metric(stats, "待挂灵感", `${candidates.length}`, candidates.length ? "主动采集候选" : "暂无候选素材");
 
     const panel = page.createDiv({ cls: "aos-panel aos-inspiration-panel" });
-    panel.createDiv({ cls: "aos-panel-note", text: `数据源：${INBOX_ROOT_PATH}/ · 内容归属由 area/分流建议决定，平台只表示来源；后台定时监控仅在评为高价值后显示于信息雷达轨，明确挂卡后才进入灵感生命周期。` });
+    panel.createDiv({ cls: "aos-panel-note", text: `数据源：${this.inboxRoot}/ · 内容归属由 area/分流建议决定，平台只表示来源；后台定时监控仅在评为高价值后显示于信息雷达轨，明确挂卡后才进入灵感生命周期。` });
     if (railFiles.length === 0) {
       panel.createDiv({ cls: "aos-empty-state", text: "灵感轨暂无内容；发送链接、微信想法或手动采集后会出现待整理卡片。" });
     } else {
@@ -1483,7 +1495,7 @@ export class InspirationPage {
     const yearMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
     const dateStamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getDate()).padStart(2, "0")}-${String(now.getHours()).padStart(2, "0")}${String(now.getMinutes()).padStart(2, "0")}${String(now.getSeconds()).padStart(2, "0")}${String(now.getMilliseconds()).padStart(3, "0")}`;
     const safeTitle = trimmed.replace(/[\\/:*?"<>|\r\n]/g, " ").replace(/\s+/g, " ").trim().slice(0, 48) || "未命名灵感";
-    const folderPath = `${INSPIRATION_INBOX_PATH}/${yearMonth}`;
+    const folderPath = `${this.inspirationInbox}/${yearMonth}`;
     await this.ensureVaultFolder(folderPath);
     const filePath = normalizePath(`${folderPath}/${dateStamp}_${safeTitle}.md`);
     const content = [

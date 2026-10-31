@@ -13,8 +13,10 @@ import {
   normalizeWorkspaceShortcuts,
   type WorkspaceShortcutSettings,
 } from "./aetheric/WorkspaceKeymap";
+import type { PathSchemaSettings } from "./aetheric/PathResolver";
 
 export type { WorkspaceShortcutSettings } from "./aetheric/WorkspaceKeymap";
+export type { PathSchemaSettings, PathSlot } from "./aetheric/PathResolver";
 
 export interface ScheduleShortcutSettings {
   moveDayPrevious: string;
@@ -179,6 +181,7 @@ export interface ScriptoriumSettings {
   scheduleShortcuts: ScheduleShortcutSettings;
   imageGovernance: ImageGovernanceSettings;
   imageGovernanceHistory: PersistedImageGovernanceBatch[];
+  pathSchema?: PathSchemaSettings;
 }
 
 export const DEFAULT_SETTINGS: ScriptoriumSettings = {
@@ -198,6 +201,7 @@ export const DEFAULT_SETTINGS: ScriptoriumSettings = {
   scheduleShortcuts: DEFAULT_SCHEDULE_SHORTCUTS,
   imageGovernance: DEFAULT_IMAGE_GOVERNANCE,
   imageGovernanceHistory: [],
+  pathSchema: undefined,
 };
 
 export function mergeSettings(raw: Partial<ScriptoriumSettings> | null | undefined): ScriptoriumSettings {
