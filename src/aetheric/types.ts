@@ -9,6 +9,8 @@ export type AethericModule =
   | "knowledge"
   | "logs";
 
+export type ContextTab = "overview" | "outline" | "relations" | "preview";
+
 export interface ModuleLayoutState {
   /** All modules, including temporarily hidden ones, in their saved order. */
   order: AethericModule[];

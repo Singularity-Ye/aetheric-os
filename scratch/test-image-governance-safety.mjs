@@ -116,7 +116,7 @@ assert.ok(
     && !mainSource.includes("callback: () => void this.imageGovernance.scanNow(true)"),
   "The legacy batch command id must open the preview surface instead of mutating the Vault blindly",
 );
-const shellSource = fs.readFileSync(new URL("../src/aetheric/AethericShellView.ts", import.meta.url), "utf8");
+const shellSource = fs.readFileSync(new URL("../src/aetheric/pages/ImageGovernancePanel.ts", import.meta.url), "utf8");
 assert.ok(
   shellSource.includes("加载候选清单")
     && shellSource.includes("governSelectedImagesNow(")

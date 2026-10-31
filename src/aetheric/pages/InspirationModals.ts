@@ -1,4 +1,5 @@
 import { App, Modal, Notice, TFile } from "obsidian";
+import type { HamasxiangAssetLinkReceipt } from "../HamasxiangAdapter";
 
 export type RecycleAttachmentCandidate = {
   path: string;
@@ -93,5 +94,68 @@ export class PermanentNoteDeleteModal extends Modal {
         });
     });
     window.setTimeout(() => input.focus(), 0);
+  }
+}
+
+export class CloudAssetPreviewModal extends Modal {
+  private image: HTMLImageElement | null = null;
+  private expiry: HTMLElement | null = null;
+
+  constructor(
+    app: App,
+    private receipt: HamasxiangAssetLinkReceipt,
+    private refreshLink: () => Promise<HamasxiangAssetLinkReceipt>,
+  ) {
+    super(app);
+  }
+
+  onOpen(): void {
+    const { contentEl } = this;
+    contentEl.empty();
+    contentEl.addClass("aos-cloud-asset-preview-modal");
+    contentEl.createEl("h2", { text: "云端图片预览" });
+    contentEl.createDiv({
+      cls: "aos-cloud-asset-preview-note",
+      text: "当前预览只在此窗口临时使用；访问链接不会写入笔记、设置或资产账本。",
+    });
+    const image = contentEl.createEl("img", {
+      cls: "aos-cloud-asset-preview-image",
+      attr: { alt: `云端图片 ${this.receipt.assetId}` },
+    });
+    this.image = image;
+    const expiry = contentEl.createDiv({ cls: "aos-cloud-asset-preview-expiry" });
+    this.expiry = expiry;
+    this.applyReceipt(this.receipt);
+
+    const actions = contentEl.createDiv({ cls: "aos-cloud-asset-preview-actions" });
+    const refresh = actions.createEl("button", { type: "button", text: "刷新当前访问" });
+    refresh.addEventListener("click", () => {
+      refresh.disabled = true;
+      void this.refreshLink()
+        .then(receipt => this.applyReceipt(receipt))
+        .catch(error => new Notice(`刷新云端图片访问失败：${error instanceof Error ? error.message : String(error)}`))
+        .finally(() => { refresh.disabled = false; });
+    });
+    const close = actions.createEl("button", { type: "button", text: "关闭" });
+    close.addEventListener("click", () => this.close());
+  }
+
+  onClose(): void {
+    if (this.image) this.image.removeAttribute("src");
+    this.image = null;
+    this.expiry = null;
+    this.contentEl.empty();
+  }
+
+  private applyReceipt(receipt: HamasxiangAssetLinkReceipt): void {
+    this.receipt = receipt;
+    if (this.image) this.image.src = receipt.url;
+    if (this.expiry) {
+      const parsed = Date.parse(receipt.expiresAt);
+      const deadline = Number.isFinite(parsed)
+        ? new Date(parsed).toLocaleString("zh-CN", { hour12: false })
+        : "时间未知";
+      this.expiry.textContent = `${receipt.role === "display" ? "展示图" : "原图"} · 当前访问至 ${deadline}`;
+    }
   }
 }

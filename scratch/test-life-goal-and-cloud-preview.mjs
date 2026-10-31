@@ -1,0 +1,23 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+
+const view = fs.readFileSync(new URL("../src/aetheric/AethericShellView.ts", import.meta.url), "utf8");
+const adapter = fs.readFileSync(new URL("../src/aetheric/HamasxiangAdapter.ts", import.meta.url), "utf8");
+const inspiration = fs.readFileSync(new URL("../src/aetheric/pages/InspirationPage.ts", import.meta.url), "utf8");
+const modals = fs.readFileSync(new URL("../src/aetheric/pages/InspirationModals.ts", import.meta.url), "utf8");
+
+assert.match(view, /aos-mode-recycle-button/);
+assert.match(inspiration, /renderInspirationRecycleBinPage/);
+assert.match(inspiration, /待恢复 \/ 彻底删除/);
+assert.match(inspiration, /已归档灵感/);
+assert.match(inspiration, /不会自动把归档笔记移进回收站/);
+
+assert.match(adapter, /async issueAssetLink\(/);
+assert.match(adapter, /http:\/\/127\.0\.0\.1:8766\/asset-link\/v1/);
+assert.match(adapter, /ttlSeconds = 600/);
+assert.match(adapter, /url\.startsWith\("https:\/\/"\)/);
+assert.doesNotMatch(adapter, /saveSettings\([^)]*url/, "Cloud asset URLs must never be persisted in plugin settings");
+assert.match(modals, /class CloudAssetPreviewModal extends Modal/);
+assert.match(modals, /this\.image\.removeAttribute\("src"\)/);
+
+console.log("Life goal ledger, archive/recycle entry, and cloud preview contract: passed");

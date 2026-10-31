@@ -1,15 +1,12 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 
-const shell = fs.readFileSync(new URL("../src/aetheric/AethericShellView.ts", import.meta.url), "utf8");
+const panel = fs.readFileSync(new URL("../src/aetheric/pages/ImageGovernancePanel.ts", import.meta.url), "utf8");
 const service = fs.readFileSync(new URL("../src/aetheric/ImageGovernanceService.ts", import.meta.url), "utf8");
 const adapter = fs.readFileSync(new URL("../src/aetheric/HamasxiangAdapter.ts", import.meta.url), "utf8");
 const css = fs.readFileSync(new URL("../src/styles/shell.css", import.meta.url), "utf8");
 
-const panelStart = shell.indexOf("private renderImageGovernancePanel");
-const panelEnd = shell.indexOf("private getInspirationFiles", panelStart);
-assert.ok(panelStart >= 0 && panelEnd > panelStart, "Image governance panel must remain a bounded render method");
-const panel = shell.slice(panelStart, panelEnd);
+assert.ok(panel.includes("renderImageGovernancePanel"), "Image governance panel must retain renderImageGovernancePanel");
 
 assert.match(panel, /图片资产管理 · 原位登记与云端备份/);
 assert.match(panel, /图片云仓 · 私有 COS/);
