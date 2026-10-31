@@ -13,12 +13,20 @@ import {
   normalizeWorkspaceShortcuts,
   type WorkspaceShortcutSettings,
 } from "./aetheric/WorkspaceKeymap";
-import type { PathSchemaSettings } from "./aetheric/PathResolver";
-import { type AgentGatewaySettings, DEFAULT_AGENT_GATEWAY_SETTINGS } from "./aetheric/gateway/AgentGateway";
+import {
+  PATH_SLOT_DEFINITIONS,
+  type PathSchemaSettings,
+  type PathSlot,
+} from "./aetheric/PathResolver";
+import {
+  type AgentGatewayMode,
+  type AgentGatewaySettings,
+  DEFAULT_AGENT_GATEWAY_SETTINGS,
+} from "./aetheric/gateway/AgentGateway";
 
 export type { WorkspaceShortcutSettings } from "./aetheric/WorkspaceKeymap";
 export type { PathSchemaSettings, PathSlot } from "./aetheric/PathResolver";
-export type { AgentGatewaySettings } from "./aetheric/gateway/AgentGateway";
+export type { AgentGatewayMode, AgentGatewaySettings } from "./aetheric/gateway/AgentGateway";
 
 export interface ScheduleShortcutSettings {
   moveDayPrevious: string;
@@ -264,7 +272,24 @@ export function mergeSettings(raw: Partial<ScriptoriumSettings> | null | undefin
       : migrateLegacyWorkspaceShortcuts(raw?.workspaceShortcuts),
     imageGovernance,
     imageGovernanceHistory: normalizeImageGovernanceHistory(raw?.imageGovernanceHistory),
-    schemaVersion: 8,
+    pathSchema: raw?.pathSchema ? { ...raw.pathSchema } : undefined,
+    agentGateway: {
+      ...(DEFAULT_AGENT_GATEWAY_SETTINGS ?? { mode: "hermes" }),
+      ...(raw?.agentGateway ?? {}),
+      hermes: {
+        ...(DEFAULT_AGENT_GATEWAY_SETTINGS?.hermes ?? { baseUrl: "http://127.0.0.1:8642", apiKey: "" }),
+        ...(raw?.agentGateway?.hermes ?? {}),
+      },
+      direct: {
+        ...(DEFAULT_AGENT_GATEWAY_SETTINGS?.direct ?? { baseUrl: "https://api.deepseek.com/v1", apiKey: "", model: "deepseek-chat" }),
+        ...(raw?.agentGateway?.direct ?? {}),
+      },
+      ollama: {
+        ...(DEFAULT_AGENT_GATEWAY_SETTINGS?.ollama ?? { baseUrl: "http://127.0.0.1:11434", model: "qwen2.5:7b" }),
+        ...(raw?.agentGateway?.ollama ?? {}),
+      },
+    },
+    schemaVersion: 9,
   };
 }
 
@@ -278,9 +303,20 @@ export class ScriptoriumSettingTab extends PluginSettingTab {
     containerEl.empty();
     containerEl.createEl("h2", { text: "松果天工台 · Aetheric OS 设置" });
 
+    const introEl = containerEl.createEl("p", {
+      cls: "setting-item-description",
+      text: "Aetheric OS 采用微内核设计，提供沉浸式工作台视图、解耦式虚拟路径映射、三模态智能体网关与资产治理。",
+    });
+    introEl.style.marginBottom = "20px";
+
+    // ----------------------------------------------------
+    // 1. 核心外观与交互体验
+    // ----------------------------------------------------
+    containerEl.createEl("h3", { text: "1. 核心外观与交互体验" });
+
     new Setting(containerEl)
       .setName("启动后自动打开 Aetheric OS")
-      .setDesc("Obsidian 布局就绪后打开唯一的常驻 Shell。")
+      .setDesc("Obsidian 布局就绪后自动唤起全景工作台外壳 (Aetheric Shell)。")
       .addToggle(toggle => toggle
         .setValue(this.plugin.settings.autoOpenShell)
         .onChange(async value => {
@@ -289,13 +325,276 @@ export class ScriptoriumSettingTab extends PluginSettingTab {
         }));
 
     new Setting(containerEl)
-      .setName("默认隐藏原生 Ribbon 与左右侧栏")
-      .setDesc("只隐藏外观，不禁用 Obsidian 内核能力。命令面板始终保留安全恢复命令。")
+      .setName("默认沉浸模式 (隐藏原生 Ribbon 与左右侧栏)")
+      .setDesc("只隐藏外观，不禁用底层内核能力。命令面板始终保留恢复命令。")
       .addToggle(toggle => toggle
         .setValue(this.plugin.settings.nativeUiHidden)
         .onChange(async value => {
           this.plugin.settings.nativeUiHidden = value;
           this.plugin.nativeUi.apply(value);
+          await this.plugin.saveSettings();
+        }));
+
+    new Setting(containerEl)
+      .setName("立即恢复 Obsidian 原生界面")
+      .setDesc("移除 Aetheric 原生 UI 覆盖样式，作为故障灭火器。")
+      .addButton(button => button
+        .setButtonText("安全恢复")
+        .onClick(() => void this.plugin.restoreNativeUi()));
+
+    // ----------------------------------------------------
+    // 2. 虚拟分类与路径架构 (Virtual Taxonomy)
+    // ----------------------------------------------------
+    containerEl.createEl("h3", { text: "2. 虚拟分类与语义槽位 (Virtual Taxonomy)" });
+    const taxonomyDesc = containerEl.createEl("p", {
+      cls: "setting-item-description",
+      text: "天工台采用非侵入式语义槽位，无论您的 Vault 如何命名（甚至完全平铺），均可无缝映射。若输入框留空，将自动智能推断最佳路径。",
+    });
+    taxonomyDesc.style.marginBottom = "14px";
+
+    const slotKeys: PathSlot[] = ["inbox", "knowledge", "projects", "lifestyle", "attachments", "recycle"];
+    const currentSchema = this.plugin.settings.pathSchema || {};
+
+    for (const slot of slotKeys) {
+      const def = PATH_SLOT_DEFINITIONS?.[slot] || {
+        slot,
+        label: slot,
+        defaultPath: slot,
+        candidateNames: [],
+      };
+      const resolved = this.plugin.pathResolver
+        ? this.plugin.pathResolver.getSlotPath(slot)
+        : def.defaultPath;
+      const configuredValue = currentSchema[slot] ?? "";
+
+      new Setting(containerEl)
+        .setName(`${def.label} [${slot}]`)
+        .setDesc(`当前探测生效: "${resolved}"。留空则启用自动探测。`)
+        .addText(text => text
+          .setPlaceholder(`自动推断 (${resolved})`)
+          .setValue(configuredValue)
+          .onChange(async (val: string) => {
+            const clean = val.trim();
+            if (!this.plugin.settings.pathSchema) {
+              this.plugin.settings.pathSchema = {};
+            }
+            if (clean) {
+              this.plugin.settings.pathSchema[slot] = clean;
+            } else {
+              delete this.plugin.settings.pathSchema[slot];
+            }
+            this.plugin.pathResolver?.invalidateCache();
+            await this.plugin.saveSettings();
+          }));
+    }
+
+    // ----------------------------------------------------
+    // 3. 智能体统一网关 (AI Agent Gateway)
+    // ----------------------------------------------------
+    containerEl.createEl("h3", { text: "3. 智能体统一网关 (AI Agent Gateway)" });
+    const gatewayDesc = containerEl.createEl("p", {
+      cls: "setting-item-description",
+      text: "统一解耦核心 AI 能力，支持本地 Hermes 执事、公有云大模型直连 (DeepSeek/OpenAI/Claude)、以及本地开源大模型 (Ollama)。",
+    });
+    gatewayDesc.style.marginBottom = "14px";
+
+    const gatewaySettings = this.plugin.settings.agentGateway ?? structuredClone(DEFAULT_AGENT_GATEWAY_SETTINGS);
+    this.plugin.settings.agentGateway = gatewaySettings;
+
+    new Setting(containerEl)
+      .setName("网关工作模式")
+      .setDesc("选择天工台侧边栏与执事服务所连接的推理网关。")
+      .addDropdown(dropdown => dropdown
+        .addOption("hermes", "Hermes 执事守护 (本地全能·推荐)")
+        .addOption("direct", "公有云大模型直连 (DeepSeek / OpenAI 兼容)")
+        .addOption("ollama", "本地开源大模型 (Ollama / LM Studio)")
+        .setValue(gatewaySettings.mode)
+        .onChange(async (mode: string) => {
+          gatewaySettings.mode = mode as AgentGatewayMode;
+          this.plugin.agentGateway?.updateSettings(gatewaySettings);
+          await this.plugin.saveSettings();
+          this.display();
+        }));
+
+    if (gatewaySettings.mode === "hermes") {
+      new Setting(containerEl)
+        .setName("Hermes 守护地址 (Base URL)")
+        .setDesc("本地 Hermes 执事进程监听地址，默认 http://127.0.0.1:8642")
+        .addText(text => text
+          .setPlaceholder("http://127.0.0.1:8642")
+          .setValue(gatewaySettings.hermes.baseUrl)
+          .onChange(async val => {
+            gatewaySettings.hermes.baseUrl = val.trim() || "http://127.0.0.1:8642";
+            this.plugin.agentGateway?.updateSettings(gatewaySettings);
+            await this.plugin.saveSettings();
+          }));
+
+      new Setting(containerEl)
+        .setName("Hermes 鉴权密钥 (API Key)")
+        .setDesc("若本地 Hermes 开启了安全 Token 校验，请在此输入；纯内网无鉴权可留空。")
+        .addText(text => {
+          text.inputEl.type = "password";
+          text.setPlaceholder(gatewaySettings.hermes.apiKey ? "•••••••• (已配置)" : "无鉴权留空");
+          text.setValue("");
+          text.onChange(async val => {
+            gatewaySettings.hermes.apiKey = val.trim();
+            this.plugin.agentGateway?.updateSettings(gatewaySettings);
+            await this.plugin.saveSettings();
+            text.setPlaceholder(gatewaySettings.hermes.apiKey ? "•••••••• (已配置)" : "无鉴权留空");
+            text.setValue("");
+          });
+        });
+    } else if (gatewaySettings.mode === "direct") {
+      new Setting(containerEl)
+        .setName("API 端点 (Base URL)")
+        .setDesc("兼容 OpenAI 格式的推理接口端点（如 DeepSeek, OpenAI, 智谱, Kimi 等）。")
+        .addText(text => text
+          .setPlaceholder("https://api.deepseek.com/v1")
+          .setValue(gatewaySettings.direct.baseUrl)
+          .onChange(async val => {
+            gatewaySettings.direct.baseUrl = val.trim() || "https://api.deepseek.com/v1";
+            this.plugin.agentGateway?.updateSettings(gatewaySettings);
+            await this.plugin.saveSettings();
+          }));
+
+      new Setting(containerEl)
+        .setName("API 密钥 (API Key)")
+        .setDesc("公有云提供商的 API Key。仅保存在本地插件数据中，绝对脱敏。")
+        .addText(text => {
+          text.inputEl.type = "password";
+          const hasKey = !!gatewaySettings.direct.apiKey;
+          text.setPlaceholder(hasKey ? "•••••••• (已配置)" : "sk-...");
+          text.setValue("");
+          text.onChange(async val => {
+            const trimmed = val.trim();
+            if (trimmed) {
+              gatewaySettings.direct.apiKey = trimmed;
+              this.plugin.agentGateway?.updateSettings(gatewaySettings);
+              await this.plugin.saveSettings();
+              text.setPlaceholder("•••••••• (已配置)");
+              text.setValue("");
+            }
+          });
+        });
+
+      new Setting(containerEl)
+        .setName("模型标识 (Model Name)")
+        .setDesc("调用的具体大模型名称，例如 deepseek-chat, gpt-4o, claude-3-5-sonnet。")
+        .addText(text => text
+          .setPlaceholder("deepseek-chat")
+          .setValue(gatewaySettings.direct.model)
+          .onChange(async val => {
+            gatewaySettings.direct.model = val.trim() || "deepseek-chat";
+            this.plugin.agentGateway?.updateSettings(gatewaySettings);
+            await this.plugin.saveSettings();
+          }));
+    } else if (gatewaySettings.mode === "ollama") {
+      new Setting(containerEl)
+        .setName("Ollama 服务地址 (Base URL)")
+        .setDesc("本地 Ollama 或 LM Studio 的 HTTP 根地址，默认 http://127.0.0.1:11434")
+        .addText(text => text
+          .setPlaceholder("http://127.0.0.1:11434")
+          .setValue(gatewaySettings.ollama.baseUrl)
+          .onChange(async val => {
+            gatewaySettings.ollama.baseUrl = val.trim() || "http://127.0.0.1:11434";
+            this.plugin.agentGateway?.updateSettings(gatewaySettings);
+            await this.plugin.saveSettings();
+          }));
+
+      new Setting(containerEl)
+        .setName("本地模型标签 (Model Tag)")
+        .setDesc("已在本地拉取的模型标签，如 qwen2.5:7b, llama3.1:8b, deepseek-r1:8b。")
+        .addText(text => text
+          .setPlaceholder("qwen2.5:7b")
+          .setValue(gatewaySettings.ollama.model)
+          .onChange(async val => {
+            gatewaySettings.ollama.model = val.trim() || "qwen2.5:7b";
+            this.plugin.agentGateway?.updateSettings(gatewaySettings);
+            await this.plugin.saveSettings();
+          }));
+    }
+
+    const gatewayStatusSetting = new Setting(containerEl)
+      .setName("网关连通性诊断")
+      .setDesc("验证当前所选模式的端点连通性与响应健康状态。")
+      .addButton(button => button
+        .setButtonText("测试连通性")
+        .onClick(async () => {
+          button.setDisabled(true);
+          button.setButtonText("正在连接...");
+          try {
+            const status = this.plugin.agentGateway
+              ? await this.plugin.agentGateway.getStatus()
+              : "offline";
+            if (status === "connected") {
+              gatewayStatusSetting.setDesc("🟢 连通正常！网关响应健康。");
+            } else {
+              gatewayStatusSetting.setDesc("🔴 无法连接 (离线)。请检查服务是否开启或密钥配置。");
+            }
+          } catch (err: any) {
+            gatewayStatusSetting.setDesc(`🔴 探测异常: ${err?.message || "网络错误"}`);
+          } finally {
+            button.setDisabled(false);
+            button.setButtonText("测试连通性");
+          }
+        }));
+
+    // ----------------------------------------------------
+    // 4. 图片治理 · 自动压缩与引用修复
+    // ----------------------------------------------------
+    containerEl.createEl("h3", { text: "4. 图片治理 · 自动压缩与引用修复" });
+
+    new Setting(containerEl)
+      .setName("启用图片治理器")
+      .setDesc("监听新图片并提供工作台扫描入口；只处理超过阈值的 PNG/JPEG，输出 WebP。")
+      .addToggle(toggle => toggle
+        .setValue(this.plugin.settings.imageGovernance.enabled)
+        .onChange(async value => {
+          this.plugin.settings.imageGovernance.enabled = value;
+          await this.plugin.saveSettings();
+        }));
+
+    new Setting(containerEl)
+      .setName("新图片自动压缩")
+      .setDesc("默认关闭。开启后仅在图片稳定且写入校验通过时生成 WebP、更新引用；原图继续保留，等待 Asset Registry 云端验签，当前绝不自动删除或移入回收站。")
+      .addToggle(toggle => toggle
+        .setValue(this.plugin.settings.imageGovernance.autoCompress)
+        .onChange(async value => {
+          this.plugin.settings.imageGovernance.autoCompress = value;
+          await this.plugin.saveSettings();
+        }));
+
+    new Setting(containerEl)
+      .setName("最小图片大小")
+      .setDesc("小于该大小的图片不处理，默认 192 KB；自动治理仍需单独开启。")
+      .addText(text => text
+        .setValue(String(Math.round(this.plugin.settings.imageGovernance.minBytes / 1024)))
+        .onChange(async (value: string) => {
+          const kb = Number(value);
+          if (!Number.isFinite(kb) || kb < 1) return;
+          this.plugin.settings.imageGovernance.minBytes = Math.round(kb * 1024);
+          await this.plugin.saveSettings();
+        }));
+
+    // ----------------------------------------------------
+    // 5. 外部集成与守护进程 (高级)
+    // ----------------------------------------------------
+    containerEl.createEl("h3", { text: "5. 外部集成与守护进程 (高级)" });
+    const advancedDesc = containerEl.createEl("p", {
+      cls: "setting-item-description",
+      text: "为全网情报矩阵爬虫与静态博客等高级专属工作流提供本地路径与凭证绑定。一般开源用户若未使用可保持留空。",
+    });
+    advancedDesc.style.marginBottom = "14px";
+
+    new Setting(containerEl)
+      .setName("蛤蟆祥 Daemon 启动模式")
+      .setDesc("托管模式下由天工台自动守护拉起，外部常驻模式下仅连网检测状态。")
+      .addDropdown(dropdown => dropdown
+        .addOption("managed", "天工台托管")
+        .addOption("external", "外部常驻")
+        .setValue(this.plugin.settings.daemonMode)
+        .onChange(async value => {
+          this.plugin.settings.daemonMode = value as "managed" | "external";
           await this.plugin.saveSettings();
         }));
 
@@ -311,7 +610,7 @@ export class ScriptoriumSettingTab extends PluginSettingTab {
           const val = value.trim();
           if (val) {
             this.plugin.settings.hamasxiangDaemonToken = val;
-            this.plugin.hamasxiangAdapter.setAuthToken(val);
+            this.plugin.hamasxiangAdapter?.setAuthToken(val);
             await this.plugin.saveSettings();
             text.setPlaceholder("•••••••• (已配置，隐藏)");
             text.setValue("");
@@ -361,18 +660,6 @@ export class ScriptoriumSettingTab extends PluginSettingTab {
         }));
 
     new Setting(containerEl)
-      .setName("蛤蟆祥 Daemon 启动模式")
-      .setDesc("托管模式下由天工台自动守护拉起，外部常驻模式下仅连网检测状态。")
-      .addDropdown(dropdown => dropdown
-        .addOption("managed", "天工台托管")
-        .addOption("external", "外部常驻")
-        .setValue(this.plugin.settings.daemonMode)
-        .onChange(async value => {
-          this.plugin.settings.daemonMode = value as "managed" | "external";
-          await this.plugin.saveSettings();
-        }));
-
-    new Setting(containerEl)
       .setName("卸载插件时终止托管守护")
       .setDesc("天工台卸载/重载时是否自动杀掉 Python 进程，默认关闭防止截断后台采集。")
       .addToggle(toggle => toggle
@@ -381,45 +668,5 @@ export class ScriptoriumSettingTab extends PluginSettingTab {
           this.plugin.settings.stopDaemonOnUnload = value;
           await this.plugin.saveSettings();
         }));
-
-    containerEl.createEl("h3", { text: "图片治理 · 自动压缩与引用修复" });
-    new Setting(containerEl)
-      .setName("启用图片治理器")
-      .setDesc("监听新图片并提供工作台扫描入口；只处理超过阈值的 PNG/JPEG，输出 WebP。")
-      .addToggle(toggle => toggle
-        .setValue(this.plugin.settings.imageGovernance.enabled)
-        .onChange(async value => {
-          this.plugin.settings.imageGovernance.enabled = value;
-          await this.plugin.saveSettings();
-        }));
-
-    new Setting(containerEl)
-      .setName("新图片自动压缩")
-      .setDesc("默认关闭。开启后仅在图片稳定且写入校验通过时生成 WebP、更新引用；原图继续保留，等待 Asset Registry 云端验签，当前绝不自动删除或移入回收站。")
-      .addToggle(toggle => toggle
-        .setValue(this.plugin.settings.imageGovernance.autoCompress)
-        .onChange(async value => {
-          this.plugin.settings.imageGovernance.autoCompress = value;
-          await this.plugin.saveSettings();
-        }));
-
-    new Setting(containerEl)
-      .setName("最小图片大小")
-      .setDesc("小于该大小的图片不处理，默认 192 KB；自动治理仍需单独开启。")
-      .addText(text => text
-        .setValue(String(Math.round(this.plugin.settings.imageGovernance.minBytes / 1024)))
-        .onChange(async (value: string) => {
-          const kb = Number(value);
-          if (!Number.isFinite(kb) || kb < 1) return;
-          this.plugin.settings.imageGovernance.minBytes = Math.round(kb * 1024);
-          await this.plugin.saveSettings();
-        }));
-
-    new Setting(containerEl)
-      .setName("立即恢复 Obsidian 原生界面")
-      .setDesc("移除 Aetheric 原生 UI 覆盖 class，作为故障灭火器。")
-      .addButton(button => button
-        .setButtonText("安全恢复")
-        .onClick(() => void this.plugin.restoreNativeUi()));
   }
 }
