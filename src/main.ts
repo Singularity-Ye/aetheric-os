@@ -27,6 +27,7 @@ import { HamasxiangOperationsService } from "./aetheric/operations/HamasxiangOpe
 import { NavigationHistoryService } from "./aetheric/NavigationHistoryService";
 import { ImageGovernanceService } from "./aetheric/ImageGovernanceService";
 import { PathResolver } from "./aetheric/PathResolver";
+import { AgentGatewayService } from "./aetheric/gateway/AgentGateway";
 
 
 export interface DaemonProbe {
@@ -71,6 +72,7 @@ export default class ScriptoriumPlugin extends Plugin {
   hamasxiangOperations!: HamasxiangOperationsService;
   imageGovernance!: ImageGovernanceService;
   pathResolver!: PathResolver;
+  agentGateway!: AgentGatewayService;
 
   private saveTimer: number | null = null;
   private pollTimeout: number | null = null;
@@ -84,6 +86,7 @@ export default class ScriptoriumPlugin extends Plugin {
 
     await this.loadSettings();
     this.pathResolver = new PathResolver(this.app, () => this.settings.pathSchema);
+    this.agentGateway = new AgentGatewayService(this.settings.agentGateway);
     this.registerEvent(this.app.vault.on("create", () => this.pathResolver.invalidateCache()));
     this.registerEvent(this.app.vault.on("delete", () => this.pathResolver.invalidateCache()));
     this.registerEvent(this.app.vault.on("rename", () => this.pathResolver.invalidateCache()));

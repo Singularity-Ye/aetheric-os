@@ -48,6 +48,11 @@ const settingsCompiled = compileCommonJs(new URL("../src/settings.ts", import.me
       normalizeWorkspaceShortcuts: value => value ?? { openOverview: "1" },
     };
   }
+  if (name === "./aetheric/gateway/AgentGateway") {
+    return {
+      DEFAULT_AGENT_GATEWAY_SETTINGS: { mode: "hermes" },
+    };
+  }
   throw new Error(`Unexpected settings dependency: ${name}`);
 });
 

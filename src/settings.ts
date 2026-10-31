@@ -14,9 +14,11 @@ import {
   type WorkspaceShortcutSettings,
 } from "./aetheric/WorkspaceKeymap";
 import type { PathSchemaSettings } from "./aetheric/PathResolver";
+import { type AgentGatewaySettings, DEFAULT_AGENT_GATEWAY_SETTINGS } from "./aetheric/gateway/AgentGateway";
 
 export type { WorkspaceShortcutSettings } from "./aetheric/WorkspaceKeymap";
 export type { PathSchemaSettings, PathSlot } from "./aetheric/PathResolver";
+export type { AgentGatewaySettings } from "./aetheric/gateway/AgentGateway";
 
 export interface ScheduleShortcutSettings {
   moveDayPrevious: string;
@@ -182,6 +184,7 @@ export interface ScriptoriumSettings {
   imageGovernance: ImageGovernanceSettings;
   imageGovernanceHistory: PersistedImageGovernanceBatch[];
   pathSchema?: PathSchemaSettings;
+  agentGateway?: AgentGatewaySettings;
 }
 
 export const DEFAULT_SETTINGS: ScriptoriumSettings = {
@@ -202,6 +205,7 @@ export const DEFAULT_SETTINGS: ScriptoriumSettings = {
   imageGovernance: DEFAULT_IMAGE_GOVERNANCE,
   imageGovernanceHistory: [],
   pathSchema: undefined,
+  agentGateway: DEFAULT_AGENT_GATEWAY_SETTINGS,
 };
 
 export function mergeSettings(raw: Partial<ScriptoriumSettings> | null | undefined): ScriptoriumSettings {

@@ -114,6 +114,11 @@ export class HermesClient {
   /**
    * Check whether the local Hermes Gateway is reachable and online.
    */
+  async isOnline(): Promise<boolean> {
+    const health = await this.checkHealth();
+    return health.online;
+  }
+
   async checkHealth(): Promise<{ online: boolean; sessionCount: number; model?: string }> {
     try {
       const res = await fetch(`${this.baseUrl}/api/sessions`, {
