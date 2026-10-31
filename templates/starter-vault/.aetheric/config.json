@@ -1,0 +1,38 @@
+{
+  "$schema": "https://raw.githubusercontent.com/antigravity/aetheric-os/main/schema/config.schema.json",
+  "version": 1,
+  "virtualTaxonomy": {
+    "inbox": "00_Inbox",
+    "knowledge": "01_Knowledge",
+    "projects": "02_Projects",
+    "lifestyle": "03_Journal",
+    "attachments": "04_Attachments",
+    "recycle": ".trash"
+  },
+  "agentGateway": {
+    "mode": "direct",
+    "direct": {
+      "baseUrl": "https://api.deepseek.com/v1",
+      "apiKey": "",
+      "model": "deepseek-chat"
+    },
+    "ollama": {
+      "baseUrl": "http://127.0.0.1:11434",
+      "model": "qwen2.5:7b"
+    },
+    "hermes": {
+      "baseUrl": "http://127.0.0.1:8642",
+      "apiKey": ""
+    }
+  },
+  "imageGovernance": {
+    "enabled": true,
+    "autoCompress": false,
+    "minBytes": 196608,
+    "quality": 0.82
+  },
+  "shell": {
+    "autoOpen": true,
+    "immersiveMode": true
+  }
+}
