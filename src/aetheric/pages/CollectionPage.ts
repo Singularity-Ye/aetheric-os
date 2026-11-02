@@ -1,10 +1,9 @@
-import { Notice, setIcon, requestUrl, TFile } from "obsidian";
+import { Notice, setIcon, TFile } from "obsidian";
 import type { HamasxiangCaptureReceipt, HamasxiangPlatformHealthSnapshot } from "../HamasxiangAdapter";
 import { HamasxiangEnvManager } from "../HamasxiangEnvManager";
 import { GitStatusItem } from "../operations/HamasxiangOperationsService";
 import { ProcessRegistryEntry } from "../operations/ProcessRegistry";
 import { dedupeCaptureUrls, capturePlatformLabel } from "../CaptureUrlUtils";
-import { AosUI } from "../ui/AosUI";
 import { taskStatusLabel } from "../ui/OperationTaskViews";
 
 export interface CollectionPageContext {

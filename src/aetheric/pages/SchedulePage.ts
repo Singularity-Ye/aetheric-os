@@ -1,9 +1,8 @@
-import { Modal, Notice, Menu, setIcon, TFile, normalizePath } from "obsidian";
+import { Notice, Menu, setIcon, normalizePath } from "obsidian";
 import type { CreatePlanItemInput, PlanItem, PlanItemKind, PlanTodaySnapshot, UpdatePlanItemPatch } from "../PlanLedgerService";
 import type { KnowledgeNodeViewModel } from "../types";
-import { DEFAULT_SCHEDULE_SHORTCUTS, ScheduleShortcutSettings } from "../../settings";
+import { DEFAULT_SCHEDULE_SHORTCUTS } from "../../settings";
 import { formatShortcut, shortcutMatches } from "../WorkspaceKeymap";
-import { AosUI } from "../ui/AosUI";
 import {
   SCHEDULE_DAY_START,
   SCHEDULE_DAY_END,
@@ -12,7 +11,6 @@ import {
   snapMinutes,
   scheduleMinutes,
   minutesToScheduleTime,
-  parseLocalDate,
   formatLocalDate,
   getWeekDates,
   ScheduleCreateModal,

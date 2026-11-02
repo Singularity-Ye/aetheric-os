@@ -1,4 +1,4 @@
-import { App, Notice, setIcon, TFile, MarkdownRenderer, normalizePath } from "obsidian";
+import { App, Notice, setIcon, TFile, MarkdownRenderer } from "obsidian";
 import type { KnowledgeNodeViewModel } from "../types";
 
 export interface NavigationPageContext {

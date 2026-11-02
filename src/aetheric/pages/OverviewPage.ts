@@ -1,4 +1,4 @@
-import { App, Notice, setIcon, TFile, TFolder, requestUrl, normalizePath } from "obsidian";
+import { App, Notice, setIcon, TFile, requestUrl } from "obsidian";
 import type { AethericWorkspace, KnowledgeNodeViewModel } from "../types";
 import type { PlanItem } from "../PlanLedgerService";
 import { formatLocalDate } from "./ScheduleModals";

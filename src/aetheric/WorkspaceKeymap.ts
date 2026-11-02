@@ -128,13 +128,6 @@ export const MODULE_SHORTCUT_IDS: Record<AethericModule, WorkspaceShortcutId> = 
   logs: "module.logs",
 });
 
-export const GRAPH_DEPTH_SHORTCUT_IDS = Object.freeze({
-  0: "graph.depth.workspace",
-  1: "graph.depth.section",
-  2: "graph.depth.folder",
-  3: "graph.depth.note",
-} as const satisfies Record<0 | 1 | 2 | 3, WorkspaceShortcutId>);
-
 export const WORKSPACE_SHORTCUT_DEFINITIONS: readonly WorkspaceShortcutDefinition[] = Object.freeze([
   { id: "module.overview", group: "模块切换", label: "总览", description: "全局切换到工作台总览" },
   { id: "module.schedule", group: "模块切换", label: "日程", description: "全局切换到日程时间轴" },
@@ -196,7 +189,3 @@ export function formatShortcut(shortcut: string): string {
     .replace(/Meta/g, "⌘");
 }
 
-export function shortcutKeycap(shortcut: string): string {
-  const key = shortcut.split("+").filter(Boolean).pop() ?? shortcut;
-  return formatShortcut(key);
-}

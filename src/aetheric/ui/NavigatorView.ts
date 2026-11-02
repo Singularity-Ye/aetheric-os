@@ -336,22 +336,6 @@ export class NavigatorView {
     }
   }
 
-  private renderNavigatorSection(
-    label: string,
-    items: Array<{ title: string; meta: string; action: () => void; active?: boolean }>,
-  ): void {
-    if (!items.length) return;
-    const section = this.containerEl!.createDiv({ cls: "aos-nav-section" });
-    section.createDiv({ cls: "aos-nav-section-title", text: label });
-    for (const item of items) {
-      const button = section.createDiv({ cls: "aos-nav-card" });
-      button.classList.toggle("is-active", item.active === true);
-      button.createSpan({ cls: "aos-nav-card-title", text: item.title });
-      button.createSpan({ cls: "aos-nav-card-meta", text: item.meta });
-      button.addEventListener("click", item.action);
-    }
-  }
-
   private renderQuickButton(parent: HTMLElement, label: string, count: string, iconName: string, action: () => void): HTMLButtonElement {
     const button = parent.createEl("button", { cls: "aos-quick-button" });
     const icon = button.createSpan({ cls: "aos-quick-icon" });
@@ -360,15 +344,6 @@ export class NavigatorView {
     if (count) button.createSpan({ cls: "aos-quick-count", text: count });
     button.addEventListener("click", action);
     return button;
-  }
-
-  private renderFolderTree(workspace: AethericWorkspace): void {
-    const section = this.containerEl!.createDiv({ cls: "aos-folder-section" });
-    section.createDiv({ cls: "aos-nav-section-title", text: "Physical folders · 按需展开" });
-    for (const rootPath of workspace.rootPaths) {
-      const folder = this.context.plugin.indexService.getFolder(rootPath);
-      if (folder) this.renderFolderBranch(section, folder, 0, new Set<string>(this.context.plugin.store.getSnapshot().expandedFolderPaths));
-    }
   }
 
   private renderFolderBranch(parent: HTMLElement, folder: TFolder, depth: number, expanded: Set<string>): void {

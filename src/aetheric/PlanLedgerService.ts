@@ -773,10 +773,6 @@ export class PlanLedgerService {
     await this.app.vault.create(eventPath, `${JSON.stringify(event)}\n`);
   }
 
-  private async loadLedgerItems(date: string): Promise<PlanItem[]> {
-    return this.loadPlanItemsForDates([date]);
-  }
-
   private async loadLedgerState(): Promise<PlanLedgerState> {
     const items = new Map<string, PlanItem>();
     const patches = new Map<string, UpdatePlanItemPatch & { updated_at?: string }>();

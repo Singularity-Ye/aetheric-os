@@ -39,11 +39,3 @@ export function isGraphVisiblePath(value: string): boolean {
   return true;
 }
 
-export function graphVisibilityReason(value: string): "binary" | "machine-directory" | "machine-name" | null {
-  const path = normalizeGraphPath(value);
-  if (!/\.(?:md|markdown)$/iu.test(path)) return "binary";
-  const segments = path.split("/").filter(Boolean);
-  if (segments.some(segment => NOISE_DIRECTORIES.has(segment))) return "machine-directory";
-  if (segments.some(segment => NOISE_NAME_PATTERN.test(segment))) return "machine-name";
-  return null;
-}

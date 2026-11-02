@@ -1,7 +1,6 @@
-import { App, Notice, TFile, normalizePath, requestUrl, setIcon } from "obsidian";
+import { App, Notice, TFile, normalizePath, setIcon } from "obsidian";
 import type { KnowledgeNodeViewModel, ContextTab, AethericModule } from "../types";
 import { moduleUsesContextPane } from "../ModuleSurfacePolicy";
-import { CompatAdapter } from "../CompatAdapter";
 
 export interface ContextPaneViewContext {
   app: App;

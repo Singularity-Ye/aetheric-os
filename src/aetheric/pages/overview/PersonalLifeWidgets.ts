@@ -1,4 +1,4 @@
-import { setIcon, Notice } from "obsidian";
+import { setIcon } from "obsidian";
 import type { CloudBotSnapshot, CouponItem, SteamSkinData } from "../../services/CloudBotService";
 
 /**

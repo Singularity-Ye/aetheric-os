@@ -1,40 +1,21 @@
 import {
-  App,
-  FuzzySuggestModal,
   ItemView,
-  MarkdownRenderer,
   Menu,
-  Modal,
   Notice,
   TFile,
   TFolder,
   WorkspaceLeaf,
   normalizePath,
-  requestUrl,
   setIcon,
 } from "obsidian";
 import ScriptoriumPlugin from "../main";
-import { DEFAULT_SCHEDULE_SHORTCUTS, ScheduleShortcutSettings } from "../settings";
 import { CompatAdapter } from "./CompatAdapter";
 import type {
   HamasxiangAssetLinkReceipt,
   HamasxiangCaptureReceipt,
   HamasxiangPlatformHealthSnapshot,
 } from "./HamasxiangAdapter";
-import { capturePlatformLabel, dedupeCaptureUrls } from "./CaptureUrlUtils";
-import {
-  InspirationPage,
-  type InspirationMediaRef,
-  type InspirationMediaViewModel,
-} from "./pages/InspirationPage";
-import {
-  CloudAssetPreviewModal,
-  PermanentDeletionPreflight,
-  PermanentNoteDeleteModal,
-  type RecycleAttachmentCandidate,
-} from "./pages/InspirationModals";
-import { GitStatusItem } from "./operations/HamasxiangOperationsService";
-import { ProcessRegistryEntry } from "./operations/ProcessRegistry";
+import { InspirationPage } from "./pages/InspirationPage";
 import * as fs from "fs";
 import * as path from "path";
 import { LogDock } from "./LogDock";
@@ -44,8 +25,6 @@ import type {
   ImageGovernanceCandidate,
   ImageGovernanceCandidateSort,
 } from "./ImageGovernanceService";
-import { sortImageGovernanceCandidates } from "./ImageGovernanceService";
-import { CloudBotService, type CloudBotSnapshot } from "./services/CloudBotService";
 import type { CreatePlanItemInput, PlanItem, PlanItemKind, PlanTodaySnapshot, UpdatePlanItemPatch } from "./PlanLedgerService";
 import { OverviewPage } from "./pages/OverviewPage";
 import { AethericDiagnosticsModal } from "./pages/AethericDiagnosticsModal";
@@ -66,20 +45,13 @@ import { TasksPage } from "./pages/TasksPage";
 import { IntelligencePage } from "./pages/IntelligencePage";
 import { CollectionPage } from "./pages/CollectionPage";
 import { SchedulePage } from "./pages/SchedulePage";
-import { ScheduleCreateModal, ScheduleShortcutModal } from "./pages/ScheduleModals";
 import { NavigatorView } from "./ui/NavigatorView";
-import { isGraphVisiblePath } from "./GraphVisibilityPolicy";
 import { moduleUsesContextPane } from "./ModuleSurfacePolicy";
 import {
-  DEFAULT_WORKSPACE_SHORTCUTS,
   MODULE_SHORTCUT_IDS,
-  WORKSPACE_SHORTCUT_DEFINITIONS,
   formatShortcut,
   normalizeWorkspaceShortcuts,
-  serializeShortcutEvent,
   shortcutMatches,
-  type WorkspaceShortcutId,
-  type WorkspaceShortcutSettings,
 } from "./WorkspaceKeymap";
 import type {
   AethericShellHistoryHost,
@@ -89,93 +61,19 @@ import {
   AethericModule,
   AethericWorkspace,
   GraphScope,
-  IndexedFile,
-  IntelligenceItem,
   KnowledgeNodeViewModel,
   ModuleLayoutState,
   OperationArtifact,
   OperationTask,
-  WorkspaceCapability,
   CORE_MODULES,
   normalizeModuleLayout,
 } from "./types";
 
 export const AETHERIC_SHELL_VIEW = "aetheric-os-shell-view";
 
-// 时间轴按 15 分钟吸附；保留一个完整的最后时间块，避免把 24:00 写入账本。
-const SCHEDULE_DAY_START = 6 * 60;
-const SCHEDULE_DAY_END = 24 * 60 - 15;
-const SCHEDULE_STEP = 15;
 // Coalesce Obsidian's create/modify/metadata burst before replacing the graph
 // host; otherwise every low-level event restarts a settled simulation.
 const KNOWLEDGE_GRAPH_REFRESH_DEBOUNCE_MS = 180;
-
-type ScheduleShortcutName = keyof ScheduleShortcutSettings;
-
-const SCHEDULE_SHORTCUT_LABELS: Array<{ key: ScheduleShortcutName; label: string; description: string }> = [
-  { key: "moveDayPrevious", label: "前一天", description: "在当前周时间轴向左移动" },
-  { key: "moveDayNext", label: "后一天", description: "在当前周时间轴向右移动" },
-  { key: "moveTimeEarlier", label: "提前开始", description: "开始时间提前 15 分钟" },
-  { key: "moveTimeLater", label: "延后开始", description: "开始时间延后 15 分钟" },
-  { key: "resizeShorter", label: "缩短时长", description: "结束时间提前 15 分钟" },
-  { key: "resizeLonger", label: "延长时长", description: "结束时间延后 15 分钟" },
-  { key: "openDetails", label: "打开详情", description: "打开当前计划卡片详情" },
-  { key: "toggleDone", label: "完成 / 恢复", description: "切换任务完成状态" },
-];
-
-const GRAPH_SCOPE_OPTIONS: ReadonlyArray<{ scope: GraphScope; label: string; icon: string; hint: string }> = [
-  { scope: "current-folder", label: "当前目录", icon: "folder-tree", hint: "只看当前阅览目录" },
-  { scope: "current-file", label: "当前笔记", icon: "file-text", hint: "当前笔记与一层双链" },
-  { scope: "current-tag", label: "当前标签", icon: "tag", hint: "按当前笔记标签聚合" },
-  { scope: "current-workspace", label: "整个工作域", icon: "layout-dashboard", hint: "查看当前工作域入口" },
-  { scope: "vault", label: "全库对照", icon: "globe-2", hint: "高密度调试视图" },
-];
-
-function scheduleMinutes(value: string): number {
-  const [hourRaw, minuteRaw] = value.split(":");
-  const hour = Number(hourRaw);
-  const minute = Number(minuteRaw);
-  if (!Number.isFinite(hour) || !Number.isFinite(minute)) return 0;
-  return hour * 60 + minute;
-}
-
-function minutesToScheduleTime(minutes: number): string {
-  const hour = Math.floor(minutes / 60);
-  const minute = minutes % 60;
-  return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
-}
-
-function clampNumber(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, value));
-}
-
-function snapMinutes(minutes: number, step = 15): number {
-  return Math.round(minutes / step) * step;
-}
-
-function parseLocalDate(value: string): Date {
-  const [year, month, day] = value.split("-").map(Number);
-  return new Date(year, (month || 1) - 1, day || 1);
-}
-
-function formatLocalDate(date: Date): string {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
-
-function getWeekDates(dateText: string): string[] {
-  const date = parseLocalDate(dateText);
-  const day = date.getDay() || 7;
-  const monday = new Date(date);
-  monday.setDate(date.getDate() - day + 1);
-  return Array.from({ length: 7 }, (_, index) => {
-    const current = new Date(monday);
-    current.setDate(monday.getDate() + index);
-    return formatLocalDate(current);
-  });
-}
 
 const MODULES: Array<{ id: AethericModule; label: string; icon: string }> = [
   { id: "overview", label: "总览", icon: "layout-dashboard" },
@@ -200,8 +98,6 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
   private mainPane!: HTMLDivElement;
   private contextPane!: HTMLDivElement;
   private contextPaneCollapsed = false;
-  private contextFloatingStrip: HTMLButtonElement | null = null;
-  private navigationContextToggleBtn: HTMLButtonElement | null = null;
   private indexStatus!: HTMLSpanElement;
   private commandInput!: HTMLInputElement;
   private workspaceSelect!: HTMLSelectElement;
@@ -210,30 +106,19 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
   private unsubscribeHamasxiang: (() => void) | null = null;
   private unsubscribeImageGovernance: (() => void) | null = null;
   private unsubscribeAnalytics: (() => void) | null = null;
-  private gitChanges: GitStatusItem[] | null = [];
-  private isScanningGit = false;
-  private gitAcknowledgement = false;
-  private gitCommitMsg = "";
-  private isRunningGitSync = false;
-  private analyticsSearchQuery = "";
-  private ledgerDisplayLimit = 50;
-  private isDedupEnabled: boolean | null = null;
   private intelligenceFilter: "attention" | "relevant" | "all" = "attention";
   private intelligencePlatformFilter = "all";
-  private imageGovernanceExpanded = false;
 
-
-  private getWorkspaceEmoji(icon: string | undefined | null): string {
+  private getWorkspaceSymbol(icon: string | undefined | null): string {
     if (!icon) return "◇";
-    if (icon === "frog") return "🐸";
-    if (icon === "pinecone") return "🌲";
-    if (icon === "tree-pine") return "🌲";
-    if (icon === "feather") return "✒️";
-    if (icon === "book-open") return "📚";
-    if (icon === "swords") return "⚔️";
-    return icon;
+    if (icon === "frog") return "◈";
+    if (icon === "pinecone" || icon === "tree-pine") return "▲";
+    if (icon === "feather") return "✎";
+    if (icon === "book-open") return "▤";
+    if (icon === "swords") return "⚔";
+    return "◇";
   }
-  private isTogglingDedup = false;
+
   private contextTab: ContextTab = "overview";
   private collectionTab = "dashboard";
   private selectedNode: KnowledgeNodeViewModel | null = null;
@@ -244,9 +129,6 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
   private graphFolderPath: string | undefined;
   /** Latest real Markdown context, independent from the shell's stale selection store. */
   private activeDocumentFolderPath: string | undefined;
-  private atlasFilterQuery = "";
-  private atlasGraphEngine: "native" | "canvas" = "native";
-  private atlasGraphScope: "current-folder" | "current-file" = "current-folder";
   private atlasPage: AtlasPage | null = null;
   private collectionPage: CollectionPage | null = null;
   private schedulePage: SchedulePage | null = null;
@@ -643,7 +525,7 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
 
     this.workspaceSelect = topbar.createEl("select", { cls: "aos-workspace-select" });
     for (const workspace of this.plugin.settings.workspaces) {
-      this.workspaceSelect.createEl("option", { value: workspace.id, text: `${this.getWorkspaceEmoji(workspace.icon)} ${workspace.name}` });
+      this.workspaceSelect.createEl("option", { value: workspace.id, text: `${this.getWorkspaceSymbol(workspace.icon)} ${workspace.name}` });
     }
     this.workspaceSelect.value = this.plugin.store.getSnapshot().selectedWorkspaceId;
     this.workspaceSelect.addEventListener("change", () => this.selectWorkspace(this.workspaceSelect.value));
@@ -1113,10 +995,6 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     return "";
   }
 
-  private frontmatterValue(file: KnowledgeNodeViewModel, key: string): unknown {
-    return file.frontmatter[key];
-  }
-
   private createWorkbenchActionButton(
     parent: HTMLElement,
     label: string,
@@ -1395,13 +1273,6 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     this.knowledgeGraphRefreshTimer = null;
   }
 
-  private effectiveGraphFolderPath(fallback?: string): string {
-    const candidate = this.graphScope === "current-folder" && this.graphFolderPath
-      ? this.graphFolderPath
-      : fallback ?? this.getWorkspace()?.rootPaths[0] ?? "";
-    return candidate && this.plugin.indexService.getFolder(candidate) ? candidate : "";
-  }
-
   private handleShellShortcut(event: KeyboardEvent): void {
     if (this.app.workspace.activeLeaf !== this.leaf) return;
     const target = event.target;
@@ -1549,49 +1420,6 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     if (pushHistory) this.recordHistoryState(true);
   }
 
-  private selectProject(projectId: string, rootPath?: string): void {
-    this.plugin.store.patch({ selectedProjectId: projectId });
-    if (rootPath && this.plugin.indexService.getFolder(rootPath)) this.selectFolder(rootPath);
-    else {
-      this.renderNavigator();
-      new Notice("项目已选中；尚未配置独立根目录");
-    }
-  }
-
-  private activateCapability(capability: WorkspaceCapability): void {
-    this.plugin.logBus.append("info", "capability.select", `选择能力：${capability.name}`);
-    if (capability.id === "x-watch") {
-      this.switchModule("intelligence");
-      return;
-    }
-    if (capability.id === "cloud-sync") {
-      this.switchModule("tasks");
-      new Notice("云端同步：已切换至任务流面板");
-      return;
-    }
-    if (capability.id === "asr-repair") {
-      this.switchModule("tasks");
-      new Notice("ASR 修复：已切换至任务流面板");
-      return;
-    }
-    if (capability.id === "publish") {
-      this.switchModule("navigation");
-      new Notice("松果屋博客发布控制台已就绪；1.0 旧版外部窗口已退役。");
-      return;
-    }
-    if (capability.id === "knowledge-health") {
-      this.switchModule("knowledge");
-      return;
-    }
-    if (capability.id === "course-import") {
-      this.switchModule("navigation");
-      new Notice("课程导入已定位到当前工作域；导入执行器尚未接入。");
-      return;
-    }
-    this.switchModule("navigation");
-    new Notice(`${capability.name} 已进入对应工作域；Agent 执行器尚未接入，不会生成虚假结果。`);
-  }
-
   private handleCommandInput(): void {
     const value = this.commandInput.value.trim();
     this.commandMatches = [];
@@ -1615,7 +1443,7 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
       const needle = value.slice(1).trim().toLocaleLowerCase("zh-CN");
       this.showCommandItems(this.plugin.settings.workspaces
         .filter(workspace => !needle || workspace.name.toLocaleLowerCase("zh-CN").includes(needle))
-        .map(workspace => ({ primary: `${this.getWorkspaceEmoji(workspace.icon)} ${workspace.name}`, secondary: "切换工作域", action: () => this.selectWorkspace(workspace.id) })));
+        .map(workspace => ({ primary: `${this.getWorkspaceSymbol(workspace.icon)} ${workspace.name}`, secondary: "切换工作域", action: () => this.selectWorkspace(workspace.id) })));
       return;
     }
     if (value.startsWith("@")) {
@@ -2070,15 +1898,6 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
     if (bytes < 1024 * 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
     return `${(bytes / 1024 / 1024 / 1024).toFixed(2)} GB`;
-  }
-
-  private async openCloudAssetPreview(assetId: string): Promise<void> {
-    try {
-      const receipt = await this.plugin.hamasxiangAdapter.issueAssetLink(assetId, "display");
-      new CloudAssetPreviewModal(this.app, receipt, () => this.plugin.hamasxiangAdapter.issueAssetLink(assetId, "display")).open();
-    } catch (error) {
-      new Notice(`云端预览暂不可用：${error instanceof Error ? error.message : String(error)}`);
-    }
   }
 
   private openFileByPath(path: string): void {

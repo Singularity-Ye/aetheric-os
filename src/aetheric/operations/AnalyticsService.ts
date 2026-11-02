@@ -1,4 +1,3 @@
-import { IndexedFile } from "../types";
 import ScriptoriumPlugin from "../../main";
 
 export interface AnalyticsSnapshot {

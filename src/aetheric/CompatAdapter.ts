@@ -1,4 +1,4 @@
-import { App, Notice, TFile } from "obsidian";
+import { App, Notice } from "obsidian";
 
 export class CompatAdapter {
   static getObsidianVersion(app: App): string {

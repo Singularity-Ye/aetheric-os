@@ -1,5 +1,5 @@
 import { requestUrl } from "obsidian";
-import { HermesClient, type HermesMessage, type HermesSession } from "../HermesClient";
+import { HermesClient } from "../HermesClient";
 import type { IVaultToolHandler } from "./VaultToolHandler";
 
 export type { IVaultToolHandler, VaultToolDefinition } from "./VaultToolHandler";
