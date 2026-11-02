@@ -746,58 +746,101 @@ export class OverviewPage {
   private renderHeatmap(parent: HTMLElement, workspace: AethericWorkspace | null): void {
     const activity = this.plugin.indexService.getActivityByDay(56, workspace);
     const container = parent.createDiv({ cls: "aos-heatmap-container" });
-    const grid = container.createDiv({ cls: "aos-heatmap-grid" });
+    const grid = container.createDiv({ cls: "aos-heatmap" });
 
-    const maxCount = Math.max(1, ...activity.map((item: any) => item.count));
-    for (const day of activity) {
-      const cell = grid.createDiv({ cls: "aos-heatmap-cell" });
-      const intensity = Math.min(4, Math.ceil((day.count / maxCount) * 4));
-      if (day.count > 0) cell.addClass(`aos-heat-${intensity}`);
-      cell.setAttribute("aria-label", `${day.date}: ${day.count} 次变动`);
-      cell.setAttribute("title", `${day.date}: ${day.count} 次变动`);
+    let totalEdits = 0;
+    let maxEdits = 0;
+    let streak = 0;
+    let streakActive = true;
+
+    for (let offset = 55; offset >= 0; offset -= 1) {
+      const date = new Date(Date.now() - offset * 86400000);
+      const y = date.getFullYear();
+      const m = String(date.getMonth() + 1).padStart(2, "0");
+      const d = String(date.getDate()).padStart(2, "0");
+      const key = `${y}-${m}-${d}`;
+      const count = activity.get(key) ?? 0;
+      totalEdits += count;
+      if (count > maxEdits) maxEdits = count;
+
+      const level = count === 0 ? 0 : count < 2 ? 1 : count < 5 ? 2 : count < 10 ? 3 : 4;
+      const cell = grid.createDiv({ cls: `aos-heat-cell level-${level}` });
+      cell.setAttribute("title", `${key} · ${count} 个节点修改`);
     }
 
-    const legend = container.createDiv({ cls: "aos-heatmap-legend" });
-    legend.createSpan({ cls: "aos-panel-note", text: "少" });
-    for (let i = 0; i <= 4; i++) {
-      const step = legend.createSpan({ cls: "aos-heatmap-legend-cell" });
-      if (i > 0) step.addClass(`aos-heat-${i}`);
+    for (let offset = 0; offset < 56; offset += 1) {
+      const date = new Date(Date.now() - offset * 86400000);
+      const y = date.getFullYear();
+      const m = String(date.getMonth() + 1).padStart(2, "0");
+      const d = String(date.getDate()).padStart(2, "0");
+      const key = `${y}-${m}-${d}`;
+      const count = activity.get(key) ?? 0;
+      if (count > 0 && streakActive) {
+        streak += 1;
+      } else {
+        if (offset > 0 || count > 0) {
+          streakActive = false;
+        }
+      }
     }
-    legend.createSpan({ cls: "aos-panel-note", text: "多" });
+
+    const stats = container.createDiv({ cls: "aos-heatmap-stats" });
+
+    const s1 = stats.createDiv({ cls: "aos-heatmap-stat" });
+    s1.createDiv({ cls: "aos-heatmap-stat-val", text: `${totalEdits}` });
+    s1.createDiv({ cls: "aos-heatmap-stat-lbl", text: "近 8 周总修改" });
+
+    const s2 = stats.createDiv({ cls: "aos-heatmap-stat" });
+    s2.createDiv({ cls: "aos-heatmap-stat-val", text: `${streak}` });
+    s2.createDiv({ cls: "aos-heatmap-stat-lbl", text: "当前连击天数" });
+
+    const s3 = stats.createDiv({ cls: "aos-heatmap-stat" });
+    s3.createDiv({ cls: "aos-heatmap-stat-val", text: `${maxEdits}` });
+    s3.createDiv({ cls: "aos-heatmap-stat-lbl", text: "单日最高修改" });
   }
 
   private renderDistribution(parent: HTMLElement, workspace: AethericWorkspace | null): void {
     const items = this.plugin.indexService.getCategoryDistribution(6, workspace);
     const max = Math.max(1, ...items.map((item: any) => item.count));
-    const list = parent.createDiv({ cls: "aos-distribution-list" });
-
+    const list = parent.createDiv({ cls: "aos-distribution" });
     for (const item of items) {
       const row = list.createDiv({ cls: "aos-distribution-row" });
-      row.createDiv({ cls: "aos-distribution-label", text: item.category });
-      const barTrack = row.createDiv({ cls: "aos-distribution-track" });
-      const bar = barTrack.createDiv({ cls: "aos-distribution-bar" });
-      bar.style.width = `${Math.round((item.count / max) * 100)}%`;
-      row.createDiv({ cls: "aos-distribution-count", text: item.count.toLocaleString() });
+      const head = row.createDiv({ cls: "aos-distribution-head" });
+      const label = head.createSpan({ cls: "aos-distribution-label", text: item.label });
+      label.setAttribute("title", item.label);
+      head.createSpan({ text: `${item.count}` });
+      const track = row.createDiv({ cls: "aos-bar-track" });
+      const bar = track.createDiv({ cls: "aos-bar-fill" });
+      bar.style.width = `${(item.count / max) * 100}%`;
     }
   }
 
   private renderRecentNodeCards(parent: HTMLElement, limit: number): void {
     const recent = this.plugin.store.getSnapshot().recentFilePaths.slice(0, limit);
     if (!recent.length) {
-      parent.createDiv({ cls: "aos-empty-state", text: "暂无最近打开的知识节点" });
+      parent.createDiv({ cls: "aos-empty-state", text: "尚无真实打开记录。" });
       return;
     }
-    const list = parent.createDiv({ cls: "aos-recent-node-list" });
     for (const path of recent) {
       const node = this.ctx.toNode(path);
       if (!node) continue;
-      const button = list.createEl("button", { cls: "aos-recent-node-card" });
+      const button = parent.createDiv({ cls: "aos-recent-node" });
       button.createDiv({ cls: "aos-recent-node-title", text: node.title });
       button.createDiv({ cls: "aos-recent-node-path", text: node.parentPath || "Vault" });
       button.addEventListener("click", () => {
         this.ctx.switchModule("navigation");
         this.ctx.selectFolder(node.parentPath);
         this.ctx.selectNode(node);
+      });
+      button.addEventListener("mouseover", event => {
+        this.app.workspace.trigger("hover-link", {
+          event,
+          source: "aetheric-os",
+          hoverParent: this,
+          targetEl: button,
+          linktext: node.path,
+          sourcePath: node.path,
+        });
       });
     }
   }
@@ -808,17 +851,15 @@ export class OverviewPage {
       parent.createDiv({ cls: "aos-empty-state", text: "收件箱暂无新灵感条目" });
       return;
     }
-    const list = parent.createDiv({ cls: "aos-overview-inspiration-list" });
+    const list = parent.createDiv({ cls: "aos-inspiration-mini-list" });
     for (const file of files) {
-      const card = list.createDiv({ cls: "aos-overview-inspiration-card" });
-      const header = card.createDiv({ cls: "aos-overview-inspiration-card-header" });
-      header.createSpan({ cls: "card-title", text: file.title });
-      header.createSpan({ cls: "card-date", text: file.dateStr || "近期" });
-
-      const snippet = card.createDiv({ cls: "card-snippet" });
-      snippet.textContent = file.preview || "无正文预览";
-
-      card.addEventListener("click", () => {
+      const row = list.createEl("button", { cls: "aos-inspiration-mini-row" });
+      row.createSpan({ cls: "aos-inspiration-mini-title", text: file.title });
+      row.createSpan({
+        cls: "aos-inspiration-mini-date",
+        text: file.dateStr || (file.mtime ? new Date(file.mtime).toLocaleDateString("zh-CN") : "近期"),
+      });
+      row.addEventListener("click", () => {
         const node = this.ctx.toNode(file.path);
         if (node) void this.ctx.openNode(node);
         else this.ctx.switchModule("inspiration");

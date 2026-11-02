@@ -336,15 +336,6 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     }
     this.captureActiveDocumentFolder(this.app.workspace.getActiveFile());
 
-    this.applyPanelWidths();
-    this.renderModeRail();
-    this.renderNavigator();
-    this.renderMain();
-    this.renderContext();
-    this.registerDomEvent(document, "keydown", event => this.handleShellShortcut(event as KeyboardEvent), true);
-    this.plugin.navigationHistory.registerShell(this);
-    this.recordHistoryState(true);
-
     this.logDock = new LogDock(this.root, this.plugin.logBus, {
       getState: () => this.plugin.store.getSnapshot(),
       onStateChange: patch => {
@@ -352,6 +343,23 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
         this.plugin.store.patch({ logDock: { ...state.logDock, ...patch } });
       },
     });
+
+    this.applyPanelWidths();
+    this.renderModeRail();
+    this.renderNavigator();
+    try {
+      this.renderMain();
+    } catch (err: any) {
+      console.error("[AethericOS] Error rendering main pane:", err);
+      this.mainPane.empty();
+      const errBox = this.mainPane.createDiv({ cls: "aos-panel", attr: { style: "margin: 20px;" } });
+      errBox.createDiv({ cls: "aos-panel-title", text: "工作台页面加载异常" });
+      errBox.createDiv({ cls: "aos-panel-note", text: err?.message || String(err) });
+    }
+    this.renderContext();
+    this.registerDomEvent(document, "keydown", event => this.handleShellShortcut(event as KeyboardEvent), true);
+    this.plugin.navigationHistory.registerShell(this);
+    this.recordHistoryState(true);
 
     this.unsubscribeIndex = this.plugin.indexService.subscribe(change => {
       const state = this.plugin.store.getSnapshot();
