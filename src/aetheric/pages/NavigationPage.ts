@@ -373,7 +373,7 @@ export class NavigationPage {
           img.style.display = "none";
           const fallback = document.createElement("div");
           fallback.className = "aos-img-fallback";
-          fallback.innerHTML = `<span class="fallback-icon">🖼️</span> <span>本地资源离线或尚未下载：${img.getAttribute("alt") || img.getAttribute("src") || "图片"}</span>`;
+          fallback.innerHTML = `<span class="fallback-icon">[图片]</span> <span>本地资源离线或尚未下载：${img.getAttribute("alt") || img.getAttribute("src") || "图片"}</span>`;
           img.parentElement?.appendChild(fallback);
         });
       });

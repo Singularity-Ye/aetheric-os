@@ -116,7 +116,7 @@ export class AtlasPage {
     const noteCount = this.context.plugin.indexService.listFiles(folderPath).length;
     if (this.isStreamCollapsed) {
       this.streamToggleBtn = AosUI.button(toolsEl, {
-        label: `📋 ${noteCount} 篇笔记 (展开)`,
+        label: `${noteCount} 篇笔记 (展开)`,
         icon: "panel-left-open",
         variant: "primary",
         title: "展开笔记列表",
@@ -269,7 +269,7 @@ export class AtlasPage {
     if (state.selectedFilePath) {
       const isFileScope = this.graphScope === "current-file";
       AosUI.button(toolsEl, {
-        label: isFileScope ? "📁 目录图谱" : "🔍 焦点单篇",
+        label: isFileScope ? "目录图谱" : "焦点单篇",
         icon: isFileScope ? "folder" : "focus",
         isActive: isFileScope,
         title: isFileScope ? "切换为显示整目录关系图谱" : "切换为以当前选中文档为焦点的单篇局部图谱",

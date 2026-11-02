@@ -53,7 +53,7 @@ export class HamasxiangOperationsService {
     }
 
     this.lastProgress[taskType] = null;
-    this.plugin.logBus.append("info", "工造局", `🚀 启动法阵 [${taskTitle}]`);
+    this.plugin.logBus.append("info", "工造局", `启动法阵 [${taskTitle}]`);
 
     const env = { ...process.env };
     // Pass configured Playwright timers to environment
@@ -107,14 +107,14 @@ export class HamasxiangOperationsService {
 
     proc.on("close", (code) => {
       if (code === 0) {
-        this.plugin.logBus.append("success", "工造局", `❇️ 法阵合拢，[${taskTitle}] 执行圆满成功。`);
+        this.plugin.logBus.append("success", "工造局", `法阵合拢，[${taskTitle}] 执行圆满成功。`);
       } else {
-        this.plugin.logBus.append("error", "工造局", `❌ [${taskTitle}] 执行受阻，退出代号: ${code}`);
+        this.plugin.logBus.append("error", "工造局", `[${taskTitle}] 执行受阻，退出代号: ${code}`);
       }
     });
 
     proc.on("error", (err) => {
-      this.plugin.logBus.append("error", "工造局", `❌ [${taskTitle}] 启动或执行崩溃: ${err.message}`);
+      this.plugin.logBus.append("error", "工造局", `[${taskTitle}] 启动或执行崩溃: ${err.message}`);
     });
   }
 
@@ -409,7 +409,7 @@ export class HamasxiangOperationsService {
       const secretRegex = /\b(sk-[a-zA-Z0-9]{30,}|gsk_[a-zA-Z0-9]{30,}|bearer\s+[a-zA-Z0-9_.-]{20,})\b/i;
       if (secretRegex.test(diffContent)) {
         result.push({
-          status: "⚠️",
+          status: "[!]",
           path: "暂存内容 (Staged Diff)",
           isSensitive: true,
           reason: "暂存的修改内容中疑似包含 API 密钥 (sk-... / gsk_... / Bearer Token)",
@@ -475,7 +475,7 @@ export class HamasxiangOperationsService {
       throw new Error("Git 备份法阵正在流转，请稍后再试。");
     }
 
-    this.plugin.logBus.append("info", "工造局.git", "🔱 开始安全 Git 备份同步流...");
+    this.plugin.logBus.append("info", "工造局.git", "开始安全 Git 备份同步流...");
 
     return new Promise((resolve) => {
       const executeStep = (cmd: string, args: string[], next: () => void, onError: (msg: string) => void) => {
@@ -520,7 +520,7 @@ export class HamasxiangOperationsService {
       };
 
       const handleFail = (msg: string) => {
-        this.plugin.logBus.append("error", "工造局.git", `❌ Git 备份同步受阻: ${msg}`);
+        this.plugin.logBus.append("error", "工造局.git", `Git 备份同步受阻: ${msg}`);
         resolve(false);
       };
 
@@ -529,7 +529,7 @@ export class HamasxiangOperationsService {
         "git",
         ["add", "--", ...files],
         async () => {
-          this.plugin.logBus.append("info", "工造局.git", "🕵️ 正在对已暂存的文件执行密钥泄漏深度复检...");
+          this.plugin.logBus.append("info", "工造局.git", "正在对已暂存的文件执行密钥泄漏深度复检...");
 
           let diffContent = "";
           try {
@@ -555,7 +555,7 @@ export class HamasxiangOperationsService {
 
           const secretRegex = /\b(sk-[a-zA-Z0-9]{30,}|gsk_[a-zA-Z0-9]{30,}|bearer\s+[a-zA-Z0-9_.-]{20,})\b/i;
           if (secretRegex.test(diffContent)) {
-            this.plugin.logBus.append("error", "工造局.git", "⚠️ 安全警报：暂存区中疑似包含 API 密钥 (sk-... / gsk_...)！启动回滚法阵...");
+            this.plugin.logBus.append("error", "工造局.git", "安全警报：暂存区中疑似包含 API 密钥 (sk-... / gsk_...)！启动回滚法阵...");
 
             // Execute rollback: git reset HEAD -- <files>
             const rollbackProc = spawn("git", ["reset", "HEAD", "--", ...files], { cwd: vaultPath, shell: false, windowsHide: true });
@@ -565,14 +565,14 @@ export class HamasxiangOperationsService {
             return;
           }
 
-          this.plugin.logBus.append("success", "工造局.git", "🛡️ 密钥复检通过，执行提交...");
+          this.plugin.logBus.append("success", "工造局.git", "密钥复检通过，执行提交...");
 
           // Step 2: Commit
           executeStep(
             "git",
             ["commit", "-m", commitMessage],
             () => {
-              this.plugin.logBus.append("success", "工造局.git", "❇️ 本地提交圆满完成。");
+              this.plugin.logBus.append("success", "工造局.git", "本地提交圆满完成。");
               resolve(true);
             },
             handleFail
@@ -631,7 +631,7 @@ export class HamasxiangOperationsService {
       };
 
       const handleFail = (msg: string) => {
-        this.plugin.logBus.append("error", "工造局.git", `❌ Git 远端同步受阻: ${msg}`);
+        this.plugin.logBus.append("error", "工造局.git", `Git 远端同步受阻: ${msg}`);
         resolve(false);
       };
 
@@ -645,7 +645,7 @@ export class HamasxiangOperationsService {
             "git",
             ["push"],
             () => {
-              this.plugin.logBus.append("success", "工造局.git", "❇️ Git 远端同步圆满成功！");
+              this.plugin.logBus.append("success", "工造局.git", "Git 远端同步圆满成功！");
               resolve(true);
             },
             handleFail

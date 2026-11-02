@@ -191,7 +191,7 @@ export class ContextPaneView {
 
     // 2. Outgoing Links list
     const outgoingSection = parent.createDiv({ cls: "aos-context-card" });
-    outgoingSection.createDiv({ text: "🔗 出链节点列表", cls: "aos-relation-section-title" });
+    outgoingSection.createDiv({ text: "出链节点列表", cls: "aos-relation-section-title" });
     const outgoingList = outgoingSection.createDiv({ cls: "aos-relation-list" });
     if (outgoingPaths.length > 0) {
       for (const targetPath of outgoingPaths) {
@@ -215,7 +215,7 @@ export class ContextPaneView {
 
     // 3. Backlinks list
     const backlinksSection = parent.createDiv({ cls: "aos-context-card" });
-    backlinksSection.createDiv({ text: "📥 反链来源列表", cls: "aos-relation-section-title" });
+    backlinksSection.createDiv({ text: "反链来源列表", cls: "aos-relation-section-title" });
     const backlinksList = backlinksSection.createDiv({ cls: "aos-relation-list" });
     if (backlinks.length > 0) {
       for (const sourcePath of backlinks) {

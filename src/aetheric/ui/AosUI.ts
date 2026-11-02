@@ -334,7 +334,7 @@ export class AosUI {
       metaRow.createSpan({ cls: "aos-atlas-card-date", text: options.date });
     }
     if (typeof options.relations === "number" && options.relations > 0) {
-      metaRow.createSpan({ cls: "aos-atlas-card-relations", text: `🔗 ${options.relations}` });
+      metaRow.createSpan({ cls: "aos-atlas-card-relations", text: `◈ ${options.relations}` });
     }
     if (options.tags && options.tags.length > 0) {
       for (const t of options.tags.slice(0, 2)) {

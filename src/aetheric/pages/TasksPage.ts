@@ -188,7 +188,7 @@ export class TasksPage {
     if (filtered.length === 0) {
       const empty = container.createDiv({ cls: "aos-empty-hint", attr: { style: "padding: 30px 14px;" } });
       empty.createSpan({
-        text: this.health.online ? "未发现匹配的工造会话" : "🔴 Hermes Gateway 离线 (8642)",
+        text: this.health.online ? "未发现匹配的工造会话" : "● Hermes Gateway 离线 (8642)",
       });
       return;
     }
@@ -221,13 +221,13 @@ export class TasksPage {
     container.empty();
     const box = container.createDiv({ cls: "aos-hermes-meta-card" });
     if (this.activeTab === "plan") {
-      box.createEl("h4", { text: "📋 计划账本 (PlanLedger)" });
+      box.createEl("h4", { text: "计划账本 (PlanLedger)" });
       box.createEl("p", {
         cls: "aos-panel-note",
         text: "统筹仙尊规划与 Agent 自动化任务的完整执行流。支持查看排队、执行中、待审阅和已完成的工造交付产物。",
       });
     } else {
-      box.createEl("h4", { text: "⚙️ 后台守护 (Daemon)" });
+      box.createEl("h4", { text: "后台守护 (Daemon)" });
       box.createEl("p", {
         cls: "aos-panel-note",
         text: "底层 Hamasxiang 抓取爬虫与 X Watch 守护进程。专司多平台凭据与持久化数据管线，保持静默自愈。",
@@ -346,10 +346,10 @@ export class TasksPage {
 
     const cards = empty.createDiv({ cls: "aos-hermes-empty-cards" });
     const promptPresets = [
-      "💡 提炼今日收件箱中的灵感，按《05_屋主手札》规范生成架构思考",
-      "📊 深度分析 Parallax 交易状态机算法与单测覆盖",
-      "🔍 梳理《博德之门3》构筑策略并归入生活簿/游艺录",
-      "📅 规划今日松果天工台的开发任务与执行计划",
+      "提炼今日收件箱中的灵感，按《05_屋主手札》规范生成架构思考",
+      "深度分析 Parallax 交易状态机算法与单测覆盖",
+      "梳理《博德之门3》构筑策略并归入生活簿/游艺录",
+      "规划今日松果天工台的开发任务与执行计划",
     ];
 
     for (const p of promptPresets) {
@@ -408,7 +408,7 @@ export class TasksPage {
       }
     } else {
       const headerRow = bubble.createDiv({ cls: "aos-hermes-msg-header is-user" });
-      headerRow.createSpan({ text: `👑 仙尊 · ${this.formatTimestamp(msg.timestamp)}` });
+      headerRow.createSpan({ text: `仙尊 · ${this.formatTimestamp(msg.timestamp)}` });
     }
 
     // Message Content with Markdown & Wikilinks parsing
@@ -468,7 +468,7 @@ export class TasksPage {
     for (const item of this.todayPlanItems.slice(0, 2)) {
       const shortTitle = item.title.length > 12 ? `${item.title.slice(0, 12)}…` : item.title;
       presets.push({
-        label: `⚡ 接盘: ${shortTitle}`,
+        label: `接盘: ${shortTitle}`,
         prompt: `请接盘今日日程任务【${item.title}】${item.source_note?.path ? `（关联笔记: [[${item.source_note.path}]]）` : ""}：请读取关联笔记正文与抓取证据/视频字幕，按照松果天工台规范深度提炼核心价值并输出执行报告：\n`,
       });
     }
@@ -476,7 +476,7 @@ export class TasksPage {
     for (const cap of this.recentInboxCaptures.slice(0, 2)) {
       const shortTitle = cap.title.length > 10 ? `${cap.title.slice(0, 10)}…` : cap.title;
       presets.push({
-        label: `📱 提炼捕获: ${shortTitle}`,
+        label: `提炼捕获: ${shortTitle}`,
         prompt: `请读取移动端最新收纳素材【[[${cap.file.path}]]】：\n请解析其中视频/图文核心要点，提取方法论与可落地价值，沉淀为工造交付物，并给出在藏经阁的建议归档路径：\n`,
       });
     }
@@ -491,7 +491,7 @@ export class TasksPage {
       placeholder: "向 Hermes 下达工造指令... (Enter 发送, Shift+Enter 换行)",
       activeNoteTitle: activeFile instanceof TFile ? activeFile.basename : undefined,
       planPendingText: this.todayPlanItems.length > 0 ? `今日待办: ${this.todayPlanItems.length} 项待工造` : undefined,
-      inboxPendingText: this.recentInboxCaptures.length > 0 ? `📱 灵感池: ${this.recentInboxCaptures.length} 篇新素材` : undefined,
+      inboxPendingText: this.recentInboxCaptures.length > 0 ? `灵感池: ${this.recentInboxCaptures.length} 篇新素材` : undefined,
       presets,
       onSend: (text) => void this.handleSendMessage(text),
     });
@@ -530,7 +530,7 @@ export class TasksPage {
     // Section 1: Today Schedule Tasks Flow
     const planSection = deck.createDiv({ cls: "aos-panel aos-hermes-plan-section" });
     const planHeader = planSection.createDiv({ cls: "aos-panel-header-row" });
-    planHeader.createDiv({ cls: "aos-panel-title", text: "📅 今日日程工造流 (Plan Flow)" });
+    planHeader.createDiv({ cls: "aos-panel-title", text: "今日日程工造流 (Plan Flow)" });
 
     if (this.allTodayPlanItems.length === 0) {
       planSection.createDiv({ cls: "aos-empty-hint", text: "今日暂无日程规划任务，可从下方移动端捕获中一键派发工造。" });
@@ -543,7 +543,7 @@ export class TasksPage {
 
         // Status Badge
         const badge = info.createSpan({ cls: `aos-badge ${isDone ? "is-success" : "is-warning"}` });
-        badge.setText(isDone ? "✓ 已完成" : "⚡ 待工造");
+        badge.setText(isDone ? "✓ 已完成" : "待工造");
 
         // Title
         const titleSpan = info.createSpan({ cls: "aos-hermes-card-title", text: item.title });
@@ -569,7 +569,7 @@ export class TasksPage {
     // Section 2: Mobile Inbox Inflow Stream
     const inboxSection = deck.createDiv({ cls: "aos-panel aos-hermes-plan-section" });
     const inboxHeader = inboxSection.createDiv({ cls: "aos-panel-header-row" });
-    inboxHeader.createDiv({ cls: "aos-panel-title", text: "📱 移动端最新流转池 (Mobile Inflow Stream)" });
+    inboxHeader.createDiv({ cls: "aos-panel-title", text: "移动端最新流转池 (Mobile Inflow Stream)" });
 
     if (this.recentInboxCaptures.length === 0) {
       inboxSection.createDiv({ cls: "aos-empty-hint", text: "松果池暂无未提炼素材。" });
@@ -667,7 +667,7 @@ export class TasksPage {
           status: "done",
           execution: { status: "done" },
         });
-        new Notice(`🎉 已顺利勾销今日日程：【${item.title}】！`);
+        new Notice(`已顺利勾销今日日程：【${item.title}】`);
         await this.loadPlanAndInboxPerceptions();
         this.render();
       }
@@ -695,7 +695,7 @@ source: hermes_mission_control
 
 # ${title}
 
-> 💡 **缘起**：此札记由天工台智能体工造作战室 Hermes Agent 提炼并经仙尊审阅沉淀入库。
+> **缘起**：此札记由天工台智能体工造作战室 Hermes Agent 提炼并经仙尊审阅沉淀入库。
 
 ${content}
 `;

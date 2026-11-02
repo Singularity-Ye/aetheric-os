@@ -1518,7 +1518,7 @@ export class InspirationPage {
       "",
     ].join("\n");
     await this.app.vault.create(filePath, content);
-    new Notice("💡 灵感已记入微信想法收件箱");
+    new Notice("灵感已记入微信想法收件箱");
   }
 
   private async ensureVaultFolder(folderPath: string): Promise<void> {

@@ -761,7 +761,7 @@ export class CollectionPage {
     if (this.gitChanges === null) {
       const errorBlock = gitPanel.createDiv();
       errorBlock.style.cssText = "margin-bottom: 12px; padding: 8px 12px; background: rgba(239, 68, 68, 0.1); border-left: 3px solid #ef4444; border-radius: 4px; font-size: 11px; color: #ef4444; line-height: 1.4;";
-      errorBlock.createDiv({ text: "⚠️ 扫描失败：Git 状态检查异常退出。" }).style.cssText = "font-weight: bold; margin-bottom: 4px;";
+      errorBlock.createDiv({ text: "[!] 扫描失败：Git 状态检查异常退出。" }).style.cssText = "font-weight: bold; margin-bottom: 4px;";
       errorBlock.createDiv({ text: "可能是当前目录非 Git 仓库，或者包含未决冲突，亦或是网络原因无法连接远端 origin。请在终端解决冲突或检查配置。" });
     } else if (this.gitChanges.length > 0) {
       const changeHeader = gitPanel.createDiv();
@@ -787,7 +787,7 @@ export class CollectionPage {
         left.createSpan({ text: item.path });
 
         if (item.isSensitive) {
-          const badge = row.createSpan({ cls: "aos-badge is-error", text: `⚠️ 敏感警告: ${item.reason}` });
+          const badge = row.createSpan({ cls: "aos-badge is-error", text: `[!] 敏感警告: ${item.reason}` });
           badge.style.cssText = "font-size: 9px; padding: 1px 4px; border-radius: 3px; background: rgba(239, 68, 68, 0.2); color: #ef4444;";
         }
       });
@@ -795,7 +795,7 @@ export class CollectionPage {
       if (hasSensitive) {
         const warnBlock = gitPanel.createDiv();
         warnBlock.style.cssText = "margin-bottom: 12px; padding: 8px 12px; background: rgba(239, 68, 68, 0.1); border-left: 3px solid #ef4444; border-radius: 4px; font-size: 11px; color: #ef4444; line-height: 1.4;";
-        warnBlock.createDiv({ text: "⚠️ 警告：检测到未提交的敏感文件（如 .env 或临时测试垃圾）。" }).style.cssText = "font-weight: bold; margin-bottom: 4px;";
+        warnBlock.createDiv({ text: "[!] 警告：检测到未提交的敏感文件（如 .env 或临时测试垃圾）。" }).style.cssText = "font-weight: bold; margin-bottom: 4px;";
         warnBlock.createDiv({ text: "为了您的数据与隐私安全，已锁定一键备份功能。请先通过终端或 Git 工具处理敏感文件，或在排除列表 (.gitignore) 中将其屏蔽后再行备份。" });
       } else {
         // Commit message input
@@ -854,7 +854,7 @@ export class CollectionPage {
     // Right Panel 2: 法阵运行日志与监控 (Active Processes Monitor)
     const monitorPanel = rightPane.createDiv({ cls: "aos-panel" });
     monitorPanel.style.cssText = "margin-top: 14px;";
-    monitorPanel.createDiv({ cls: "aos-panel-title", text: "📊 法阵运行监控" });
+    monitorPanel.createDiv({ cls: "aos-panel-title", text: "法阵运行监控" });
     monitorPanel.createDiv({ cls: "aos-panel-note", text: "实时查看天工台托管进程的进度、状态及控制" });
 
     const activeProcesses = this.context.plugin.processRegistry.list();
@@ -917,7 +917,7 @@ export class CollectionPage {
         controlRow.style.cssText = "margin-top: 8px; text-align: right;";
         const killBtn = controlRow.createEl("button", {
           cls: "aos-btn",
-          text: "⏹️ 中止法阵"
+          text: "中止法阵"
         });
         killBtn.style.cssText = "padding: 3px 8px; font-size: 10px; background: rgba(239, 68, 68, 0.08) !important; border: 1px solid rgba(239, 68, 68, 0.3) !important; color: #ef4444 !important;";
         killBtn.addEventListener("click", async () => {
@@ -938,7 +938,7 @@ export class CollectionPage {
 
     // Left Pane Card 1: 卷宗体量与审计
     const statsCard = leftPane.createDiv({ cls: "aos-panel" });
-    statsCard.createDiv({ cls: "aos-panel-title", text: "📊 卷宗体量与审计" });
+    statsCard.createDiv({ cls: "aos-panel-title", text: "卷宗体量与审计" });
     statsCard.createDiv({ cls: "aos-panel-note", text: "收件箱中待整理卷宗的总体审计与健康度指标" });
 
     // Stats Grid
@@ -957,7 +957,7 @@ export class CollectionPage {
     makeStatBox(statGrid, "ASR 故障挂起", snap.evidenceCounts.asr_failed + snap.evidenceCounts.asr_pending, snap.evidenceCounts.asr_failed > 0 ? "rgba(239, 68, 68, 0.4)" : "var(--aos-border)");
 
     // Evidence Audit Details
-    statsCard.createDiv({ text: "🔍 证据等级健康审计:" }).style.cssText = "font-size: 11px; font-weight: bold; margin-bottom: 6px; color: var(--aos-ink-muted);";
+    statsCard.createDiv({ text: "证据等级健康审计:" }).style.cssText = "font-size: 11px; font-weight: bold; margin-bottom: 6px; color: var(--aos-ink-muted);";
     const auditRow = statsCard.createDiv();
     auditRow.style.cssText = "display: grid; grid-template-columns: 1fr; gap: 4px; font-size: 11px;";
 
@@ -984,7 +984,7 @@ export class CollectionPage {
     // Left Pane Card 2: 分流与平台特征分布
     const distCard = leftPane.createDiv({ cls: "aos-panel" });
     distCard.style.cssText = "margin-top: 14px;";
-    distCard.createDiv({ cls: "aos-panel-title", text: "📐 分流与数据源结构" });
+    distCard.createDiv({ cls: "aos-panel-title", text: "分流与数据源结构" });
 
     // Category list progress bars
     distCard.createDiv({ text: "分流建议方向分布:" }).style.cssText = "font-size: 11px; font-weight: bold; margin-bottom: 8px; margin-top: 6px; color: var(--aos-ink-muted);";
@@ -1026,7 +1026,7 @@ export class CollectionPage {
 
     // Right Pane: 卷宗分析台账 (Scrolls Ledger)
     const ledgerPanel = rightPane.createDiv({ cls: "aos-panel" });
-    ledgerPanel.createDiv({ cls: "aos-panel-title", text: "🗃️ 采集卷宗台账" });
+    ledgerPanel.createDiv({ cls: "aos-panel-title", text: "采集卷宗台账" });
     ledgerPanel.createDiv({ cls: "aos-panel-note", text: "模糊匹配和查看收件箱的所有流转卷宗，点击直接翻阅" });
 
     // Search header
