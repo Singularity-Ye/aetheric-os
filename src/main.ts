@@ -1,4 +1,4 @@
-import { FileSystemAdapter, Notice, Plugin, TFile, WorkspaceLeaf, addIcon } from "obsidian";
+import { FileSystemAdapter, Notice, Plugin, TFile, TFolder, WorkspaceLeaf, addIcon } from "obsidian";
 import { AethericShellView, AETHERIC_SHELL_VIEW } from "./aetheric/AethericShellView";
 import { AethericStore } from "./aetheric/AethericStore";
 import { LogBus } from "./aetheric/LogBus";
@@ -13,6 +13,7 @@ import { AethericShellState } from "./aetheric/types";
 import {
   ScriptoriumSettings,
   DEFAULT_SETTINGS,
+  DEFAULT_IMAGE_GOVERNANCE,
   ScriptoriumSettingTab,
   mergeSettings,
   normalizeImageGovernanceHistory,
@@ -28,6 +29,7 @@ import { NavigationHistoryService } from "./aetheric/NavigationHistoryService";
 import { ImageGovernanceService } from "./aetheric/ImageGovernanceService";
 import { PathResolver } from "./aetheric/PathResolver";
 import { AgentGatewayService } from "./aetheric/gateway/AgentGateway";
+import { VaultToolHandler } from "./aetheric/gateway/VaultToolHandler";
 
 
 export interface DaemonProbe {
@@ -86,7 +88,8 @@ export default class ScriptoriumPlugin extends Plugin {
 
     await this.loadSettings();
     this.pathResolver = new PathResolver(this.app, () => this.settings.pathSchema);
-    this.agentGateway = new AgentGatewayService(this.settings.agentGateway);
+    const vaultToolHandler = new VaultToolHandler(this.app, this.pathResolver);
+    this.agentGateway = new AgentGatewayService(this.settings.agentGateway, vaultToolHandler);
     this.registerEvent(this.app.vault.on("create", () => this.pathResolver.invalidateCache()));
     this.registerEvent(this.app.vault.on("delete", () => this.pathResolver.invalidateCache()));
     this.registerEvent(this.app.vault.on("rename", () => this.pathResolver.invalidateCache()));
@@ -622,7 +625,42 @@ export default class ScriptoriumPlugin extends Plugin {
 
   async loadSettings(): Promise<void> {
     const raw = await this.loadData() as Partial<ScriptoriumSettings> | null;
-    this.settings = mergeSettings(raw);
+    let configFromFile: Partial<ScriptoriumSettings> | null = null;
+    try {
+      const configFile = this.app.vault.getAbstractFileByPath(".aetheric/config.json");
+      if (configFile instanceof TFile) {
+        const text = await this.app.vault.read(configFile);
+        const parsed = JSON.parse(text);
+        configFromFile = {
+          workbenchTitle: parsed.workbenchTitle,
+          intelligenceGatewayName: parsed.intelligenceGatewayName,
+          pathSchema: parsed.virtualTaxonomy,
+          agentGateway: parsed.agentGateway,
+          imageGovernance: parsed.imageGovernance ? {
+            ...DEFAULT_IMAGE_GOVERNANCE,
+            ...parsed.imageGovernance,
+          } : undefined,
+          autoOpenShell: parsed.shell?.autoOpen !== undefined ? parsed.shell.autoOpen : undefined,
+          nativeUiHidden: parsed.shell?.immersiveMode !== undefined ? parsed.shell.immersiveMode : undefined,
+        };
+      }
+    } catch {
+      // Non-fatal if .aetheric/config.json is absent or invalid
+    }
+
+    this.settings = mergeSettings({
+      ...(raw ?? {}),
+      ...(configFromFile ?? {}),
+      pathSchema: {
+        ...(raw?.pathSchema ?? {}),
+        ...(configFromFile?.pathSchema ?? {}),
+      },
+      agentGateway: (raw?.agentGateway || configFromFile?.agentGateway) ? {
+        ...(raw?.agentGateway ?? {}),
+        ...(configFromFile?.agentGateway ?? {}),
+      } as any : undefined,
+    });
+
     // Persist safety migrations immediately.  Otherwise a pre-v7
     // `autoCompress: true` remains on disk forever and every startup has to
     // rely on an in-memory interpretation of stale, unsafe configuration.
@@ -635,6 +673,41 @@ export default class ScriptoriumPlugin extends Plugin {
   async saveSettings(): Promise<void> {
     if (this.store) this.settings.shellState = structuredClone(this.store.getSnapshot()) as AethericShellState;
     await this.saveData(this.settings);
+
+    // Two-way sync to .aetheric/config.json if the directory exists
+    try {
+      const dir = this.app.vault.getAbstractFileByPath(".aetheric");
+      if (dir instanceof TFolder) {
+        const targetPath = ".aetheric/config.json";
+        const file = this.app.vault.getAbstractFileByPath(targetPath);
+        const payload = {
+          "$schema": "https://raw.githubusercontent.com/antigravity/aetheric-os/main/schema/config.schema.json",
+          version: 1,
+          workbenchTitle: this.settings.workbenchTitle,
+          intelligenceGatewayName: this.settings.intelligenceGatewayName,
+          virtualTaxonomy: this.settings.pathSchema ?? {},
+          agentGateway: this.settings.agentGateway,
+          imageGovernance: {
+            enabled: this.settings.imageGovernance.enabled,
+            autoCompress: this.settings.imageGovernance.autoCompress,
+            minBytes: this.settings.imageGovernance.minBytes,
+            quality: this.settings.imageGovernance.quality,
+          },
+          shell: {
+            autoOpen: this.settings.autoOpenShell,
+            immersiveMode: this.settings.nativeUiHidden,
+          },
+        };
+        const serialized = JSON.stringify(payload, null, 2);
+        if (file instanceof TFile) {
+          await this.app.vault.modify(file, serialized);
+        } else {
+          await this.app.vault.create(targetPath, serialized);
+        }
+      }
+    } catch {
+      // Non-fatal if .aetheric sync fails
+    }
   }
 
   async activateView(): Promise<void> {

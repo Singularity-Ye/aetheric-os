@@ -295,7 +295,7 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
   }
 
   getDisplayText(): string {
-    return "松果天工台 · Aetheric OS";
+    return this.plugin.settings.workbenchTitle || "Aetheric OS";
   }
 
   getIcon(): string {
@@ -649,7 +649,7 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     const brand = topbar.createDiv({ cls: "aos-brand" });
     brand.createSpan({ cls: "aos-brand-mark", text: "♜" });
     const brandText = brand.createDiv();
-    brandText.createDiv({ cls: "aos-brand-title", text: "松果天工台 · Aetheric OS" });
+    brandText.createDiv({ cls: "aos-brand-title", text: this.plugin.settings.workbenchTitle || "Aetheric OS" });
     brandText.createDiv({ cls: "aos-brand-subtitle", text: "Agent Operations & Knowledge System" });
 
     this.workspaceSelect = topbar.createEl("select", { cls: "aos-workspace-select" });

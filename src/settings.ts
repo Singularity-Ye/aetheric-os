@@ -176,6 +176,8 @@ export const DEFAULT_SCHEDULE_SHORTCUTS: ScheduleShortcutSettings = {
 
 export interface ScriptoriumSettings {
   schemaVersion: number;
+  workbenchTitle?: string;
+  intelligenceGatewayName?: string;
   personalBlogPath: string;
   autoOpenShell: boolean;
   nativeUiHidden: boolean;
@@ -197,6 +199,8 @@ export interface ScriptoriumSettings {
 
 export const DEFAULT_SETTINGS: ScriptoriumSettings = {
   schemaVersion: 9,
+  workbenchTitle: "Aetheric OS",
+  intelligenceGatewayName: "外部情报采集网关",
   personalBlogPath: "d:\\Yhx06\\Documents\\仙术工坊——项目集\\个人博客网站-松果阁\\personal-blog",
   autoOpenShell: true,
   nativeUiHidden: true,
@@ -273,6 +277,8 @@ export function mergeSettings(raw: Partial<ScriptoriumSettings> | null | undefin
     imageGovernance,
     imageGovernanceHistory: normalizeImageGovernanceHistory(raw?.imageGovernanceHistory),
     pathSchema: raw?.pathSchema ? { ...raw.pathSchema } : undefined,
+    workbenchTitle: raw?.workbenchTitle !== undefined ? raw.workbenchTitle : DEFAULT_SETTINGS.workbenchTitle,
+    intelligenceGatewayName: raw?.intelligenceGatewayName !== undefined ? raw.intelligenceGatewayName : DEFAULT_SETTINGS.intelligenceGatewayName,
     agentGateway: {
       ...(DEFAULT_AGENT_GATEWAY_SETTINGS ?? { mode: "hermes" }),
       ...(raw?.agentGateway ?? {}),
@@ -301,7 +307,10 @@ export class ScriptoriumSettingTab extends PluginSettingTab {
   display(): void {
     const { containerEl } = this;
     containerEl.empty();
-    containerEl.createEl("h2", { text: "松果天工台 · Aetheric OS 设置" });
+    const titleText = this.plugin.settings.workbenchTitle
+      ? `${this.plugin.settings.workbenchTitle} 设置`
+      : "Aetheric OS 设置";
+    containerEl.createEl("h2", { text: titleText });
 
     const introEl = containerEl.createEl("p", {
       cls: "setting-item-description",
@@ -315,6 +324,17 @@ export class ScriptoriumSettingTab extends PluginSettingTab {
     containerEl.createEl("h3", { text: "1. 核心外观与交互体验" });
 
     new Setting(containerEl)
+      .setName("工作台定制名称 (Workbench Title)")
+      .setDesc("工作台顶部品牌栏、标签页与标题的显示名称。留空默认为 Aetheric OS，仙尊可设为 松果天工台。")
+      .addText(text => text
+        .setPlaceholder("Aetheric OS")
+        .setValue(this.plugin.settings.workbenchTitle || "")
+        .onChange(async value => {
+          this.plugin.settings.workbenchTitle = value.trim() || undefined;
+          await this.plugin.saveSettings();
+        }));
+
+    new Setting(containerEl)
       .setName("启动后自动打开 Aetheric OS")
       .setDesc("Obsidian 布局就绪后自动唤起全景工作台外壳 (Aetheric Shell)。")
       .addToggle(toggle => toggle
@@ -325,8 +345,8 @@ export class ScriptoriumSettingTab extends PluginSettingTab {
         }));
 
     new Setting(containerEl)
-      .setName("默认沉浸模式 (隐藏原生 Ribbon 与左右侧栏)")
-      .setDesc("只隐藏外观，不禁用底层内核能力。命令面板始终保留恢复命令。")
+      .setName("默认沉浸独占外壳 (Immersive Shell Mode)")
+      .setDesc("开启后隐藏原生 Ribbon 与侧栏以进入极客沉浸心流；关闭后与原有侧栏及其他插件（如 Dataview, Excalidraw）在原生多标签页中和平共存。")
       .addToggle(toggle => toggle
         .setValue(this.plugin.settings.nativeUiHidden)
         .onChange(async value => {
@@ -577,20 +597,33 @@ export class ScriptoriumSettingTab extends PluginSettingTab {
         }));
 
     // ----------------------------------------------------
-    // 5. 外部集成与守护进程 (高级)
+    // 5. 外部集成与情报自动化 (高级)
     // ----------------------------------------------------
-    containerEl.createEl("h3", { text: "5. 外部集成与守护进程 (高级)" });
+    containerEl.createEl("h3", { text: "5. 外部集成与情报自动化 (高级)" });
     const advancedDesc = containerEl.createEl("p", {
       cls: "setting-item-description",
       text: "为全网情报矩阵爬虫与静态博客等高级专属工作流提供本地路径与凭证绑定。一般开源用户若未使用可保持留空。",
     });
     advancedDesc.style.marginBottom = "14px";
 
+    const gatewayLabel = this.plugin.settings.intelligenceGatewayName || "外部情报网关";
+
     new Setting(containerEl)
-      .setName("蛤蟆祥 Daemon 启动模式")
-      .setDesc("托管模式下由天工台自动守护拉起，外部常驻模式下仅连网检测状态。")
+      .setName("情报网关显示标识 (Gateway Label)")
+      .setDesc("外部采集守护服务的显示名称（例如 外部情报网关、蛤蟆祥、NewsIngester 等）。")
+      .addText(text => text
+        .setPlaceholder("外部情报网关")
+        .setValue(this.plugin.settings.intelligenceGatewayName || "")
+        .onChange(async value => {
+          this.plugin.settings.intelligenceGatewayName = value.trim() || undefined;
+          await this.plugin.saveSettings();
+        }));
+
+    new Setting(containerEl)
+      .setName(`${gatewayLabel} 守护启动模式`)
+      .setDesc("托管模式下由工作台自动守护拉起，外部常驻模式下仅连网检测状态。")
       .addDropdown(dropdown => dropdown
-        .addOption("managed", "天工台托管")
+        .addOption("managed", "工作台托管")
         .addOption("external", "外部常驻")
         .setValue(this.plugin.settings.daemonMode)
         .onChange(async value => {
@@ -599,12 +632,12 @@ export class ScriptoriumSettingTab extends PluginSettingTab {
         }));
 
     new Setting(containerEl)
-      .setName("蛤蟆祥 Daemon Token")
-      .setDesc("仅保存在本机 Obsidian 插件 data.json 中，用于 X Watch 等写操作；不要提交到代码仓库。")
+      .setName(`${gatewayLabel} 守护 Daemon Token`)
+      .setDesc("用于本地情报采集守护进程的写操作鉴权凭证；仅保存在本机插件配置中。")
       .addText(text => {
         text.inputEl.type = "password";
         const hasToken = !!this.plugin.settings.hamasxiangDaemonToken;
-        text.setPlaceholder(hasToken ? "•••••••• (已配置，隐藏)" : "与 hamaxiang-system/.env 保持一致");
+        text.setPlaceholder(hasToken ? "•••••••• (已配置，隐藏)" : "与本地系统 .env 保持一致");
         text.setValue("");
         text.onChange(async value => {
           const val = value.trim();
@@ -619,8 +652,8 @@ export class ScriptoriumSettingTab extends PluginSettingTab {
       });
 
     new Setting(containerEl)
-      .setName("蛤蟆祥 Cloudflare Worker Token")
-      .setDesc("仅保存在本地，用于远端 Worker (如去重锁 /toggle-dedup) 的鉴权凭证。")
+      .setName("云端边缘去重 Worker Token")
+      .setDesc("仅保存在本地，用于远端边缘去重锁 (如 /toggle-dedup) 的鉴权凭证。")
       .addText(text => {
         text.inputEl.type = "password";
         const hasToken = !!this.plugin.settings.hamasxiangWorkerToken;
@@ -638,10 +671,10 @@ export class ScriptoriumSettingTab extends PluginSettingTab {
       });
 
     new Setting(containerEl)
-      .setName("个人博客网站路径")
-      .setDesc("松果屋博客本地工程目录，运行博客构建与预览命令时使用。")
+      .setName("静态博客工程本地路径")
+      .setDesc("本地静态博客项目目录，运行博客构建与预览命令时使用。")
       .addText(text => text
-        .setPlaceholder("D:\\...\\personal-blog")
+        .setPlaceholder("留空或输入本地绝对路径")
         .setValue(this.plugin.settings.personalBlogPath)
         .onChange(async value => {
           this.plugin.settings.personalBlogPath = value;
@@ -649,10 +682,10 @@ export class ScriptoriumSettingTab extends PluginSettingTab {
         }));
 
     new Setting(containerEl)
-      .setName("蛤蟆祥 System 路径")
-      .setDesc("本地 hamaxiang-system 文件夹的绝对路径，用于加载和管理 .env 配置文件。")
+      .setName(`${gatewayLabel} 系统本地工程路径`)
+      .setDesc("外部采集系统的本地绝对路径，用于加载和管理 .env 配置文件。")
       .addText(text => text
-        .setPlaceholder("D:\\...\\hamaxiang-system")
+        .setPlaceholder("留空或输入本地绝对路径")
         .setValue(this.plugin.settings.hamasxiangSystemPath)
         .onChange(async value => {
           this.plugin.settings.hamasxiangSystemPath = value.trim();
@@ -661,7 +694,7 @@ export class ScriptoriumSettingTab extends PluginSettingTab {
 
     new Setting(containerEl)
       .setName("卸载插件时终止托管守护")
-      .setDesc("天工台卸载/重载时是否自动杀掉 Python 进程，默认关闭防止截断后台采集。")
+      .setDesc("工作台卸载/重载时是否自动杀掉外部后台守护进程，默认关闭防止截断后台采集。")
       .addToggle(toggle => toggle
         .setValue(this.plugin.settings.stopDaemonOnUnload)
         .onChange(async value => {

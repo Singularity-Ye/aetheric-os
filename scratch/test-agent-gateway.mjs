@@ -182,4 +182,73 @@ assert.equal(activeGateway.id, "hermes");
   assert.equal(chatRes.usage.totalTokens, 24);
 }
 
+// 6. Test Vault Tool Calling in DirectAgentGateway
+{
+  service.setMode("direct");
+  let toolExecuted = false;
+  const mockToolHandler = {
+    getTools: () => [{
+      type: "function",
+      function: {
+        name: "search_vault",
+        description: "搜索笔记",
+        parameters: { type: "object", properties: { query: { type: "string" } } },
+      },
+    }],
+    executeTool: async (name, args) => {
+      if (name === "search_vault") {
+        toolExecuted = true;
+        return JSON.stringify({ matches: [{ path: "01_Knowledge/Aetheric.md" }] });
+      }
+      return JSON.stringify({ error: "unknown" });
+    },
+  };
+
+  service.setToolHandler(mockToolHandler);
+
+  let callCount = 0;
+  mockObsidian.requestUrl = async (opts) => {
+    if (opts.url.includes("/chat/completions")) {
+      callCount++;
+      if (callCount === 1) {
+        return {
+          status: 200,
+          json: {
+            choices: [{
+              message: {
+                role: "assistant",
+                content: "",
+                tool_calls: [{
+                  id: "call_abc",
+                  type: "function",
+                  function: { name: "search_vault", arguments: JSON.stringify({ query: "Aetheric" }) },
+                }],
+              },
+            }],
+          },
+        };
+      } else {
+        return {
+          status: 200,
+          json: {
+            choices: [{
+              message: {
+                role: "assistant",
+                content: "已帮您找到相关笔记：01_Knowledge/Aetheric.md",
+              },
+            }],
+            usage: { total_tokens: 45 },
+          },
+        };
+      }
+    }
+    return { status: 200, json: {} };
+  };
+
+  const res = await service.chat({ prompt: "帮我搜搜天工台笔记", messages: [] });
+  assert.equal(toolExecuted, true, "Local vault tool must be executed when requested by model");
+  assert.equal(callCount, 2, "Must perform follow-up call with tool output");
+  assert.match(res.content, /01_Knowledge\/Aetheric\.md/);
+}
+
 console.log("Agent Gateway Interface contract: passed");

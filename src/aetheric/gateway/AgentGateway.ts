@@ -1,11 +1,17 @@
 import { requestUrl } from "obsidian";
 import { HermesClient, type HermesMessage, type HermesSession } from "../HermesClient";
+import type { IVaultToolHandler } from "./VaultToolHandler";
+
+export type { IVaultToolHandler, VaultToolDefinition } from "./VaultToolHandler";
 
 export type AgentGatewayMode = "hermes" | "direct" | "ollama";
 
 export interface AgentChatMessage {
-  role: "system" | "user" | "assistant";
+  role: "system" | "user" | "assistant" | "tool";
   content: string;
+  tool_call_id?: string;
+  name?: string;
+  tool_calls?: any[];
 }
 
 export interface AgentChatPayload {
@@ -162,10 +168,17 @@ export class DirectAgentGateway implements IAethericAgentGateway {
   public readonly name = "Direct Cloud API (DeepSeek/OpenAI)";
   private localSessions: Map<string, AgentSession> = new Map();
 
-  constructor(private config: AgentGatewaySettings["direct"]) {}
+  constructor(
+    private config: AgentGatewaySettings["direct"],
+    private toolHandler?: IVaultToolHandler,
+  ) {}
 
   updateConfig(config: AgentGatewaySettings["direct"]): void {
     this.config = config;
+  }
+
+  setToolHandler(toolHandler: IVaultToolHandler): void {
+    this.toolHandler = toolHandler;
   }
 
   async getStatus(): Promise<"connected" | "connecting" | "offline"> {
@@ -207,29 +220,84 @@ export class DirectAgentGateway implements IAethericAgentGateway {
     }
 
     const url = `${this.config.baseUrl.replace(/\/+$/, "")}/chat/completions`;
-    const messages = request.messages.length > 0
-      ? request.messages
+    const currentMessages: any[] = request.messages.length > 0
+      ? [...request.messages]
       : [{ role: "user" as const, content: request.prompt ?? "" }];
 
-    const res = await requestUrl({
+    const tools = this.toolHandler ? this.toolHandler.getTools() : undefined;
+    const bodyPayload: Record<string, unknown> = {
+      model: this.config.model,
+      messages: currentMessages,
+    };
+    if (tools && tools.length > 0) {
+      bodyPayload.tools = tools;
+      bodyPayload.tool_choice = "auto";
+    }
+
+    let res = await requestUrl({
       url,
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${this.config.apiKey}`,
       },
-      body: JSON.stringify({
-        model: this.config.model,
-        messages,
-      }),
+      body: JSON.stringify(bodyPayload),
     });
 
     if (res.status !== 200) {
       throw new Error(`Direct API returned HTTP ${res.status}: ${res.text}`);
     }
 
-    const data = res.json;
-    const choice = data.choices?.[0];
+    let data = res.json;
+    let choice = data.choices?.[0];
+    const toolCalls = choice?.message?.tool_calls;
+
+    // Handle Function Calling / Tool Calling
+    if (Array.isArray(toolCalls) && toolCalls.length > 0 && this.toolHandler) {
+      currentMessages.push({
+        role: "assistant",
+        content: choice.message.content || "",
+        tool_calls: toolCalls,
+      });
+
+      for (const call of toolCalls) {
+        let args: Record<string, unknown> = {};
+        try {
+          args = typeof call.function.arguments === "string"
+            ? JSON.parse(call.function.arguments)
+            : (call.function.arguments || {});
+        } catch {
+          args = {};
+        }
+        const toolResult = await this.toolHandler.executeTool(call.function.name, args);
+        currentMessages.push({
+          role: "tool",
+          tool_call_id: call.id,
+          name: call.function.name,
+          content: toolResult,
+        });
+      }
+
+      // Second round call for synthesized final response
+      const followUpRes = await requestUrl({
+        url,
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${this.config.apiKey}`,
+        },
+        body: JSON.stringify({
+          model: this.config.model,
+          messages: currentMessages,
+        }),
+      });
+
+      if (followUpRes.status === 200) {
+        data = followUpRes.json;
+        choice = data.choices?.[0];
+      }
+    }
+
     const content = choice?.message?.content ?? "";
     const usage = data.usage;
 
@@ -344,10 +412,18 @@ export class AgentGatewayService {
   private directGateway: DirectAgentGateway;
   private ollamaGateway: OllamaAgentGateway;
 
-  constructor(private settings: AgentGatewaySettings = DEFAULT_AGENT_GATEWAY_SETTINGS) {
+  constructor(
+    private settings: AgentGatewaySettings = DEFAULT_AGENT_GATEWAY_SETTINGS,
+    private toolHandler?: IVaultToolHandler,
+  ) {
     this.hermesGateway = new HermesAgentGateway(this.settings.hermes);
-    this.directGateway = new DirectAgentGateway(this.settings.direct);
+    this.directGateway = new DirectAgentGateway(this.settings.direct, this.toolHandler);
     this.ollamaGateway = new OllamaAgentGateway(this.settings.ollama);
+  }
+
+  setToolHandler(toolHandler: IVaultToolHandler): void {
+    this.toolHandler = toolHandler;
+    this.directGateway.setToolHandler(toolHandler);
   }
 
   updateSettings(settings: AgentGatewaySettings): void {
