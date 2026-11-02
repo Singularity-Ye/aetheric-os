@@ -18,28 +18,62 @@ export class CompatAdapter {
     new Notice("无法自动重载窗口，请使用 Ctrl+R 手动重载。");
   }
 
-  static toggleDevTools(app: App): void {
-    const commands = (app as any).commands;
-    if (commands && typeof commands.executeCommandById === "function") {
+  static toggleDevTools(app: App): boolean {
+    const req = typeof window !== "undefined" && (window as any).require ? (window as any).require : null;
+    if (typeof req === "function") {
+      // 1. Try @electron/remote (standard across Obsidian Desktop plugins)
       try {
-        commands.executeCommandById("app:toggle-developer-tools");
-        return;
+        const remote = req("@electron/remote");
+        const win = remote?.getCurrentWindow?.();
+        if (win?.webContents) {
+          if (win.webContents.isDevToolsOpened()) {
+            win.webContents.closeDevTools();
+          } else {
+            win.webContents.openDevTools();
+          }
+          return true;
+        }
       } catch (e) {
-        console.error("[CompatAdapter] Failed to execute app:toggle-developer-tools", e);
+        // Fall through to next method
       }
+
+      // 2. Try electron.remote
+      try {
+        const electron = req("electron");
+        const win = electron?.remote?.getCurrentWindow?.();
+        if (win?.webContents) {
+          if (win.webContents.isDevToolsOpened()) {
+            win.webContents.closeDevTools();
+          } else {
+            win.webContents.openDevTools();
+          }
+          return true;
+        }
+      } catch (e) {
+        // Fall through to next method
+      }
+
+      // 3. Try ipcRenderer
+      try {
+        const electron = req("electron");
+        if (electron?.ipcRenderer) {
+          electron.ipcRenderer.send("window-toggle-devtools");
+        }
+      } catch {}
     }
+
+    // 4. Try internal window webContents if available
     try {
-      // @ts-ignore
-      const electron = typeof window !== "undefined" && (window as any).require ? (window as any).require("electron") : null;
-      const win = electron?.remote?.getCurrentWindow?.() || electron?.ipcRenderer;
+      const win = (app as any).workspace?.win || (app as any).win;
       if (win?.webContents?.toggleDevTools) {
         win.webContents.toggleDevTools();
-        return;
+        return true;
       }
-    } catch {
-      // ignore
-    }
-    new Notice("无法自动打开控制台，请按 Ctrl+Shift+I 或 F12 唤出。");
+    } catch {}
+
+    // 5. Fallback notice
+    new Notice("已尝试唤出控制台。若无反应，请使用系统原生快捷键 Ctrl + Shift + I。");
+    return false;
   }
 
   static isClaudianAvailable(app: App): boolean {

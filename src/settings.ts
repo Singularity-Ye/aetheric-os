@@ -372,7 +372,7 @@ export class ScriptoriumSettingTab extends PluginSettingTab {
           (this.plugin as any).openDiagnosticsModal?.();
         }))
       .addButton(button => button
-        .setButtonText("⚡ 打开 F12 控制台")
+        .setButtonText("打开 F12 控制台")
         .onClick(() => {
           (this.plugin as any).toggleDevTools?.();
         }));
@@ -562,12 +562,12 @@ export class ScriptoriumSettingTab extends PluginSettingTab {
               ? await this.plugin.agentGateway.getStatus()
               : "offline";
             if (status === "connected") {
-              gatewayStatusSetting.setDesc("🟢 连通正常！网关响应健康。");
+              gatewayStatusSetting.setDesc("[连通正常] 网关响应健康。");
             } else {
-              gatewayStatusSetting.setDesc("🔴 无法连接 (离线)。请检查服务是否开启或密钥配置。");
+              gatewayStatusSetting.setDesc("[连接离线] 无法连接，请检查服务是否开启或密钥配置。");
             }
           } catch (err: any) {
-            gatewayStatusSetting.setDesc(`🔴 探测异常: ${err?.message || "网络错误"}`);
+            gatewayStatusSetting.setDesc(`[探测异常] ${err?.message || "网络错误"}`);
           } finally {
             button.setDisabled(false);
             button.setButtonText("测试连通性");

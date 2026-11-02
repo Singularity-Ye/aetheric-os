@@ -16,7 +16,7 @@ export class AethericDiagnosticsModal extends Modal {
 
     // Header
     const header = contentEl.createDiv({ cls: "aos-diagnostics-header" });
-    header.createEl("h2", { text: "🛠 松果天工台 · 故障自检与系统诊断中心" });
+    header.createEl("h2", { text: "松果天工台 · 故障自检与系统诊断中心" });
     header.createDiv({
       cls: "aos-diagnostics-subtitle",
       text: "实时探测工作台运行健康度、排查异常报错，并提供一键式自愈工具与 F12 控制台入口。",
@@ -28,7 +28,7 @@ export class AethericDiagnosticsModal extends Modal {
 
     // Section 1: Health Status Cards
     const healthSection = contentEl.createDiv({ cls: "aos-diagnostics-section" });
-    healthSection.createDiv({ cls: "aos-diagnostics-section-title", text: "📊 运行环境与健康体检" });
+    healthSection.createDiv({ cls: "aos-diagnostics-section-title", text: "运行环境与健康体检" });
     const grid = healthSection.createDiv({ cls: "aos-diagnostics-grid" });
 
     const pluginVer = this.plugin.manifest?.version || "1.3.10";
@@ -41,14 +41,14 @@ export class AethericDiagnosticsModal extends Modal {
     this.renderMetric(
       grid,
       "异常警报统计",
-      errorEntries.length > 0 ? `${errorEntries.length} 处错误` : "0 错误 (健康)",
+      errorEntries.length > 0 ? `${errorEntries.length} 处错误` : "0 错误 (良好)",
       warnEntries.length > 0 ? `${warnEntries.length} 条警告` : "运转正常",
       errorEntries.length > 0 ? "is-error" : "is-healthy"
     );
 
     // Section 2: Virtual Taxonomy & Gateway
     const taxonomySection = contentEl.createDiv({ cls: "aos-diagnostics-section" });
-    taxonomySection.createDiv({ cls: "aos-diagnostics-section-title", text: "🗂️ 虚拟分类与 Agent 网关路由" });
+    taxonomySection.createDiv({ cls: "aos-diagnostics-section-title", text: "虚拟分类与 Agent 网关路由" });
     const slotList = taxonomySection.createDiv({ cls: "aos-diagnostics-slots" });
 
     const slots: Array<{ key: "inbox" | "knowledge" | "projects" | "lifestyle" | "attachments"; label: string }> = [
@@ -84,7 +84,7 @@ export class AethericDiagnosticsModal extends Modal {
     // Section 3: Recent Errors & Logs
     const logSection = contentEl.createDiv({ cls: "aos-diagnostics-section" });
     const logHeader = logSection.createDiv({ cls: "aos-diagnostics-section-head" });
-    logHeader.createDiv({ cls: "aos-diagnostics-section-title", text: "🔴 异常与运行警报日志" });
+    logHeader.createDiv({ cls: "aos-diagnostics-section-title", text: "异常与运行警报日志" });
     const logCountSpan = logHeader.createSpan({
       cls: "aos-panel-note",
       text: `最近 ${errorEntries.length} 处错误 · ${warnEntries.length} 处警告`,
@@ -95,7 +95,7 @@ export class AethericDiagnosticsModal extends Modal {
 
     if (recentIssues.length === 0) {
       const emptyCard = logBox.createDiv({ cls: "aos-diagnostics-empty" });
-      emptyCard.createSpan({ text: "✅ 暂无任何运行异常记录，系统处于健康运行状态。" });
+      emptyCard.createSpan({ text: "系统运行良好，暂无任何异常记录。" });
     } else {
       for (const item of recentIssues) {
         const row = logBox.createDiv({ cls: `aos-diagnostics-log-row is-${item.level}` });
@@ -111,13 +111,13 @@ export class AethericDiagnosticsModal extends Modal {
 
     // Section 4: Self-Healing & Troubleshooting Toolbox
     const toolSection = contentEl.createDiv({ cls: "aos-diagnostics-section" });
-    toolSection.createDiv({ cls: "aos-diagnostics-section-title", text: "🧰 一键自愈与排障工具箱" });
+    toolSection.createDiv({ cls: "aos-diagnostics-section-title", text: "一键自愈与排障工具箱" });
     const btnGroup = toolSection.createDiv({ cls: "aos-diagnostics-btn-group" });
 
     // 1. Copy Diagnostic Report
     const copyBtn = btnGroup.createEl("button", {
       cls: "aos-diag-btn is-primary",
-      text: "📋 复制完整诊断报告",
+      text: "复制完整诊断报告",
     });
     copyBtn.addEventListener("click", () => {
       const report = this.generateDiagnosticReport(errorEntries, warnEntries);
@@ -131,7 +131,7 @@ export class AethericDiagnosticsModal extends Modal {
     // 2. Open F12 DevTools
     const f12Btn = btnGroup.createEl("button", {
       cls: "aos-diag-btn",
-      text: "⚡ 打开 F12 开发者控制台",
+      text: "打开 F12 控制台",
     });
     f12Btn.addEventListener("click", () => {
       CompatAdapter.toggleDevTools(this.app);
@@ -141,7 +141,7 @@ export class AethericDiagnosticsModal extends Modal {
     // 3. Rebuild Knowledge Index
     const rebuildIndexBtn = btnGroup.createEl("button", {
       cls: "aos-diag-btn",
-      text: "🔄 重建知识库索引缓存",
+      text: "重建知识库索引缓存",
     });
     rebuildIndexBtn.addEventListener("click", async () => {
       rebuildIndexBtn.disabled = true;
@@ -154,14 +154,14 @@ export class AethericDiagnosticsModal extends Modal {
         new Notice(`索引重建失败: ${err?.message || err}`);
       } finally {
         rebuildIndexBtn.disabled = false;
-        rebuildIndexBtn.setText("🔄 重建知识库索引缓存");
+        rebuildIndexBtn.setText("重建知识库索引缓存");
       }
     });
 
     // 4. Reload Workbench Leaf
     const reloadShellBtn = btnGroup.createEl("button", {
       cls: "aos-diag-btn",
-      text: "🔁 重新加载天工台视图",
+      text: "重新加载天工台视图",
     });
     reloadShellBtn.addEventListener("click", async () => {
       this.close();
@@ -172,7 +172,7 @@ export class AethericDiagnosticsModal extends Modal {
     // 5. Hard Reload Window (Ctrl+R)
     const reloadWinBtn = btnGroup.createEl("button", {
       cls: "aos-diag-btn",
-      text: "🛑 重载 Obsidian 窗口 (Ctrl+R)",
+      text: "重载 Obsidian 窗口 (Ctrl+R)",
     });
     reloadWinBtn.addEventListener("click", () => {
       CompatAdapter.reloadObsidianWindow(this.app);
@@ -181,7 +181,7 @@ export class AethericDiagnosticsModal extends Modal {
     // 6. Clear Logs
     const clearLogBtn = btnGroup.createEl("button", {
       cls: "aos-diag-btn",
-      text: "🧹 清空日志",
+      text: "清空日志",
     });
     clearLogBtn.addEventListener("click", () => {
       this.plugin.logBus.clear();

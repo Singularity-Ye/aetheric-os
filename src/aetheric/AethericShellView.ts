@@ -966,11 +966,11 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     this.mainPane.empty();
     const box = this.mainPane.createDiv({ cls: "aos-error-boundary" });
     const head = box.createDiv({ cls: "aos-error-boundary-head" });
-    head.createSpan({ cls: "aos-error-badge", text: "⚠️ 页面加载异常" });
+    head.createSpan({ cls: "aos-error-badge", text: "页面加载异常" });
     head.createEl("h3", { cls: "aos-error-title", text: "当前工作台视图遇到意外错误" });
     box.createDiv({
       cls: "aos-error-desc",
-      text: "外壳核心已拦截此局部异常以保护您的笔记数据与上下文。您可以重试、查看自检诊断，或打开 F12 控制台排查。",
+      text: "外壳核心已拦截此局部异常以保护您的笔记数据与上下文。您可以重试、查看自检诊断，或打开控制台排查。",
     });
     const details = box.createDiv({ cls: "aos-error-details" });
     details.createDiv({ cls: "aos-error-msg", text: err?.message || String(err) });
@@ -979,23 +979,23 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
       pre.textContent = String(err.stack);
     }
     const actions = box.createDiv({ cls: "aos-error-actions" });
-    const retryBtn = actions.createEl("button", { cls: "aos-error-btn is-primary", text: "🔄 重试加载" });
+    const retryBtn = actions.createEl("button", { cls: "aos-error-btn is-primary", text: "重试加载" });
     retryBtn.addEventListener("click", () => this.renderMain());
 
-    const diagBtn = actions.createEl("button", { cls: "aos-error-btn", text: "🛠 故障自检与诊断" });
+    const diagBtn = actions.createEl("button", { cls: "aos-error-btn", text: "故障自检与诊断" });
     diagBtn.addEventListener("click", () => this.openDiagnosticsModal());
 
-    const copyBtn = actions.createEl("button", { cls: "aos-error-btn", text: "📋 复制错误详情" });
+    const copyBtn = actions.createEl("button", { cls: "aos-error-btn", text: "复制错误详情" });
     copyBtn.addEventListener("click", () => {
       navigator.clipboard.writeText(`Error: ${err?.message}\n\nStack:\n${err?.stack || "No stack"}`).then(() => {
         new Notice("已复制错误详情到剪贴板。");
       });
     });
 
-    const f12Btn = actions.createEl("button", { cls: "aos-error-btn", text: "⚡ 打开 F12 控制台" });
+    const f12Btn = actions.createEl("button", { cls: "aos-error-btn", text: "打开 F12 控制台" });
     f12Btn.addEventListener("click", () => CompatAdapter.toggleDevTools(this.app));
 
-    const homeBtn = actions.createEl("button", { cls: "aos-error-btn", text: "🏠 返回总览" });
+    const homeBtn = actions.createEl("button", { cls: "aos-error-btn", text: "返回总览" });
     homeBtn.addEventListener("click", () => this.switchModule("overview"));
   }
 
@@ -1584,7 +1584,7 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
       event.stopPropagation();
     };
 
-    if (event.key === "F12" || (event.ctrlKey && event.shiftKey && (event.key === "I" || event.key === "i"))) {
+    if (event.key === "F12") {
       consume();
       CompatAdapter.toggleDevTools(this.app);
       return;
@@ -2361,12 +2361,12 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
   private getDriftWarningText(diskHandles: string, memHandles: string, activeJobs: number, owner: string): string {
     const base = `配置漂移提示：天工台上的 X 巡逻账号配置已更改。当前内存中已运行的为 [${memHandles || "无"}]，磁盘最新配置为 [${diskHandles || "无"}]。`;
     if (activeJobs > 0) {
-      return `⚠️ ${base}配置已保存；当前有活跃任务运行中，请等待任务结束后再重启。`;
+      return `[提示] ${base}配置已保存；当前有活跃任务运行中，请等待任务结束后再重启。`;
     } else if (owner === "managed") {
-      return `⚠️ ${base}配置已保存；可由天工台安全重启。`;
+      return `[提示] ${base}配置已保存；可由天工台安全重启。`;
     } else if (owner === "external") {
-      return `⚠️ ${base}配置已保存；当前 Daemon 由外部进程管理，请到原启动位置手动重启。`;
+      return `[提示] ${base}配置已保存；当前 Daemon 由外部进程管理，请到原启动位置手动重启。`;
     }
-    return `⚠️ ${base}保存配置并重启 Daemon 生效。`;
+    return `[提示] ${base}保存配置并重启 Daemon 生效。`;
   }
 }

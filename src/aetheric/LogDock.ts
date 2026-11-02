@@ -77,7 +77,7 @@ export class LogDock {
     if (this.options.onOpenDiagnostics) {
       const diagBtn = controls.createEl("button", {
         cls: "aos-log-button aos-log-tool-btn",
-        text: "🛠 自检",
+        text: "自检",
         attr: { title: "打开系统故障自检与诊断中心" },
       });
       diagBtn.addEventListener("click", () => this.options.onOpenDiagnostics?.());
@@ -86,7 +86,7 @@ export class LogDock {
     if (this.options.onToggleDevTools) {
       const f12Btn = controls.createEl("button", {
         cls: "aos-log-button aos-log-tool-btn",
-        text: "⚡ F12",
+        text: "F12",
         attr: { title: "打开/关闭开发者控制台 (DevTools)" },
       });
       f12Btn.addEventListener("click", () => this.options.onToggleDevTools?.());
@@ -223,7 +223,7 @@ export class LogDock {
   private updateControls(): void {
     const errorCount = this.entries.filter(e => e.level === "error").length;
     if (errorCount > 0) {
-      this.errorBadge.textContent = `🔴 ${errorCount} 处异常`;
+      this.errorBadge.textContent = errorCount === 1 ? "! 1 处异常" : `! ${errorCount} 处异常`;
       this.errorBadge.classList.add("is-visible");
       this.errorBadge.setAttribute("title", `点击查看 ${errorCount} 处异常报错`);
     } else {
