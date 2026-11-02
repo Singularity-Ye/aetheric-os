@@ -30,6 +30,7 @@ import { ImageGovernanceService } from "./aetheric/ImageGovernanceService";
 import { PathResolver } from "./aetheric/PathResolver";
 import { AgentGatewayService } from "./aetheric/gateway/AgentGateway";
 import { VaultToolHandler } from "./aetheric/gateway/VaultToolHandler";
+import { AethericDiagnosticsModal } from "./aetheric/pages/AethericDiagnosticsModal";
 
 
 export interface DaemonProbe {
@@ -76,10 +77,33 @@ export default class ScriptoriumPlugin extends Plugin {
   pathResolver!: PathResolver;
   agentGateway!: AgentGatewayService;
 
+  openDiagnosticsModal(): void {
+    new AethericDiagnosticsModal(this.app, this).open();
+  }
+
+  toggleDevTools(): void {
+    CompatAdapter.toggleDevTools(this.app);
+  }
+
+  private handleGlobalError = (event: ErrorEvent): void => {
+    const msg = event?.message || "运行时未捕获错误";
+    const file = event?.filename ? event.filename.split(/[\\/]/).pop() : "";
+    const loc = file ? ` (${file}:${event.lineno}:${event.colno})` : "";
+    this.logBus.append("error", "Runtime", `${msg}${loc}`);
+  };
+
+  private handleUnhandledRejection = (event: PromiseRejectionEvent): void => {
+    const reason = event?.reason;
+    const msg = reason instanceof Error ? (reason.stack || reason.message) : String(reason);
+    this.logBus.append("error", "Async", `未捕获异步异常: ${msg}`);
+  };
+
   private saveTimer: number | null = null;
   private pollTimeout: number | null = null;
 
   async onload(): Promise<void> {
+    window.addEventListener("error", this.handleGlobalError);
+    window.addEventListener("unhandledrejection", this.handleUnhandledRejection);
     // Register custom minimalist Lucide frog icon (mathematically centered & scaled)
     addIcon("frog", `<g transform="translate(8, 8) scale(3.5)" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M3 12a9 9 0 0 1 15 0"/><path d="M5 18a3 3 0 0 1 6 0"/><path d="M13 18a3 3 0 0 1 6 0"/><path d="M8 12a4 4 0 0 1 8 0"/><path d="M12 4v4"/><path d="M10 8h4"/><path d="M4 12V8a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v4"/><path d="M3 14v4a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-4"/></g>`);
 
@@ -174,6 +198,20 @@ export default class ScriptoriumPlugin extends Plugin {
       name: "重新加载 Obsidian 窗口 (Reload Window)",
       callback: () => {
         CompatAdapter.reloadObsidianWindow(this.app);
+      },
+    });
+    this.addCommand({
+      id: "toggle-developer-tools",
+      name: "打开/关闭开发者工具 (Toggle DevTools / F12)",
+      callback: () => {
+        this.toggleDevTools();
+      },
+    });
+    this.addCommand({
+      id: "open-system-diagnostics",
+      name: "天工台：打开故障自检与系统诊断中心",
+      callback: () => {
+        this.openDiagnosticsModal();
       },
     });
     this.addCommand({
@@ -310,6 +348,8 @@ export default class ScriptoriumPlugin extends Plugin {
   }
 
   onunload(): void {
+    window.removeEventListener("error", this.handleGlobalError);
+    window.removeEventListener("unhandledrejection", this.handleUnhandledRejection);
     if (this.saveTimer !== null) window.clearTimeout(this.saveTimer);
     if (this.pollTimeout !== null) window.clearTimeout(this.pollTimeout);
     this.hamasxiangAdapter?.dispose();

@@ -362,6 +362,21 @@ export class ScriptoriumSettingTab extends PluginSettingTab {
         .setButtonText("安全恢复")
         .onClick(() => void this.plugin.restoreNativeUi()));
 
+    new Setting(containerEl)
+      .setName("故障自检与系统诊断中心")
+      .setDesc("查看运行健康度、排查异常报错日志，并使用一键自愈与 F12 控制台工具。")
+      .addButton(button => button
+        .setButtonText("打开诊断中心")
+        .setCta()
+        .onClick(() => {
+          (this.plugin as any).openDiagnosticsModal?.();
+        }))
+      .addButton(button => button
+        .setButtonText("⚡ 打开 F12 控制台")
+        .onClick(() => {
+          (this.plugin as any).toggleDevTools?.();
+        }));
+
     // ----------------------------------------------------
     // 2. 虚拟分类与路径架构 (Virtual Taxonomy)
     // ----------------------------------------------------

@@ -48,6 +48,7 @@ import { sortImageGovernanceCandidates } from "./ImageGovernanceService";
 import { CloudBotService, type CloudBotSnapshot } from "./services/CloudBotService";
 import type { CreatePlanItemInput, PlanItem, PlanItemKind, PlanTodaySnapshot, UpdatePlanItemPatch } from "./PlanLedgerService";
 import { OverviewPage } from "./pages/OverviewPage";
+import { AethericDiagnosticsModal } from "./pages/AethericDiagnosticsModal";
 import { NavigationPage } from "./pages/NavigationPage";
 import { AtlasPage } from "./pages/AtlasPage";
 import { ContextPaneView } from "./ui/ContextPaneView";
@@ -342,20 +343,14 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
         const state = this.plugin.store.getSnapshot();
         this.plugin.store.patch({ logDock: { ...state.logDock, ...patch } });
       },
+      onOpenDiagnostics: () => this.openDiagnosticsModal(),
+      onToggleDevTools: () => CompatAdapter.toggleDevTools(this.app),
     });
 
     this.applyPanelWidths();
     this.renderModeRail();
     this.renderNavigator();
-    try {
-      this.renderMain();
-    } catch (err: any) {
-      console.error("[AethericOS] Error rendering main pane:", err);
-      this.mainPane.empty();
-      const errBox = this.mainPane.createDiv({ cls: "aos-panel", attr: { style: "margin: 20px;" } });
-      errBox.createDiv({ cls: "aos-panel-title", text: "工作台页面加载异常" });
-      errBox.createDiv({ cls: "aos-panel-note", text: err?.message || String(err) });
-    }
+    this.renderMain();
     this.renderContext();
     this.registerDomEvent(document, "keydown", event => this.handleShellShortcut(event as KeyboardEvent), true);
     this.plugin.navigationHistory.registerShell(this);
@@ -963,41 +958,88 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     this.navigatorView.render(this.navigator);
   }
 
-  private renderMain(): void {
-    this.currentRenderId += 1;
-    this.collectionRenderToken += 1;
-    this.scheduleRenderToken += 1;
-    const module = this.plugin.store.getSnapshot().activeModule;
-    this.applyModuleSurfacePolicy(module);
+  public openDiagnosticsModal(): void {
+    new AethericDiagnosticsModal(this.app, this.plugin).open();
+  }
 
-    // Deactivate Analytics calculation if not viewing the analytics tab
-    if (module !== "collection" || this.collectionTab !== "analytics") {
-      this.plugin.analyticsService.setActive(false);
-    }
-
-    if (module === "overview") {
-      this.renderOverview();
-      return;
-    }
-
-    this.overviewPageView?.unmount();
-    if (module !== "navigation") {
-      this.navigationPage?.unmount();
-    }
-    if (module !== "inspiration") {
-      this.inspirationPage?.unmount();
-    }
+  private renderErrorBoundary(err: any): void {
     this.mainPane.empty();
+    const box = this.mainPane.createDiv({ cls: "aos-error-boundary" });
+    const head = box.createDiv({ cls: "aos-error-boundary-head" });
+    head.createSpan({ cls: "aos-error-badge", text: "⚠️ 页面加载异常" });
+    head.createEl("h3", { cls: "aos-error-title", text: "当前工作台视图遇到意外错误" });
+    box.createDiv({
+      cls: "aos-error-desc",
+      text: "外壳核心已拦截此局部异常以保护您的笔记数据与上下文。您可以重试、查看自检诊断，或打开 F12 控制台排查。",
+    });
+    const details = box.createDiv({ cls: "aos-error-details" });
+    details.createDiv({ cls: "aos-error-msg", text: err?.message || String(err) });
+    if (err?.stack) {
+      const pre = details.createEl("pre", { cls: "aos-error-stack" });
+      pre.textContent = String(err.stack);
+    }
+    const actions = box.createDiv({ cls: "aos-error-actions" });
+    const retryBtn = actions.createEl("button", { cls: "aos-error-btn is-primary", text: "🔄 重试加载" });
+    retryBtn.addEventListener("click", () => this.renderMain());
 
-    if (module === "navigation") this.renderNavigation();
-    else if (module === "knowledge") this.renderKnowledgeAtlas();
-    else if (module === "schedule") this.renderSchedule();
-    else if (module === "collection") this.renderCollection();
-    else if (module === "tasks") this.renderTasks();
-    else if (module === "intelligence") this.renderIntelligence();
-    else if (module === "inspiration") this.renderInspiration();
-    else if (module === "logs") this.renderLogsPage();
-    else this.renderPlannedModule(module);
+    const diagBtn = actions.createEl("button", { cls: "aos-error-btn", text: "🛠 故障自检与诊断" });
+    diagBtn.addEventListener("click", () => this.openDiagnosticsModal());
+
+    const copyBtn = actions.createEl("button", { cls: "aos-error-btn", text: "📋 复制错误详情" });
+    copyBtn.addEventListener("click", () => {
+      navigator.clipboard.writeText(`Error: ${err?.message}\n\nStack:\n${err?.stack || "No stack"}`).then(() => {
+        new Notice("已复制错误详情到剪贴板。");
+      });
+    });
+
+    const f12Btn = actions.createEl("button", { cls: "aos-error-btn", text: "⚡ 打开 F12 控制台" });
+    f12Btn.addEventListener("click", () => CompatAdapter.toggleDevTools(this.app));
+
+    const homeBtn = actions.createEl("button", { cls: "aos-error-btn", text: "🏠 返回总览" });
+    homeBtn.addEventListener("click", () => this.switchModule("overview"));
+  }
+
+  private renderMain(): void {
+    try {
+      this.currentRenderId += 1;
+      this.collectionRenderToken += 1;
+      this.scheduleRenderToken += 1;
+      const module = this.plugin.store.getSnapshot().activeModule;
+      this.applyModuleSurfacePolicy(module);
+
+      // Deactivate Analytics calculation if not viewing the analytics tab
+      if (module !== "collection" || this.collectionTab !== "analytics") {
+        this.plugin.analyticsService.setActive(false);
+      }
+
+      if (module === "overview") {
+        this.renderOverview();
+        return;
+      }
+
+      this.overviewPageView?.unmount();
+      if (module !== "navigation") {
+        this.navigationPage?.unmount();
+      }
+      if (module !== "inspiration") {
+        this.inspirationPage?.unmount();
+      }
+      this.mainPane.empty();
+
+      if (module === "navigation") this.renderNavigation();
+      else if (module === "knowledge") this.renderKnowledgeAtlas();
+      else if (module === "schedule") this.renderSchedule();
+      else if (module === "collection") this.renderCollection();
+      else if (module === "tasks") this.renderTasks();
+      else if (module === "intelligence") this.renderIntelligence();
+      else if (module === "inspiration") this.renderInspiration();
+      else if (module === "logs") this.renderLogsPage();
+      else this.renderPlannedModule(module);
+    } catch (err: any) {
+      console.error("[AethericOS] Error rendering main pane:", err);
+      this.plugin.logBus.append("error", "shell.render", `${err?.message || err}`);
+      this.renderErrorBoundary(err);
+    }
   }
 
   private renderOverview(): void {
@@ -1541,6 +1583,12 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
       event.preventDefault();
       event.stopPropagation();
     };
+
+    if (event.key === "F12" || (event.ctrlKey && event.shiftKey && (event.key === "I" || event.key === "i"))) {
+      consume();
+      CompatAdapter.toggleDevTools(this.app);
+      return;
+    }
 
     for (const module of this.getVisibleModuleOrder()) {
       if (!shortcutMatches(event, shortcuts[MODULE_SHORTCUT_IDS[module]])) continue;

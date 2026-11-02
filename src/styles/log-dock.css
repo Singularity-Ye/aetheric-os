@@ -199,6 +199,38 @@
 }
 .scriptorium-console-panel.is-expanded .scriptorium-console-terminal { height: calc(100% - 48px); max-height: none; }
 
+.aos-log-error-pill {
+  display: none;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 99px;
+  background: rgba(239, 68, 68, 0.22);
+  border: 1px solid rgba(239, 68, 68, 0.55);
+  color: #ff6b6b;
+  font-size: 8.5px;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 0 10px rgba(239, 68, 68, 0.3);
+  transition: all 0.2s ease;
+  user-select: none;
+}
+.aos-log-error-pill.is-visible {
+  display: inline-flex;
+}
+.aos-log-error-pill:hover {
+  background: rgba(239, 68, 68, 0.35);
+  box-shadow: 0 0 14px rgba(239, 68, 68, 0.5);
+  transform: translateY(-0.5px);
+}
+.aos-log-tool-btn {
+  color: #eeddbb !important;
+  border-color: rgba(216, 176, 109, 0.35) !important;
+}
+.aos-log-tool-btn:hover {
+  border-color: var(--aos-gold) !important;
+  color: #ffffff !important;
+}
+
 @media (max-width: 900px) {
   .aos-log-dock { margin-left: 66px; }
   .aos-log-row { grid-template-columns: 64px 44px 90px minmax(150px,1fr); }

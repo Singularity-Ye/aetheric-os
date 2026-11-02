@@ -4,11 +4,14 @@ import { AethericShellState, LogEntry, LogLevel } from "./types";
 interface LogDockOptions {
   getState: () => Readonly<AethericShellState>;
   onStateChange: (patch: Partial<AethericShellState["logDock"]>) => void;
+  onOpenDiagnostics?: () => void;
+  onToggleDevTools?: () => void;
 }
 
 export class LogDock {
   private root: HTMLDivElement;
   private terminal: HTMLDivElement;
+  private errorBadge: HTMLSpanElement;
   private followButton: HTMLButtonElement;
   private unseenButton: HTMLButtonElement;
   private maximizeButton: HTMLButtonElement;
@@ -39,6 +42,13 @@ export class LogDock {
     const header = this.root.createDiv({ cls: "aos-log-header" });
     const title = header.createDiv({ cls: "aos-log-title", text: "▥ 实时日志" });
     title.addEventListener("click", () => this.toggleOpen());
+
+    this.errorBadge = header.createSpan({ cls: "aos-log-error-pill" });
+    this.errorBadge.addEventListener("click", event => {
+      event.stopPropagation();
+      this.showErrorsOnly();
+    });
+
     const controls = header.createDiv({ cls: "aos-log-controls" });
     this.searchInput = controls.createEl("input", { cls: "aos-log-search", attr: { placeholder: "搜索日志…" } });
     this.searchInput.addEventListener("input", () => {
@@ -63,6 +73,24 @@ export class LogDock {
     this.collapseButton.addEventListener("click", () => this.toggleOpen());
     const clearButton = controls.createEl("button", { cls: "aos-log-button", text: "清空" });
     clearButton.addEventListener("click", () => bus.clear());
+
+    if (this.options.onOpenDiagnostics) {
+      const diagBtn = controls.createEl("button", {
+        cls: "aos-log-button aos-log-tool-btn",
+        text: "🛠 自检",
+        attr: { title: "打开系统故障自检与诊断中心" },
+      });
+      diagBtn.addEventListener("click", () => this.options.onOpenDiagnostics?.());
+    }
+
+    if (this.options.onToggleDevTools) {
+      const f12Btn = controls.createEl("button", {
+        cls: "aos-log-button aos-log-tool-btn",
+        text: "⚡ F12",
+        attr: { title: "打开/关闭开发者控制台 (DevTools)" },
+      });
+      f12Btn.addEventListener("click", () => this.options.onToggleDevTools?.());
+    }
 
     this.terminal = this.root.createDiv({ cls: "aos-log-terminal" });
     this.terminal.addEventListener("scroll", () => this.handleScroll(), { passive: true });
@@ -181,7 +209,28 @@ export class LogDock {
     if (open && this.follow) requestAnimationFrame(() => this.scrollToBottom(false));
   }
 
+  private showErrorsOnly(): void {
+    const current = this.options.getState().logDock;
+    if (!current.open) {
+      this.toggleOpen();
+    }
+    this.level = "error";
+    this.levelSelect.value = "error";
+    this.render();
+    requestAnimationFrame(() => this.scrollToBottom(false));
+  }
+
   private updateControls(): void {
+    const errorCount = this.entries.filter(e => e.level === "error").length;
+    if (errorCount > 0) {
+      this.errorBadge.textContent = `🔴 ${errorCount} 处异常`;
+      this.errorBadge.classList.add("is-visible");
+      this.errorBadge.setAttribute("title", `点击查看 ${errorCount} 处异常报错`);
+    } else {
+      this.errorBadge.textContent = "";
+      this.errorBadge.classList.remove("is-visible");
+      this.errorBadge.removeAttribute("title");
+    }
     this.followButton.textContent = this.follow ? "↓ 跟随中" : "⏸ 已暂停";
     this.followButton.classList.toggle("is-paused", !this.follow);
     this.unseenButton.textContent = `↓ ${this.unseen} 条新日志`;

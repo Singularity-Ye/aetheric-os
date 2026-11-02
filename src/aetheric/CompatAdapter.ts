@@ -18,6 +18,30 @@ export class CompatAdapter {
     new Notice("无法自动重载窗口，请使用 Ctrl+R 手动重载。");
   }
 
+  static toggleDevTools(app: App): void {
+    const commands = (app as any).commands;
+    if (commands && typeof commands.executeCommandById === "function") {
+      try {
+        commands.executeCommandById("app:toggle-developer-tools");
+        return;
+      } catch (e) {
+        console.error("[CompatAdapter] Failed to execute app:toggle-developer-tools", e);
+      }
+    }
+    try {
+      // @ts-ignore
+      const electron = typeof window !== "undefined" && (window as any).require ? (window as any).require("electron") : null;
+      const win = electron?.remote?.getCurrentWindow?.() || electron?.ipcRenderer;
+      if (win?.webContents?.toggleDevTools) {
+        win.webContents.toggleDevTools();
+        return;
+      }
+    } catch {
+      // ignore
+    }
+    new Notice("无法自动打开控制台，请按 Ctrl+Shift+I 或 F12 唤出。");
+  }
+
   static isClaudianAvailable(app: App): boolean {
     const plugins = (app as any).plugins?.plugins;
     return !!(plugins && plugins["realclaudian"]);
