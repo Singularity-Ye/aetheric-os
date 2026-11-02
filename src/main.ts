@@ -139,6 +139,7 @@ export default class ScriptoriumPlugin extends Plugin {
       this.logBus,
       "http://127.0.0.1:8765",
       this.settings.hamasxiangDaemonToken,
+      () => this.settings.hamasxiangSystemPath,
     );
     this.imageGovernance = new ImageGovernanceService(
       this.app,

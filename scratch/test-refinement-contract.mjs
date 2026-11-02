@@ -161,6 +161,7 @@ const compiledAdapter = ts.transpileModule(adapterSource, {
 const adapterModule = { exports: {} };
 const adapterRequire = name => {
   if (name === "./LogBus" || name === "./types") return {};
+  if (name === "./HamasxiangEnvManager") return { HamasxiangEnvManager: class {} };
   throw new Error(`Unexpected adapter dependency: ${name}`);
 };
 new Function("module", "exports", "require", compiledAdapter)(adapterModule, adapterModule.exports, adapterRequire);

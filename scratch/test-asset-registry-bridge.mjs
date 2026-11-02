@@ -38,6 +38,7 @@ try {
   const adapterCompiled = compileCommonJs(new URL("../src/aetheric/HamasxiangAdapter.ts", import.meta.url), name => {
     if (name === "./LogBus") return {};
     if (name === "./types") return {};
+    if (name === "./HamasxiangEnvManager") return { HamasxiangEnvManager: class {} };
     throw new Error(`Unexpected adapter dependency: ${name}`);
   });
   const { HamasxiangAdapter } = adapterCompiled.exports;

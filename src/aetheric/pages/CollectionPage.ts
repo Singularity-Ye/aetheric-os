@@ -1,5 +1,6 @@
 import { Notice, setIcon, requestUrl, TFile } from "obsidian";
 import type { HamasxiangCaptureReceipt, HamasxiangPlatformHealthSnapshot } from "../HamasxiangAdapter";
+import { HamasxiangEnvManager } from "../HamasxiangEnvManager";
 import { GitStatusItem } from "../operations/HamasxiangOperationsService";
 import { ProcessRegistryEntry } from "../operations/ProcessRegistry";
 import { dedupeCaptureUrls, capturePlatformLabel } from "../CaptureUrlUtils";
@@ -17,14 +18,14 @@ export interface CollectionPageContext {
   formatSnapshotTime: (timestamp?: number) => string;
   formatNextRun: (isoStr?: string | null) => string;
   xWatchLabel: (xWatch?: any) => string;
-  getDriftWarningText: (diskHandles: string, memHandles: string, activeJobs: number, owner: string) => string;
-  normalizeHandlesStr: (input?: string) => string;
-  loadEnvConfig: () => Promise<void>;
-  saveEnvConfig: (updates: Record<string, string>) => Promise<void>;
-  getEnvConfig: () => Record<string, string>;
-  isEnvLoading: () => boolean;
-  isEnvLoaded: () => boolean;
-  setEnvLoaded: (v: boolean) => void;
+  getDriftWarningText?: (diskHandles: string, memHandles: string, activeJobs: number, owner: string) => string;
+  normalizeHandlesStr?: (input?: string) => string;
+  loadEnvConfig?: () => Promise<void>;
+  saveEnvConfig?: (updates: Record<string, string>) => Promise<void>;
+  getEnvConfig?: () => Record<string, string>;
+  isEnvLoading?: () => boolean;
+  isEnvLoaded?: () => boolean;
+  setEnvLoaded?: (v: boolean) => void;
   renderTaskList: (parent: HTMLElement, tasks: any[], mini: boolean) => void;
   renderArtifactList: (parent: HTMLElement, artifacts: readonly any[]) => void;
   renderPlatformHealth?: (parent: HTMLElement, health: any) => void;
@@ -48,6 +49,54 @@ export class CollectionPage {
   private isDedupEnabled: boolean | null = null;
   private isTogglingDedup = false;
   private unsubscribeAnalytics?: () => void;
+
+  private get envManager(): HamasxiangEnvManager {
+    return this.context.plugin.hamasxiangAdapter.envManager;
+  }
+
+  private normalizeHandlesStr(input?: string): string {
+    return this.context.normalizeHandlesStr ? this.context.normalizeHandlesStr(input) : HamasxiangEnvManager.normalizeHandlesStr(input);
+  }
+
+  private getDriftWarningText(diskHandles: string, memHandles: string, activeJobs: number, owner: string): string {
+    return this.context.getDriftWarningText ? this.context.getDriftWarningText(diskHandles, memHandles, activeJobs, owner) : HamasxiangEnvManager.getDriftWarningText(diskHandles, memHandles, activeJobs, owner);
+  }
+
+  private async loadEnvConfig(): Promise<void> {
+    if (this.context.loadEnvConfig) {
+      await this.context.loadEnvConfig();
+    } else {
+      await this.envManager.loadEnvConfig();
+    }
+  }
+
+  private async saveEnvConfig(updates: Record<string, string>): Promise<void> {
+    if (this.context.saveEnvConfig) {
+      await this.context.saveEnvConfig(updates);
+    } else {
+      await this.envManager.saveEnvConfig(updates);
+    }
+  }
+
+  private getEnvConfig(): Record<string, string> {
+    return this.context.getEnvConfig ? this.context.getEnvConfig() : this.envManager.getEnvConfig();
+  }
+
+  private isEnvLoading(): boolean {
+    return this.context.isEnvLoading ? this.context.isEnvLoading() : this.envManager.isEnvLoading();
+  }
+
+  private isEnvLoaded(): boolean {
+    return this.context.isEnvLoaded ? this.context.isEnvLoaded() : this.envManager.isEnvLoaded();
+  }
+
+  private setEnvLoaded(v: boolean): void {
+    if (this.context.setEnvLoaded) {
+      this.context.setEnvLoaded(v);
+    } else {
+      this.envManager.setEnvLoaded(v);
+    }
+  }
 
   constructor(private context: CollectionPageContext) {}
 
@@ -114,15 +163,15 @@ export class CollectionPage {
         }
 
         if (tab.id === "config" || tab.id === "sources") {
-          await this.context.loadEnvConfig();
+          await this.loadEnvConfig();
         }
         if (tabToken === this.collectionTabToken && isCurrentCollection()) this.renderCollection();
       });
     });
 
-    if (!this.context.isEnvLoading() && !this.context.isEnvLoaded()) {
-      this.context.setEnvLoaded(true);
-      void this.context.loadEnvConfig().then(() => {
+    if (!this.isEnvLoading() && !this.isEnvLoaded()) {
+      this.setEnvLoaded(true);
+      void this.loadEnvConfig().then(() => {
         if (isCurrentCollection()) this.renderCollection();
       });
     }
@@ -140,7 +189,7 @@ export class CollectionPage {
     if (this.collectionTab === "dashboard") {
       this.renderCollectionDashboard(page, snapshot);
     } else if (this.collectionTab === "sources") {
-      if (this.context.isEnvLoading()) {
+      if (this.isEnvLoading()) {
         page.createDiv({ cls: "aos-spinner-small" });
       } else {
         this.renderCollectionSources(page, snapshot);
@@ -150,7 +199,7 @@ export class CollectionPage {
     } else if (this.collectionTab === "analytics") {
       this.renderCollectionAnalytics(page);
     } else {
-      if (this.context.isEnvLoading()) {
+      if (this.isEnvLoading()) {
         page.createDiv({ cls: "aos-spinner-small" });
       } else {
         this.renderCollectionConfig(page);
@@ -160,7 +209,7 @@ export class CollectionPage {
 
   private renderCollectionDashboard(page: HTMLDivElement, snapshot: any): void {
     const hero = page.createDiv({ cls: "aos-hamasxiang-hero" });
-    hero.createDiv({ cls: "aos-hamasxiang-mark", text: "🐸" });
+    hero.createDiv({ cls: "aos-hamasxiang-mark", text: "[HM]" });
     const intro = hero.createDiv();
     intro.createDiv({ cls: "aos-panel-title", text: "蛤蟆祥 · 本地 Daemon 托管面板" });
 
@@ -198,13 +247,13 @@ export class CollectionPage {
     }
 
     // Configuration drift detection warning banner
-    const diskHandles = this.context.normalizeHandlesStr(this.context.getEnvConfig()["X_WATCH_HANDLES"]);
-    const memHandles = this.context.normalizeHandlesStr(snapshot.xWatch?.handles);
+    const diskHandles = this.normalizeHandlesStr(this.getEnvConfig()["X_WATCH_HANDLES"]);
+    const memHandles = this.normalizeHandlesStr(snapshot.xWatch?.handles);
     if (snapshot.online && diskHandles !== memHandles) {
       const alertDiv = page.createDiv({ cls: "aos-confirm-block aos-drift-warning" });
       alertDiv.createDiv({
         cls: "confirm-message",
-        text: this.context.getDriftWarningText(diskHandles, memHandles, snapshot.activeJobs, owner)
+        text: this.getDriftWarningText(diskHandles, memHandles, snapshot.activeJobs, owner)
       });
     }
 
@@ -213,9 +262,9 @@ export class CollectionPage {
     this.context.actionButton(controlRow, "立即巡逻 X", () => void this.context.runXWatch());
 
     if (!snapshot.online) {
-      this.context.actionButton(controlRow, "🚀 启动 Daemon", () => void this.context.plugin.startDaemon());
+      this.context.actionButton(controlRow, "启动 Daemon", () => void this.context.plugin.startDaemon());
     } else if (owner === "managed") {
-      this.context.actionButton(controlRow, "🛑 停止 Daemon", () => void this.context.plugin.stopDaemon());
+      this.context.actionButton(controlRow, "停止 Daemon", () => void this.context.plugin.stopDaemon());
     }
 
     // Dedup Lock Status loading
@@ -238,7 +287,7 @@ export class CollectionPage {
       if (this.isDedupEnabled === null) {
         dedupLabelText = "去重锁 · 检查中...";
       } else {
-        dedupLabelText = this.isDedupEnabled ? "🔒 去重锁 · 已开启" : "🔓 去重锁 · 已禁用";
+        dedupLabelText = this.isDedupEnabled ? "去重锁 · 已开启" : "去重锁 · 已禁用";
       }
     }
 
@@ -265,7 +314,7 @@ export class CollectionPage {
       try {
         const newEnabled = await this.context.plugin.workerControl.toggleStatus(originalState);
         this.isDedupEnabled = newEnabled;
-        new Notice(newEnabled ? "🔒 1h 去重锁已成功开启" : "🔓 1h 去重锁已成功禁用");
+        new Notice(newEnabled ? "1h 去重锁已成功开启" : "1h 去重锁已成功禁用");
       } catch (err: any) {
         // Rollback on error
         this.isDedupEnabled = originalState;
@@ -294,7 +343,7 @@ export class CollectionPage {
     // Top-row: Right card Enqueue Form
     const rightPane = grid.createDiv({ cls: "aos-collection-right-pane" });
     const enqueuePanel = rightPane.createDiv({ cls: "aos-panel" });
-    enqueuePanel.createDiv({ cls: "aos-panel-title", text: "🧭 统一链接采集" });
+    enqueuePanel.createDiv({ cls: "aos-panel-title", text: "统一链接采集" });
     enqueuePanel.createDiv({ cls: "aos-panel-note", text: "B站 / 抖音 / 小红书 / X / 普通网页自动选择适配器；视频正式保存必须拿到可信字幕或 ASR。" });
     const form = enqueuePanel.createDiv({ cls: "aos-job-enqueue-form" });
     const urlInput = form.createEl("textarea", {
@@ -334,7 +383,7 @@ export class CollectionPage {
         urlInput.value = "";
         updateInputHint();
         this.renderCaptureReceipt(receiptHost, receipt);
-        new Notice(`🧭 已提交 ${receipt.sourceUrls.length || urls.length} 条链接；任务状态会自动更新。`);
+        new Notice(`已提交 ${receipt.sourceUrls.length || urls.length} 条链接；任务状态会自动更新。`);
       } catch (e) {
         new Notice(`采集未入队：${e instanceof Error ? e.message : String(e)}`);
       } finally {
@@ -346,7 +395,7 @@ export class CollectionPage {
     // Bottom-row: Daemon Event Stream
     const logPanel = page.createDiv({ cls: "aos-panel aos-daemon-logs-panel" });
     const logHeader = logPanel.createDiv({ cls: "aos-panel-header-row" });
-    logHeader.createDiv({ cls: "aos-panel-title", text: "🐸 Daemon 实时事件流" });
+    logHeader.createDiv({ cls: "aos-panel-title", text: "Daemon 实时事件流" });
     const expandLogBtn = logHeader.createEl("button", { cls: "aos-logs-expand-btn", text: "展开完整日志坞" });
     expandLogBtn.addEventListener("click", () => {
       const state = this.context.plugin.store.getSnapshot();
@@ -385,23 +434,23 @@ export class CollectionPage {
   }
 
   private renderCollectionSources(page: HTMLDivElement, snapshot: any): void {
-    const env = this.context.getEnvConfig();
+    const env = this.getEnvConfig();
     const grid = page.createDiv({ cls: "aos-collection-grid" });
     const leftPane = grid.createDiv({ cls: "aos-collection-left-pane" });
 
     const xPanel = leftPane.createDiv({ cls: "aos-panel" });
-    xPanel.createDiv({ cls: "aos-panel-title", text: "📡 Twitter/X 情报数据源" });
+    xPanel.createDiv({ cls: "aos-panel-title", text: "Twitter/X 情报数据源" });
     xPanel.createDiv({ cls: "aos-panel-note", text: "配置要巡逻的 X 账号句柄列表（从 Daemon .env 读取）" });
 
     // Add config drift alert warning
-    const diskHandles = this.context.normalizeHandlesStr(env["X_WATCH_HANDLES"]);
-    const memHandles = this.context.normalizeHandlesStr(snapshot.xWatch?.handles);
+    const diskHandles = this.normalizeHandlesStr(env["X_WATCH_HANDLES"]);
+    const memHandles = this.normalizeHandlesStr(snapshot.xWatch?.handles);
     if (snapshot.online && diskHandles !== memHandles) {
       const alertDiv = xPanel.createDiv({ cls: "aos-confirm-block aos-drift-warning" });
       alertDiv.style.cssText = "margin: 10px 0 15px 0; padding: 10px;";
       alertDiv.createDiv({
         cls: "confirm-message",
-        text: this.context.getDriftWarningText(diskHandles, memHandles, snapshot.activeJobs, this.context.plugin.daemonOwnership)
+        text: this.getDriftWarningText(diskHandles, memHandles, snapshot.activeJobs, this.context.plugin.daemonOwnership)
       });
     }
 
@@ -467,7 +516,7 @@ export class CollectionPage {
         removeBtn.addEventListener("click", async () => {
           const updated = handles.filter(h => h !== handle).join(",");
           env["X_WATCH_HANDLES"] = updated;
-          await this.context.saveEnvConfig(env);
+          await this.saveEnvConfig(env);
           new Notice(`已从 .env 配置移除 @${handle}`);
           this.renderCollection();
         });
@@ -489,7 +538,7 @@ export class CollectionPage {
       }
       handles.push(handle);
       env["X_WATCH_HANDLES"] = handles.join(",");
-      await this.context.saveEnvConfig(env);
+      await this.saveEnvConfig(env);
       addInput.value = "";
       new Notice(`已添加巡逻账号 @${handle} 到 .env 配置`);
       this.renderCollection();
@@ -1105,9 +1154,9 @@ export class CollectionPage {
   }
 
   private renderCollectionConfig(page: HTMLDivElement): void {
-    const env = this.context.getEnvConfig();
+    const env = this.getEnvConfig();
     const configPanel = page.createDiv({ cls: "aos-panel aos-daemon-config-panel" });
-    configPanel.createDiv({ cls: "aos-panel-title", text: "⚙️ 蛤蟆祥 Daemon 环境配置编辑器" });
+    configPanel.createDiv({ cls: "aos-panel-title", text: "蛤蟆祥 Daemon 环境配置编辑器" });
 
     const owner = this.context.plugin.daemonOwnership;
     let restartNote = "";
@@ -1140,7 +1189,7 @@ export class CollectionPage {
 
       if (isPassword && value) {
         const statusContainer = row.createDiv({ cls: "aos-config-pwd-status" });
-        statusContainer.createSpan({ cls: "aos-pwd-configured-tag", text: "🔑 已配置" });
+        statusContainer.createSpan({ cls: "aos-pwd-configured-tag", text: "已配置" });
         const modifyBtn = statusContainer.createEl("button", { cls: "aos-pwd-modify-btn", text: "修改" });
 
         inputEl = row.createEl("input", {
@@ -1175,7 +1224,7 @@ export class CollectionPage {
 
     const saveBtn = configPanel.createEl("button", {
       cls: "aos-config-save-btn",
-      text: "💾 保存配置并重启 Daemon"
+      text: "保存配置并重启 Daemon"
     });
 
     saveBtn.addEventListener("click", async () => {
@@ -1195,7 +1244,7 @@ export class CollectionPage {
 
       const doSaveAndRestart = async () => {
         try {
-          await this.context.saveEnvConfig(updates);
+          await this.saveEnvConfig(updates);
           new Notice("配置已成功写入 .env 文件！");
 
           if (this.context.plugin.daemonOwnership === "managed") {
@@ -1218,7 +1267,7 @@ export class CollectionPage {
         } catch (e) {
           new Notice(`保存失败: ${e instanceof Error ? e.message : String(e)}`);
           saveBtn.disabled = false;
-          saveBtn.textContent = "💾 保存配置并重启 Daemon";
+          saveBtn.textContent = "保存配置并重启 Daemon";
         }
       };
 
@@ -1227,7 +1276,7 @@ export class CollectionPage {
       const activeJobs = snapshot.activeJobs || 0;
       if (activeJobs > 0 && this.context.plugin.daemonOwnership === "managed") {
         const confirmDiv = configPanel.createDiv({ cls: "aos-confirm-block" });
-        confirmDiv.createDiv({ cls: "confirm-message", text: `⚠️ 当前有 ${activeJobs} 个任务运行中。强制重启会截断正在进行的 ASR 或巡逻任务，是否继续强制重启？` });
+        confirmDiv.createDiv({ cls: "confirm-message", text: `当前有 ${activeJobs} 个任务运行中。强制重启会截断正在进行的 ASR 或巡逻任务，是否继续强制重启？` });
         const btns = confirmDiv.createDiv({ cls: "confirm-buttons" });
         const yesBtn = btns.createEl("button", { cls: "btn-confirm-yes", text: "强制重启" });
         const noBtn = btns.createEl("button", { cls: "btn-confirm-no", text: "取消" });
@@ -1240,7 +1289,7 @@ export class CollectionPage {
         noBtn.addEventListener("click", () => {
           confirmDiv.remove();
           saveBtn.disabled = false;
-          saveBtn.textContent = "💾 保存配置并重启 Daemon";
+          saveBtn.textContent = "保存配置并重启 Daemon";
         });
         return;
       }
@@ -1252,18 +1301,18 @@ export class CollectionPage {
   private renderPlatformHealth(parent: HTMLElement, health: HamasxiangPlatformHealthSnapshot): void {
     const panel = parent.createDiv({ cls: "aos-platform-health-panel" });
     const header = panel.createDiv({ cls: "aos-platform-health-header" });
-    header.createDiv({ cls: "aos-panel-title", text: "🩺 平台体检中心" });
+    header.createDiv({ cls: "aos-panel-title", text: "平台体检中心" });
     header.createDiv({
       cls: "aos-panel-note",
       text: `只读本机检查 · ${this.context.formatSnapshotTime(health.checkedAt)} · 不访问平台、不启动浏览器`,
     });
 
     const platformMeta: Array<[string, string, string]> = [
-      ["bilibili", "B站", "📺"],
-      ["douyin", "抖音", "🎵"],
-      ["xiaohongshu", "小红书", "📕"],
-      ["x", "X / Twitter", "𝕏"],
-      ["youtube", "YouTube", "▶"],
+      ["bilibili", "B站", "Bili"],
+      ["douyin", "抖音", "Douyin"],
+      ["xiaohongshu", "小红书", "XHS"],
+      ["x", "X / Twitter", "X"],
+      ["youtube", "YouTube", "YT"],
     ];
     const grid = panel.createDiv({ cls: "aos-platform-health-grid" });
     for (const [key, label, icon] of platformMeta) {

@@ -1,4 +1,5 @@
 import { LogBus } from "./LogBus";
+import { HamasxiangEnvManager } from "./HamasxiangEnvManager";
 import {
   IntelligenceItem,
   LogLevel,
@@ -345,12 +346,16 @@ export class HamasxiangAdapter {
   private listeners = new Set<(snapshot: Readonly<HamasxiangSnapshot>) => void>();
   private refreshing: Promise<HamasxiangSnapshot> | null = null;
   private lastPublishedSignature: string | null = null;
+  public readonly envManager: HamasxiangEnvManager;
 
   constructor(
     private logBus: LogBus,
     private baseUrl = "http://127.0.0.1:8765",
     private authToken = "",
-  ) {}
+    getSystemPath: () => string = () => "",
+  ) {
+    this.envManager = new HamasxiangEnvManager(getSystemPath);
+  }
 
   setAuthToken(token: string): void {
     this.authToken = token.trim();

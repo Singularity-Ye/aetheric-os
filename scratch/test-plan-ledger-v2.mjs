@@ -397,11 +397,13 @@ assert.equal(strictRequeued.execution.refinement_job_id, undefined);
 assert.equal(strictFailWithJob.execution.refinement_job_id, "rfn-contract-test");
 
 const viewSource = fs.readFileSync(new URL("../src/aetheric/AethericShellView.ts", import.meta.url), "utf8");
+const scheduleSource = fs.readFileSync(new URL("../src/aetheric/pages/SchedulePage.ts", import.meta.url), "utf8");
 const inspirationSource = fs.readFileSync(new URL("../src/aetheric/pages/InspirationPage.ts", import.meta.url), "utf8");
-assert.ok(viewSource.includes('if (item.execution.mode === "agent")'));
-assert.ok(viewSource.includes("planLedger.completeExecution(item.item_id, {}, item.execution.run_id)"));
-assert.ok(viewSource.includes("Agent 任务必须按「排队 → 执行 → 验收」状态机推进"));
-assert.ok(viewSource.includes("selectedItem.completion_receipt?.result_path || selectedItem.execution.artifact_path"));
+const combinedScheduleSource = viewSource + "\n" + scheduleSource;
+assert.ok(combinedScheduleSource.includes('if (item.execution.mode === "agent")'));
+assert.ok(combinedScheduleSource.includes("planLedger.completeExecution(item.item_id, {}, item.execution.run_id)"));
+assert.ok(combinedScheduleSource.includes("Agent 任务必须按「排队 → 执行 → 验收」状态机推进"));
+assert.ok(combinedScheduleSource.includes("selectedItem.completion_receipt?.result_path || selectedItem.execution.artifact_path"));
 assert.ok(inspirationSource.includes("if (derivedNotePath)"));
 
 console.log("Plan ledger v2 execution contract: 72/72 passed");

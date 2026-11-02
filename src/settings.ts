@@ -1,4 +1,4 @@
-import { App, PluginSettingTab, Setting } from "obsidian";
+import { App, Notice, PluginSettingTab, Setting } from "obsidian";
 import ScriptoriumPlugin from "./main";
 import {
   AethericShellState,
@@ -325,7 +325,7 @@ export class ScriptoriumSettingTab extends PluginSettingTab {
 
     new Setting(containerEl)
       .setName("工作台定制名称 (Workbench Title)")
-      .setDesc("工作台顶部品牌栏、标签页与标题的显示名称。留空默认为 Aetheric OS，仙尊可设为 松果天工台。")
+      .setDesc("工作台顶部品牌栏、标签页与标题的显示名称。留空默认为 Aetheric OS，支持按个人或团队品牌自由定制（例如 松果天工台、Personal OS 等）。")
       .addText(text => text
         .setPlaceholder("Aetheric OS")
         .setValue(this.plugin.settings.workbenchTitle || "")
@@ -422,6 +422,79 @@ export class ScriptoriumSettingTab extends PluginSettingTab {
             await this.plugin.saveSettings();
           }));
     }
+
+    new Setting(containerEl)
+      .setName("配置蓝图导入与导出 (.aetheric/config.json)")
+      .setDesc("在当前知识库根目录下导出或导入声明式配置蓝图，便于多设备同步或开源分享。")
+      .addButton(button => button
+        .setButtonText("导出蓝图")
+        .onClick(async () => {
+          try {
+            const blueprint = {
+              $schema: "https://raw.githubusercontent.com/antigravity/aetheric-os/main/schema/config.schema.json",
+              version: 1,
+              workbenchTitle: this.plugin.settings.workbenchTitle || "Aetheric OS",
+              intelligenceGatewayName: this.plugin.settings.intelligenceGatewayName || "外部情报网关",
+              virtualTaxonomy: this.plugin.settings.pathSchema || {},
+              agentGateway: this.plugin.settings.agentGateway,
+              imageGovernance: {
+                enabled: this.plugin.settings.imageGovernance.enabled,
+                autoCompress: this.plugin.settings.imageGovernance.autoCompress,
+                minBytes: this.plugin.settings.imageGovernance.minBytes,
+                quality: this.plugin.settings.imageGovernance.quality,
+              },
+              shell: {
+                autoOpen: this.plugin.settings.autoOpenShell,
+                immersiveMode: this.plugin.settings.nativeUiHidden,
+              },
+            };
+            const adapter = this.app.vault.adapter;
+            if (!(await adapter.exists(".aetheric"))) {
+              await adapter.mkdir(".aetheric");
+            }
+            await adapter.write(".aetheric/config.json", JSON.stringify(blueprint, null, 2));
+            new Notice("配置蓝图已成功导出至 .aetheric/config.json");
+          } catch (e: any) {
+            new Notice(`导出失败: ${e?.message || String(e)}`);
+          }
+        }))
+      .addButton(button => button
+        .setButtonText("从蓝图导入")
+        .onClick(async () => {
+          try {
+            const adapter = this.app.vault.adapter;
+            if (!(await adapter.exists(".aetheric/config.json"))) {
+              new Notice("未在知识库中找到 .aetheric/config.json，请先导出或创建模板");
+              return;
+            }
+            const content = await adapter.read(".aetheric/config.json");
+            const data = JSON.parse(content);
+            if (data.workbenchTitle) this.plugin.settings.workbenchTitle = String(data.workbenchTitle);
+            if (data.intelligenceGatewayName) this.plugin.settings.intelligenceGatewayName = String(data.intelligenceGatewayName);
+            if (data.virtualTaxonomy && typeof data.virtualTaxonomy === "object") {
+              this.plugin.settings.pathSchema = { ...data.virtualTaxonomy };
+            }
+            if (data.agentGateway && typeof data.agentGateway === "object") {
+              this.plugin.settings.agentGateway = { ...this.plugin.settings.agentGateway, ...data.agentGateway };
+            }
+            if (data.imageGovernance && typeof data.imageGovernance === "object") {
+              this.plugin.settings.imageGovernance = { ...this.plugin.settings.imageGovernance, ...data.imageGovernance };
+            }
+            if (data.shell && typeof data.shell === "object") {
+              if (typeof data.shell.autoOpen === "boolean") this.plugin.settings.autoOpenShell = data.shell.autoOpen;
+              if (typeof data.shell.immersiveMode === "boolean") {
+                this.plugin.settings.nativeUiHidden = data.shell.immersiveMode;
+                this.plugin.nativeUi.apply(data.shell.immersiveMode);
+              }
+            }
+            this.plugin.pathResolver?.invalidateCache();
+            await this.plugin.saveSettings();
+            new Notice("已成功从 .aetheric/config.json 应用配置蓝图！");
+            this.display();
+          } catch (e: any) {
+            new Notice(`导入失败: ${e?.message || String(e)}`);
+          }
+        }));
 
     // ----------------------------------------------------
     // 3. 智能体统一网关 (AI Agent Gateway)
@@ -698,7 +771,7 @@ export class ScriptoriumSettingTab extends PluginSettingTab {
 
     new Setting(containerEl)
       .setName(`${gatewayLabel} 系统本地工程路径`)
-      .setDesc("外部采集系统的本地绝对路径，用于加载和管理 .env 配置文件。")
+      .setDesc("外部采集系统的本地绝对路径（选填）。用于加载和管理 .env 配置文件，未接入外部爬虫时可留空。")
       .addText(text => text
         .setPlaceholder("留空或输入本地绝对路径")
         .setValue(this.plugin.settings.hamasxiangSystemPath)

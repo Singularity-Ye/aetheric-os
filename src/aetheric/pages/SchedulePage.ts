@@ -30,11 +30,11 @@ export interface SchedulePageContext {
   inspirationDate: (file: any) => string;
   inspirationValue: (file: any) => string;
   frontmatterText: (file: any, key: string) => string;
-  planExecutionMeta: (item: PlanItem) => string;
-  planExecutionStatusLabel: (item: PlanItem) => string;
-  planExecutorLabel: (item: PlanItem) => string;
-  agentPlanAction: (item: PlanItem) => { label: string; title: string; icon: string } | null;
-  runAgentPlanAction: (item: PlanItem) => Promise<void>;
+  planExecutionMeta?: (item: PlanItem) => string;
+  planExecutionStatusLabel?: (item: PlanItem) => string;
+  planExecutorLabel?: (item: PlanItem) => string;
+  agentPlanAction?: (item: PlanItem) => { label: string; title: string; icon: string } | null;
+  runAgentPlanAction?: (item: PlanItem) => Promise<void>;
   toNode: (path: string) => any;
 }
 
@@ -58,11 +58,73 @@ export class SchedulePage {
     return Boolean(item.schedule && !item.schedule.preview);
   }
 
-  private clearScheduleInteractionOverlays(): void {
+  public static clearInteractionOverlays(): void {
     // Drag/resize previews live on document.body so they can escape the
     // timeline's stacking context. If Obsidian switches views during a
     // pointer gesture, the old clone can otherwise survive as a ghost card.
     document.querySelectorAll<HTMLElement>(".aos-schedule-time-card.is-overlay").forEach((element: HTMLElement) => element.remove());
+  }
+
+  clearScheduleInteractionOverlays(): void {
+    SchedulePage.clearInteractionOverlays();
+  }
+
+  planExecutorLabel(item: PlanItem): string {
+    if (this.context.planExecutorLabel) return this.context.planExecutorLabel(item);
+    const labels: Record<string, string> = { user: "用户", hermes: "Hermes", codex: "Codex" };
+    return labels[item.execution.executor] ?? item.execution.executor;
+  }
+
+  planExecutionStatusLabel(item: PlanItem): string {
+    if (this.context.planExecutionStatusLabel) return this.context.planExecutionStatusLabel(item);
+    const labels: Record<string, string> = {
+      idle: item.execution.mode === "agent" ? "待入队" : "手动执行",
+      queued: "排队中",
+      running: "执行中",
+      review: "待验收",
+      done: "已完成",
+      failed: "执行失败",
+    };
+    return labels[item.execution.status] ?? item.execution.status;
+  }
+
+  planExecutionMeta(item: PlanItem): string {
+    if (this.context.planExecutionMeta) return this.context.planExecutionMeta(item);
+    return item.execution.mode === "agent"
+      ? `${this.planExecutorLabel(item)} · ${this.planExecutionStatusLabel(item)}`
+      : this.planExecutionStatusLabel(item);
+  }
+
+  agentPlanAction(item: PlanItem): { label: string; title: string; icon: string } | null {
+    if (this.context.agentPlanAction) return this.context.agentPlanAction(item);
+    if (item.execution.mode !== "agent") return null;
+    if (item.execution.status === "idle") return { label: "进入队列", title: "将 Agent 任务加入执行队列", icon: "list-plus" };
+    if (item.execution.status === "failed") return { label: "重新排队", title: "清除失败态并重新加入执行队列", icon: "refresh-cw" };
+    if (item.execution.status === "review") return { label: "验收通过", title: "确认已有产物并通过状态机完成任务", icon: "badge-check" };
+    return null;
+  }
+
+  async runAgentPlanAction(item: PlanItem): Promise<void> {
+    if (this.context.runAgentPlanAction) {
+      await this.context.runAgentPlanAction(item);
+      return;
+    }
+    try {
+      if (item.execution.mode !== "agent") throw new Error("这不是 Agent 执行任务");
+      if (item.execution.status === "idle" || item.execution.status === "failed") {
+        await this.context.plugin.planLedger.queueExecution(item.item_id, item.execution.executor);
+        new Notice(item.execution.status === "failed" ? "Agent 任务已重新排队" : "Agent 任务已进入执行队列");
+      } else if (item.execution.status === "review") {
+        await this.context.plugin.planLedger.completeExecution(item.item_id, {}, item.execution.run_id);
+        new Notice("Agent 产物已验收，任务已完成");
+      } else {
+        throw new Error(`任务当前为「${this.planExecutionStatusLabel(item)}」，没有可执行的人工状态动作`);
+      }
+      this.selectedScheduleItemId = item.item_id;
+      await this.renderSchedule();
+    } catch (error) {
+      new Notice(`Agent 任务更新失败：${error instanceof Error ? error.message : String(error)}`);
+    }
   }
 
   private scheduleValue(date: string, start: string, end: string): NonNullable<PlanItem["schedule"]> {
@@ -183,12 +245,12 @@ export class SchedulePage {
         .setIcon(item.status === "done" ? "rotate-ccw" : "check")
         .onClick(() => void this.togglePlanDone(item)));
     } else {
-      const action = this.context.agentPlanAction(item);
+      const action = this.agentPlanAction(item);
       if (action) {
         menu.addItem(entry => entry
           .setTitle(action.title)
           .setIcon(action.icon)
-          .onClick(() => void this.context.runAgentPlanAction(item)));
+          .onClick(() => void this.runAgentPlanAction(item)));
       }
     }
     if (this.isActualSchedule(item)) {
@@ -343,7 +405,7 @@ export class SchedulePage {
         const body = row.createDiv({ cls: "aos-schedule-candidate-body" });
         body.createDiv({ cls: "aos-schedule-candidate-title", text: item.title || "未命名事项" });
         const schedule = item.schedule && !item.schedule.preview ? `${item.schedule.date.slice(5)} ${item.schedule.start}-${item.schedule.end}` : "未排期";
-        body.createDiv({ cls: "aos-schedule-candidate-meta", text: `${schedule} · ${item.kind === "focus" ? "今日要事" : "小目标"} · ${this.context.planExecutionMeta(item)}` });
+        body.createDiv({ cls: "aos-schedule-candidate-meta", text: `${schedule} · ${item.kind === "focus" ? "今日要事" : "小目标"} · ${this.planExecutionMeta(item)}` });
         const rowActions = row.createDiv({ cls: "aos-schedule-candidate-actions" });
         const select = (label: string, title: string, handler: () => void | Promise<void>, primary = false, icon = "circle-dot"): void => {
           const button = this.createScheduleButton(rowActions, label, icon, `aos-schedule-inline-action ${primary ? "is-primary" : ""}`, title);
@@ -354,8 +416,8 @@ export class SchedulePage {
           if (group === "scheduled") select("完成", "标记完成", () => this.togglePlanDone(item), true, "check");
           if (group === "completed") select("恢复", "恢复到计划", () => this.togglePlanDone(item), false, "rotate-ccw");
         } else {
-          const agentAction = this.context.agentPlanAction(item);
-          if (agentAction) select(agentAction.label, agentAction.title, () => this.context.runAgentPlanAction(item), true, agentAction.icon);
+          const agentAction = this.agentPlanAction(item);
+          if (agentAction) select(agentAction.label, agentAction.title, () => this.runAgentPlanAction(item), true, agentAction.icon);
         }
         select("编辑", "编辑标题、日期或时段", () => this.openScheduleEditModal(item), false, "pencil");
         select("移除", "移入计划回收区", () => this.removePlanItem(item), false, "trash-2");
@@ -511,18 +573,18 @@ export class SchedulePage {
         setIcon(dragHandle, "grip-horizontal");
         dragHandle.createSpan({ cls: "aos-schedule-drag-label", text: "移动时间块" });
         card.createDiv({ cls: "aos-schedule-time-card-title", text: item.title || "未命名事项" });
-        const meta = card.createDiv({ cls: "aos-schedule-time-card-meta", text: `${schedule.start}-${schedule.end}${item.source_note ? " · 灵感挂接" : ""} · ${this.context.planExecutionMeta(item)}` });
+        const meta = card.createDiv({ cls: "aos-schedule-time-card-meta", text: `${schedule.start}-${schedule.end}${item.source_note ? " · 灵感挂接" : ""} · ${this.planExecutionMeta(item)}` });
         const cardActions = card.createDiv({ cls: "aos-schedule-time-card-actions" });
         if (item.execution.mode === "manual") {
           const doneButton = this.createScheduleButton(cardActions, item.status === "done" ? "恢复" : "完成", item.status === "done" ? "rotate-ccw" : "check", "aos-schedule-time-card-action", item.status === "done" ? "恢复计划" : "完成任务");
           doneButton.addEventListener("pointerdown", event => event.stopPropagation());
           doneButton.addEventListener("click", event => { event.preventDefault(); event.stopPropagation(); void this.togglePlanDone(item); });
         } else {
-          const agentAction = this.context.agentPlanAction(item);
+          const agentAction = this.agentPlanAction(item);
           if (agentAction) {
             const actionButton = this.createScheduleButton(cardActions, agentAction.label, agentAction.icon, "aos-schedule-time-card-action", agentAction.title);
             actionButton.addEventListener("pointerdown", event => event.stopPropagation());
-            actionButton.addEventListener("click", event => { event.preventDefault(); event.stopPropagation(); void this.context.runAgentPlanAction(item); });
+            actionButton.addEventListener("click", event => { event.preventDefault(); event.stopPropagation(); void this.runAgentPlanAction(item); });
           }
         }
         const menuButton = this.createScheduleButton(cardActions, "", "more-horizontal", "aos-schedule-time-card-action", "更多操作");
@@ -547,7 +609,7 @@ export class SchedulePage {
         card.createDiv({
           cls: "aos-schedule-card-meta",
           text: item
-            ? `${item.status === "done" ? "已完成" : this.isActualSchedule(item) ? `${item.schedule?.start}-${item.schedule?.end}` : "未排期"} · 今日要事 · ${this.context.planExecutionMeta(item)}`
+            ? `${item.status === "done" ? "已完成" : this.isActualSchedule(item) ? `${item.schedule?.start}-${item.schedule?.end}` : "未排期"} · 今日要事 · ${this.planExecutionMeta(item)}`
             : "点击新增 · 今日要事",
         });
         const activate = (): void => {
@@ -665,7 +727,7 @@ export class SchedulePage {
         : null;
       const stats = detail.createDiv({ cls: "aos-schedule-stats" });
       stats.createDiv({ text: selectedItem.kind === "focus" ? "今日三件事" : "小目标" });
-      stats.createDiv({ text: selectedItem.execution.mode === "agent" ? `执行者 ${this.context.planExecutorLabel(selectedItem)} · ${this.context.planExecutionStatusLabel(selectedItem)}` : "执行者 用户 · 手动任务" });
+      stats.createDiv({ text: selectedItem.execution.mode === "agent" ? `执行者 ${this.planExecutorLabel(selectedItem)} · ${this.planExecutionStatusLabel(selectedItem)}` : "执行者 用户 · 手动任务" });
       stats.createDiv({
         text: selectedItem.status === "done"
           ? selectedItem.source_note ? "已完成 · 来源灵感已收口" : "已完成 · 任务已做完"
@@ -699,10 +761,10 @@ export class SchedulePage {
         const done = this.createScheduleButton(actions, selectedItem.status === "done" ? "恢复" : "完成", selectedItem.status === "done" ? "rotate-ccw" : "check", "aos-compact-button");
         done.addEventListener("click", () => void this.togglePlanDone(selectedItem));
       } else {
-        const agentAction = this.context.agentPlanAction(selectedItem);
+        const agentAction = this.agentPlanAction(selectedItem);
         if (agentAction) {
           const action = this.createScheduleButton(actions, agentAction.label, agentAction.icon, "aos-compact-button is-primary", agentAction.title);
-          action.addEventListener("click", () => void this.context.runAgentPlanAction(selectedItem));
+          action.addEventListener("click", () => void this.runAgentPlanAction(selectedItem));
         }
       }
       if (this.isActualSchedule(selectedItem)) {

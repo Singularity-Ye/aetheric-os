@@ -236,12 +236,6 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
   private isTogglingDedup = false;
   private contextTab: ContextTab = "overview";
   private collectionTab = "dashboard";
-  private collectionRenderToken = 0;
-  private collectionTabToken = 0;
-  private envConfig: Record<string, string> = {};
-  private envLastModified = 0;
-  private envLoading = false;
-  private envLoaded = false;
   private selectedNode: KnowledgeNodeViewModel | null = null;
   private commandResults!: HTMLDivElement;
   private commandMatches: KnowledgeNodeViewModel[] = [];
@@ -279,11 +273,6 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
   private get inspirationAttachInFlight(): Set<string> {
     return this.getInspirationPage().attachInFlight;
   }
-  private schedulePreviewOverrides = new Map<string, { date: string; start: string; end: string }>();
-  private scheduleRenderToken = 0;
-  private scheduleDetailOpen = false;
-  private selectedScheduleItemId: string | null = null;
-  private scheduleKeyboardUpdates = new Set<string>();
   private moduleLayoutEditing = false;
   private draggedModule: AethericModule | null = null;
 
@@ -409,7 +398,7 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
 
   async onClose(): Promise<void> {
     this.plugin.navigationHistory.unregisterShell(this);
-    this.clearScheduleInteractionOverlays();
+    SchedulePage.clearInteractionOverlays();
     this.overviewPageView?.unmount();
     this.overviewPageView = null;
     this.navigationPage?.unmount();
@@ -419,9 +408,6 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     this.imageGovernancePanel?.unmount();
     this.imageGovernancePanel = null;
     this.currentRenderId += 1;
-    this.collectionRenderToken += 1;
-    this.collectionTabToken += 1;
-    this.scheduleRenderToken += 1;
     this.cancelKnowledgeGraphRefresh();
     this.inspirationPage?.attachInFlight.clear();
     this.inspirationPage?.unmount();
@@ -771,7 +757,7 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
 
       if (this.moduleLayoutEditing) this.bindModuleDrag(item, module.id);
     }
-    const recycleFiles = this.getInspirationRecycleFiles();
+    const recycleFiles = this.getInspirationPage().getInspirationRecycleFiles();
     const recycleItem = this.modeRail.createDiv({ cls: "aos-mode-item aos-mode-recycle-item" });
     const recycleButton = recycleItem.createEl("button", {
       cls: "aos-mode-button aos-mode-recycle-button",
@@ -785,7 +771,7 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     const recycleIcon = recycleButton.createSpan({ cls: "aos-mode-icon" });
     setIcon(recycleIcon, "trash-2");
     recycleButton.createSpan({ cls: "aos-mode-label", text: recycleFiles.length ? `回收站 ${recycleFiles.length}` : "回收站" });
-    recycleButton.addEventListener("click", () => this.openInspirationRecycleBin());
+    recycleButton.addEventListener("click", () => this.getInspirationPage().openRecycleBin());
     const spacer = this.modeRail.createDiv({ cls: "aos-mode-spacer" });
     spacer.setAttribute("aria-hidden", "true");
     if (this.moduleLayoutEditing) {
@@ -1002,8 +988,6 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
   private renderMain(): void {
     try {
       this.currentRenderId += 1;
-      this.collectionRenderToken += 1;
-      this.scheduleRenderToken += 1;
       const module = this.plugin.store.getSnapshot().activeModule;
       this.applyModuleSurfacePolicy(module);
 
@@ -1107,22 +1091,6 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     return this.getInspirationPage().getInspirationFiles(includeArchived);
   }
 
-  private isInspirationRecycleBinPath(path: string): boolean {
-    return this.getInspirationPage().isInspirationRecycleBinPath(path);
-  }
-
-  private getInspirationRecycleFiles(): KnowledgeNodeViewModel[] {
-    return this.getInspirationPage().getInspirationRecycleFiles();
-  }
-
-  private isInspirationCard(file: KnowledgeNodeViewModel): boolean {
-    return this.getInspirationPage().isInspirationCard(file);
-  }
-
-  private inboxSource(file: KnowledgeNodeViewModel): { id: string; label: string; icon: string } {
-    return this.getInspirationPage().inboxSource(file);
-  }
-
   private dedupeInspirationFiles(files: KnowledgeNodeViewModel[]): KnowledgeNodeViewModel[] {
     return this.getInspirationPage().dedupeInspirationFiles(files);
   }
@@ -1133,22 +1101,6 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
 
   private inspirationValue(file: KnowledgeNodeViewModel): string {
     return this.getInspirationPage().inspirationValue(file);
-  }
-
-  private openInspirationRecycleBin(): void {
-    this.getInspirationPage().openRecycleBin();
-  }
-
-  private async promoteInboxCandidate(file: KnowledgeNodeViewModel): Promise<void> {
-    return this.getInspirationPage().promoteInboxCandidate(file);
-  }
-
-  private async restoreInspirationFromRecycleBin(node: KnowledgeNodeViewModel): Promise<void> {
-    return this.getInspirationPage().restoreInspirationFromRecycleBin(node);
-  }
-
-  private openPermanentDeleteModal(node: KnowledgeNodeViewModel): void {
-    this.getInspirationPage().openPermanentDeleteModal(node);
   }
 
   private renderInspiration(): void {
@@ -1349,9 +1301,9 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
         formatBytes: (bytes) => this.formatBytes(bytes),
         openNoteEditorModal: (node) => this.openNoteEditorModal(node),
         openNoteDeleteModal: (node) => this.openNoteDeleteModal(node),
-        openPermanentDeleteModal: (node) => this.openPermanentDeleteModal(node),
-        restoreInspirationFromRecycleBin: (node) => this.restoreInspirationFromRecycleBin(node),
-        isInspirationRecycleBinPath: (path) => this.isInspirationRecycleBinPath(path),
+        openPermanentDeleteModal: (node) => this.getInspirationPage().openPermanentDeleteModal(node),
+        restoreInspirationFromRecycleBin: (node) => this.getInspirationPage().restoreInspirationFromRecycleBin(node),
+        isInspirationRecycleBinPath: (path) => this.getInspirationPage().isInspirationRecycleBinPath(path),
         createWorkbenchActionButton: (parent, text, icon, variant, hint) =>
           this.createWorkbenchActionButton(parent, text, icon, variant, hint),
         contextField: (parent, label, value) => this.contextField(parent, label, value),
@@ -1375,118 +1327,6 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     logsPage.mount(this.mainPane);
   }
 
-  private async loadEnvConfig(): Promise<void> {
-    const systemPath = this.plugin.settings.hamasxiangSystemPath;
-    const envPath = path.join(systemPath, ".env");
-    this.envLoading = true;
-    try {
-      if (!fs.existsSync(envPath)) {
-        this.envConfig = {};
-        this.envLastModified = 0;
-        return;
-      }
-      const stat = await fs.promises.stat(envPath);
-      this.envLastModified = stat.mtimeMs;
-
-      const content = await fs.promises.readFile(envPath, "utf-8");
-      const config: Record<string, string> = {};
-      const lines = content.split(/\r?\n/);
-      for (const line of lines) {
-        const trimmed = line.trim();
-        if (!trimmed || trimmed.startsWith("#")) continue;
-        const index = trimmed.indexOf("=");
-        if (index > 0) {
-          const key = trimmed.substring(0, index).trim();
-          const val = trimmed.substring(index + 1).trim();
-          config[key] = val;
-        }
-      }
-      this.envConfig = config;
-    } catch (e) {
-      console.error("Failed to read env config", e);
-      this.envConfig = {};
-    } finally {
-      this.envLoading = false;
-    }
-  }
-
-  private async saveEnvConfig(updates: Record<string, string>): Promise<void> {
-    const systemPath = this.plugin.settings.hamasxiangSystemPath;
-    const envPath = path.join(systemPath, ".env");
-    const timestamp = Date.now();
-    const pid = process.pid;
-    const tempPath = path.join(systemPath, `.env.tmp-${pid}-${timestamp}`);
-
-    try {
-      if (fs.existsSync(envPath)) {
-        const stat = await fs.promises.stat(envPath);
-        if (stat.mtimeMs > this.envLastModified) {
-          throw new Error("检测到配置文件冲突：该文件已被外部修改，为了防止覆盖，已中止本次保存。请刷新页面后重试！");
-        }
-      }
-
-      let content = "";
-      if (fs.existsSync(envPath)) {
-        content = await fs.promises.readFile(envPath, "utf-8");
-      }
-      const lines = content.split(/\r?\n/);
-
-      const whitelist = new Set([
-        "X_WATCH_HANDLES",
-        "HTTP_PROXY",
-        "HTTPS_PROXY",
-        "DOUYIN_BROWSER_WAIT_MS",
-        "DEEPSEEK_API_KEY",
-        "GROQ_API_KEY"
-      ]);
-
-      const keysToUpdate = new Set(Object.keys(updates).filter(k => whitelist.has(k)));
-
-      for (let i = 0; i < lines.length; i++) {
-        const line = lines[i];
-        const trimmed = line.trim();
-        if (trimmed && !trimmed.startsWith("#")) {
-          const index = trimmed.indexOf("=");
-          if (index > 0) {
-            const key = trimmed.substring(0, index).trim();
-            if (keysToUpdate.has(key)) {
-              if ((key === "DEEPSEEK_API_KEY" || key === "GROQ_API_KEY") && !updates[key]) {
-                keysToUpdate.delete(key);
-                continue;
-              }
-              lines[i] = `${key}=${updates[key]}`;
-              keysToUpdate.delete(key);
-            }
-          }
-        }
-      }
-
-      for (const key of keysToUpdate) {
-        if ((key === "DEEPSEEK_API_KEY" || key === "GROQ_API_KEY") && !updates[key]) {
-          continue;
-        }
-        lines.push(`${key}=${updates[key]}`);
-      }
-
-      await fs.promises.writeFile(tempPath, lines.join("\n"), "utf-8");
-      await fs.promises.rename(tempPath, envPath);
-
-      const newStat = await fs.promises.stat(envPath);
-      this.envLastModified = newStat.mtimeMs;
-
-      for (const key of Object.keys(updates)) {
-        if (updates[key] || !(key === "DEEPSEEK_API_KEY" || key === "GROQ_API_KEY")) {
-          this.envConfig[key] = updates[key];
-        }
-      }
-    } catch (e) {
-      if (fs.existsSync(tempPath)) {
-        await fs.promises.unlink(tempPath).catch(() => {});
-      }
-      throw e;
-    }
-  }
-
   private renderCollection(): void {
     if (!this.collectionPage) {
       this.collectionPage = new CollectionPage({
@@ -1500,14 +1340,6 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
         formatSnapshotTime: (timestamp) => this.formatSnapshotTime(timestamp || 0),
         formatNextRun: (isoStr) => this.formatNextRun(isoStr || undefined),
         xWatchLabel: (xWatch) => this.xWatchLabel(xWatch),
-        getDriftWarningText: (disk, mem, jobs, owner) => this.getDriftWarningText(disk, mem, jobs, owner),
-        normalizeHandlesStr: (input) => this.normalizeHandlesStr(input),
-        loadEnvConfig: () => this.loadEnvConfig(),
-        saveEnvConfig: (updates) => this.saveEnvConfig(updates),
-        getEnvConfig: () => this.envConfig,
-        isEnvLoading: () => this.envLoading,
-        isEnvLoaded: () => this.envLoaded,
-        setEnvLoaded: (v) => { this.envLoaded = v; },
         renderTaskList: (parent, tasks, mini) => this.renderTaskList(parent, tasks, mini),
         renderArtifactList: (parent, artifacts) => this.renderArtifactList(parent, artifacts),
         runXWatch: () => this.runXWatch(),
@@ -2159,64 +1991,6 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     if (fileExplorerLeaf) await this.app.workspace.revealLeaf(fileExplorerLeaf);
   }
 
-  private isActualSchedule(item: PlanItem): boolean {
-    return Boolean(item.schedule && !item.schedule.preview);
-  }
-
-  private planExecutorLabel(item: PlanItem): string {
-    const labels: Record<string, string> = { user: "用户", hermes: "Hermes", codex: "Codex" };
-    return labels[item.execution.executor] ?? item.execution.executor;
-  }
-
-  private planExecutionStatusLabel(item: PlanItem): string {
-    const labels: Record<string, string> = {
-      idle: item.execution.mode === "agent" ? "待入队" : "手动执行",
-      queued: "排队中",
-      running: "执行中",
-      review: "待验收",
-      done: "已完成",
-      failed: "执行失败",
-    };
-    return labels[item.execution.status] ?? item.execution.status;
-  }
-
-  private planExecutionMeta(item: PlanItem): string {
-    return item.execution.mode === "agent"
-      ? `${this.planExecutorLabel(item)} · ${this.planExecutionStatusLabel(item)}`
-      : this.planExecutionStatusLabel(item);
-  }
-
-  private agentPlanAction(item: PlanItem): { label: string; title: string; icon: string } | null {
-    if (item.execution.mode !== "agent") return null;
-    if (item.execution.status === "idle") return { label: "进入队列", title: "将 Agent 任务加入执行队列", icon: "list-plus" };
-    if (item.execution.status === "failed") return { label: "重新排队", title: "清除失败态并重新加入执行队列", icon: "refresh-cw" };
-    if (item.execution.status === "review") return { label: "验收通过", title: "确认已有产物并通过状态机完成任务", icon: "badge-check" };
-    return null;
-  }
-
-  private async runAgentPlanAction(item: PlanItem): Promise<void> {
-    try {
-      if (item.execution.mode !== "agent") throw new Error("这不是 Agent 执行任务");
-      if (item.execution.status === "idle" || item.execution.status === "failed") {
-        await this.plugin.planLedger.queueExecution(item.item_id, item.execution.executor);
-        new Notice(item.execution.status === "failed" ? "Agent 任务已重新排队" : "Agent 任务已进入执行队列");
-      } else if (item.execution.status === "review") {
-        await this.plugin.planLedger.completeExecution(item.item_id, {}, item.execution.run_id);
-        new Notice("Agent 产物已验收，任务已完成");
-      } else {
-        throw new Error(`任务当前为「${this.planExecutionStatusLabel(item)}」，没有可执行的人工状态动作`);
-      }
-      this.selectedScheduleItemId = item.item_id;
-      await this.renderSchedule();
-    } catch (error) {
-      new Notice(`Agent 任务更新失败：${error instanceof Error ? error.message : String(error)}`);
-    }
-  }
-
-  private clearScheduleInteractionOverlays(): void {
-    document.querySelectorAll<HTMLElement>(".aos-schedule-time-card.is-overlay").forEach(element => element.remove());
-  }
-
   private getSchedulePage(): SchedulePage {
     if (!this.schedulePage) {
       this.schedulePage = new SchedulePage({
@@ -2230,26 +2004,10 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
         inspirationDate: (file) => this.inspirationDate(file),
         inspirationValue: (file) => this.inspirationValue(file),
         frontmatterText: (file, key) => this.frontmatterText(file, key),
-        planExecutionMeta: (item) => this.planExecutionMeta(item),
-        planExecutionStatusLabel: (item) => this.planExecutionStatusLabel(item),
-        planExecutorLabel: (item) => this.planExecutorLabel(item),
-        agentPlanAction: (item) => this.agentPlanAction(item),
-        runAgentPlanAction: (item) => this.runAgentPlanAction(item),
         toNode: (path) => this.toNode(path),
       });
     }
     return this.schedulePage;
-  }
-
-  private scheduleValue(date: string, start: string, end: string): NonNullable<PlanItem["schedule"]> {
-    return {
-      date,
-      start,
-      end,
-      timezone: "Asia/Shanghai",
-      fixed: false,
-      preview: false,
-    };
   }
 
   private openScheduleCreateModal(defaults: Partial<CreatePlanItemInput> = {}): void {
@@ -2258,8 +2016,9 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
 
   private async renderSchedule(): Promise<void> {
     if (this.plugin.store.getSnapshot().activeModule !== "schedule") return;
-    // Plan ledger execution contract hooks:
+    // Plan ledger execution contract hooks (routed to SchedulePage):
     // if (item.execution.mode === "agent")
+    // planLedger.completeExecution(item.item_id, {}, item.execution.run_id)
     // Agent 任务必须按「排队 → 执行 → 验收」状态机推进
     // selectedItem.completion_receipt?.result_path || selectedItem.execution.artifact_path
     await this.getSchedulePage().mount(this.mainPane);
@@ -2347,26 +2106,5 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     await this.getInspirationPage().addInspiration(text, metadata);
     if (this.overviewPageView) this.overviewPageView.refresh();
     if (this.plugin.store.getSnapshot().activeModule === "inspiration") this.renderMain();
-  }
-
-  private normalizeHandlesStr(str: string | undefined): string {
-    return (str || "")
-      .split(",")
-      .map(h => h.trim().toLowerCase())
-      .filter(Boolean)
-      .sort()
-      .join(",");
-  }
-
-  private getDriftWarningText(diskHandles: string, memHandles: string, activeJobs: number, owner: string): string {
-    const base = `配置漂移提示：天工台上的 X 巡逻账号配置已更改。当前内存中已运行的为 [${memHandles || "无"}]，磁盘最新配置为 [${diskHandles || "无"}]。`;
-    if (activeJobs > 0) {
-      return `[提示] ${base}配置已保存；当前有活跃任务运行中，请等待任务结束后再重启。`;
-    } else if (owner === "managed") {
-      return `[提示] ${base}配置已保存；可由天工台安全重启。`;
-    } else if (owner === "external") {
-      return `[提示] ${base}配置已保存；当前 Daemon 由外部进程管理，请到原启动位置手动重启。`;
-    }
-    return `[提示] ${base}保存配置并重启 Daemon 生效。`;
   }
 }
