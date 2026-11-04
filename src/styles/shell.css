@@ -69,7 +69,87 @@
 .aos-brand-title { font-size: 14px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .aos-brand-subtitle { margin-top: 2px; color: var(--aos-ink-muted); font-size: 9px; letter-spacing: .05em; white-space: nowrap; }
 
-.aos-workspace-select,
+/* Topbar Workspace Selector & Select Controls */
+.aos-workspace-select {
+  height: 36px;
+  border: 1px solid color-mix(in srgb, var(--aos-gold-soft) 60%, var(--aos-border)) !important;
+  border-radius: 11px !important;
+  background: linear-gradient(145deg, color-mix(in srgb, var(--aos-paper) 92%, #fff), var(--aos-surface-muted)) !important;
+  color: var(--aos-gold-dark, #a96f17) !important;
+  padding: 0 28px 0 12px !important;
+  box-shadow: 0 1px 2px rgba(89, 64, 33, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.6) !important;
+  flex-shrink: 0;
+  max-width: 175px;
+  min-width: 0;
+  font-family: var(--aos-font-ui);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23a96f17' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  background-size: 11px 11px;
+  transition:
+    background 0.22s cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 0.22s cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 0.22s cubic-bezier(0.16, 1, 0.3, 1),
+    transform 0.22s cubic-bezier(0.16, 1, 0.3, 1),
+    color 0.22s cubic-bezier(0.16, 1, 0.3, 1) !important;
+}
+
+.aos-workspace-select:hover {
+  background: linear-gradient(145deg, color-mix(in srgb, var(--aos-paper) 96%, var(--aos-gold-soft) 4%), color-mix(in srgb, var(--aos-surface) 86%, var(--aos-gold-soft) 14%)) !important;
+  border-color: var(--aos-gold) !important;
+  color: var(--aos-gold-dark, #8a570c) !important;
+  box-shadow: 0 4px 14px rgba(169, 111, 23, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.8) !important;
+  transform: translateY(-1px);
+  background-position: right 10px calc(50% + 1px);
+}
+
+.aos-workspace-select:focus,
+.aos-workspace-select:focus-visible {
+  outline: none !important;
+  border-color: var(--aos-gold) !important;
+  box-shadow: 0 0 0 2px rgba(169, 111, 23, 0.22), 0 4px 14px rgba(89, 64, 33, 0.08) !important;
+}
+
+.aos-workspace-select:active {
+  transform: translateY(0.5px) scale(0.985);
+  box-shadow: 0 1px 3px rgba(89, 64, 33, 0.1) !important;
+  transition-duration: 0.1s !important;
+}
+
+.aos-workspace-select option {
+  background-color: var(--aos-paper);
+  color: var(--aos-ink);
+  font-size: 12.5px;
+  font-weight: 500;
+  padding: 6px 10px;
+}
+
+.theme-dark .aos-workspace-select {
+  background: linear-gradient(145deg, rgba(43, 37, 29, 0.95), rgba(34, 30, 24, 0.92)) !important;
+  border-color: rgba(216, 176, 109, 0.35) !important;
+  color: var(--aos-gold-soft) !important;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25) !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23d6b06d' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
+}
+
+.theme-dark .aos-workspace-select:hover {
+  background: linear-gradient(145deg, rgba(55, 47, 36, 0.98), rgba(43, 37, 29, 0.95)) !important;
+  border-color: var(--aos-gold-soft) !important;
+  color: #fff2db !important;
+  box-shadow: 0 5px 16px rgba(0, 0, 0, 0.4), 0 0 8px rgba(214, 176, 109, 0.18) !important;
+}
+
+.theme-dark .aos-workspace-select option {
+  background-color: var(--aos-paper);
+  color: var(--aos-ink);
+}
+
 .aos-scope-select,
 .aos-log-select {
   height: 36px;
@@ -82,6 +162,15 @@
   flex-shrink: 0;
   max-width: 170px;
   min-width: 0;
+  cursor: pointer;
+  transition: background 0.2s ease, border-color 0.2s ease;
+}
+
+.aos-scope-select:hover,
+.aos-log-select:hover {
+  background: color-mix(in srgb, var(--aos-surface) 88%, var(--aos-gold-soft) 12%) !important;
+  border-color: var(--aos-border-strong) !important;
+  color: var(--aos-ink) !important;
 }
 
 .aos-command-center {

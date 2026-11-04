@@ -12,6 +12,7 @@ export class HamasxiangEnvManager {
   private envLastModified = 0;
   private envLoading = false;
   private envLoaded = false;
+  private saveQueue: Promise<void> = Promise.resolve();
 
   constructor(private readonly getSystemPath: () => string) {}
 
@@ -76,6 +77,12 @@ export class HamasxiangEnvManager {
   }
 
   public async saveEnvConfig(updates: Record<string, string>): Promise<void> {
+    const operation = this.saveQueue.then(() => this.executeSaveEnvConfig(updates));
+    this.saveQueue = operation.catch(() => {});
+    return operation;
+  }
+
+  private async executeSaveEnvConfig(updates: Record<string, string>): Promise<void> {
     const systemPath = this.getSystemPath()?.trim();
     if (!systemPath) {
       throw new Error("未配置外部采集系统本地工程路径，无法保存 .env 配置文件。请先在插件设置中填写路径。");
@@ -84,7 +91,8 @@ export class HamasxiangEnvManager {
     const envPath = path.join(systemPath, ".env");
     const timestamp = Date.now();
     const pid = process.pid;
-    const tempPath = path.join(systemPath, `.env.tmp-${pid}-${timestamp}`);
+    const nonce = Math.random().toString(36).slice(2, 8);
+    const tempPath = path.join(systemPath, `.env.tmp-${pid}-${timestamp}-${nonce}`);
 
     try {
       if (fs.existsSync(envPath)) {

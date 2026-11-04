@@ -45,6 +45,7 @@ export class SchedulePage {
   public scheduleRenderToken = 0;
   private schedulePreviewOverrides = new Map<string, { date: string; start: string; end: string }>();
   private scheduleKeyboardUpdates = new Set<string>();
+  private activeGestureCleanup: (() => void) | null = null;
 
   constructor(private context: SchedulePageContext) {}
 
@@ -64,6 +65,8 @@ export class SchedulePage {
   }
 
   clearScheduleInteractionOverlays(): void {
+    this.activeGestureCleanup?.();
+    this.activeGestureCleanup = null;
     SchedulePage.clearInteractionOverlays();
   }
 
@@ -926,6 +929,7 @@ export class SchedulePage {
       const dragging = target === dragHandle || Boolean(target?.closest(".aos-schedule-drag-handle"));
       if (!resizing && !dragging) return;
       event.stopPropagation();
+      const capturedPointerId = event.pointerId;
       card.setPointerCapture(event.pointerId);
 
       const current = this.schedulePreviewOverrides.get(item.item_id) ?? schedule;
@@ -1034,8 +1038,24 @@ export class SchedulePage {
         scheduleFrame();
       };
 
-      const onUp = (): void => {
+      const cleanup = (): void => {
         if (frame) cancelAnimationFrame(frame);
+        overlay?.remove();
+        card.classList.remove("is-dragging", "is-resizing", "is-interaction-source");
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+        window.removeEventListener("pointercancel", onCancel);
+        if (this.activeGestureCleanup === cleanup) {
+          this.activeGestureCleanup = null;
+        }
+      };
+
+      this.activeGestureCleanup?.();
+      this.activeGestureCleanup = cleanup;
+
+      const onUp = (upEvent: PointerEvent): void => {
+        if (upEvent.pointerId !== capturedPointerId) return;
+        cleanup();
         this.selectedScheduleItemId = item.item_id;
         this.scheduleDetailOpen = !active && !hasChanged ? true : false;
         if (hasChanged) {
@@ -1046,11 +1066,6 @@ export class SchedulePage {
             end: minutesToScheduleTime(nextEnd),
           });
         }
-        overlay?.remove();
-        card.classList.remove("is-dragging", "is-resizing", "is-interaction-source");
-        window.removeEventListener("pointermove", onMove);
-        window.removeEventListener("pointerup", onUp);
-        window.removeEventListener("pointercancel", onCancel);
         if (hasChanged) {
           void this.context.plugin.planLedger.updatePlanItem(item, {
             plan_date: nextDate,
@@ -1068,18 +1083,14 @@ export class SchedulePage {
         }
       };
 
-      const onCancel = (): void => {
-        if (frame) cancelAnimationFrame(frame);
-        overlay?.remove();
-        card.classList.remove("is-dragging", "is-resizing", "is-interaction-source");
-        window.removeEventListener("pointermove", onMove);
-        window.removeEventListener("pointerup", onUp);
-        window.removeEventListener("pointercancel", onCancel);
+      const onCancel = (cancelEvent: PointerEvent): void => {
+        if (cancelEvent.pointerId !== capturedPointerId) return;
+        cleanup();
       };
 
       window.addEventListener("pointermove", onMove);
-      window.addEventListener("pointerup", onUp, { once: true });
-      window.addEventListener("pointercancel", onCancel, { once: true });
+      window.addEventListener("pointerup", onUp);
+      window.addEventListener("pointercancel", onCancel);
     });
   }
 

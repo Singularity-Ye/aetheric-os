@@ -788,6 +788,9 @@ export class PlanLedgerService {
         if (!line.trim()) continue;
         try {
           const event = JSON.parse(line) as PlanLedgerEvent;
+          if (!event || typeof event !== "object" || typeof event.event_type !== "string") {
+            continue;
+          }
           const eventIdentity = String(event.idempotency_key || event.event_id || "").trim();
           if (eventIdentity && seenEvents.has(eventIdentity)) continue;
           if (eventIdentity) seenEvents.add(eventIdentity);
@@ -988,7 +991,8 @@ export class PlanLedgerService {
         // An interrupted tail is ignored; the new complete event can still be appended safely.
       }
     }
-    await this.app.vault.append(file, `${JSON.stringify(event)}\n`);
+    const prefix = content.length > 0 && !content.endsWith("\n") ? "\n" : "";
+    await this.app.vault.append(file, `${prefix}${JSON.stringify(event)}\n`);
   }
 
   private async ensureFolder(folderPath: string): Promise<void> {

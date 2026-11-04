@@ -523,7 +523,13 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     brandText.createDiv({ cls: "aos-brand-title", text: this.plugin.settings.workbenchTitle || "Aetheric OS" });
     brandText.createDiv({ cls: "aos-brand-subtitle", text: "Agent Operations & Knowledge System" });
 
-    this.workspaceSelect = topbar.createEl("select", { cls: "aos-workspace-select" });
+    this.workspaceSelect = topbar.createEl("select", {
+      cls: "aos-workspace-select",
+      attr: {
+        title: "切换工作空间（主仓 / 副仓）",
+        "aria-label": "工作空间切换",
+      },
+    });
     for (const workspace of this.plugin.settings.workspaces) {
       this.workspaceSelect.createEl("option", { value: workspace.id, text: `${this.getWorkspaceSymbol(workspace.icon)} ${workspace.name}` });
     }

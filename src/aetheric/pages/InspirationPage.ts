@@ -446,7 +446,14 @@ export class InspirationPage {
     await this.app.vault.delete(file);
     for (const attachmentPath of attachmentPaths) {
       const attachment = this.app.vault.getAbstractFileByPath(attachmentPath);
-      if (attachment instanceof TFile) await this.app.vault.delete(attachment);
+      if (attachment instanceof TFile) {
+        try {
+          // 独占附件转入回收区，防止因反链元数据缓存滞后造成无法挽回的误杀 (P1-03)
+          await this.app.vault.trash(attachment, true);
+        } catch {
+          await this.app.vault.delete(attachment);
+        }
+      }
     }
     if (this.context.getSelectedNode()?.path === node.path) {
       this.context.setSelectedNode(null);

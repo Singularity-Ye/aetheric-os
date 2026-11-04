@@ -142,7 +142,7 @@ export class NavigationPage {
 
     // 2. 中央内容区：正文纸张阅读器 vs 未选文件落地引导页
     if (selectedNode) {
-      this.lastRenderedPath = selectedNode.path;
+      this.lastRenderedPath = null;
       void this.renderDocumentPresentation(this.cachedPageEl, selectedNode);
     } else {
       this.lastRenderedPath = null;
@@ -367,16 +367,23 @@ export class NavigationPage {
         }
       });
 
-      // 图片离线友好降级
+      // 图片离线友好降级 (DOM 纯净创建，杜绝注入漏洞)
       bodyEl.querySelectorAll("img").forEach((img) => {
         img.addEventListener("error", () => {
           img.style.display = "none";
           const fallback = document.createElement("div");
           fallback.className = "aos-img-fallback";
-          fallback.innerHTML = `<span class="fallback-icon">[图片]</span> <span>本地资源离线或尚未下载：${img.getAttribute("alt") || img.getAttribute("src") || "图片"}</span>`;
+          fallback.createSpan({ cls: "fallback-icon", text: "[图片]" });
+          const textSpan = fallback.createSpan();
+          textSpan.setText(` 本地资源离线或尚未下载：${img.getAttribute("alt") || img.getAttribute("src") || "图片"}`);
           img.parentElement?.appendChild(fallback);
         });
       });
+
+      // 异步渲染完全成功后，再更新确认的渲染路径 (解决 P1-06 竞态与虚假缓存)
+      if (currentToken === this.renderToken) {
+        this.lastRenderedPath = node.path;
+      }
 
     } catch (err) {
       if (currentToken !== this.renderToken) return;

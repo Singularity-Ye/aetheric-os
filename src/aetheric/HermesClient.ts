@@ -111,6 +111,27 @@ export class HermesClient {
     return headers;
   }
 
+  private createTimeoutSignal(timeoutMs: number, customSignal?: AbortSignal): AbortSignal {
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      controller.abort(new Error(`Hermes 请求超时（超过 ${timeoutMs}ms）`));
+    }, timeoutMs);
+
+    if (customSignal) {
+      if (customSignal.aborted) {
+        clearTimeout(timer);
+        controller.abort(customSignal.reason);
+      } else {
+        customSignal.addEventListener("abort", () => {
+          clearTimeout(timer);
+          controller.abort(customSignal.reason);
+        }, { once: true });
+      }
+    }
+
+    return controller.signal;
+  }
+
   /**
    * Check whether the local Hermes Gateway is reachable and online.
    */
@@ -124,6 +145,7 @@ export class HermesClient {
       const res = await fetch(`${this.baseUrl}/api/sessions`, {
         method: "GET",
         headers: this.getHeaders(),
+        signal: this.createTimeoutSignal(4000),
       });
       if (!res.ok) return { online: false, sessionCount: 0 };
       const data = await res.json();
@@ -143,6 +165,7 @@ export class HermesClient {
       const res = await fetch(`${this.baseUrl}/api/sessions?limit=${limit}`, {
         method: "GET",
         headers: this.getHeaders(),
+        signal: this.createTimeoutSignal(8000),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}: ${res.statusText}`);
       const data = await res.json();
@@ -164,6 +187,7 @@ export class HermesClient {
         method: "POST",
         headers: this.getHeaders(),
         body: JSON.stringify({ id: sessionId, title: sessionTitle }),
+        signal: this.createTimeoutSignal(8000),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
@@ -182,6 +206,7 @@ export class HermesClient {
       const res = await fetch(`${this.baseUrl}/api/sessions/${sessionId}/messages`, {
         method: "GET",
         headers: this.getHeaders(),
+        signal: this.createTimeoutSignal(10000),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
@@ -200,6 +225,7 @@ export class HermesClient {
       const res = await fetch(`${this.baseUrl}/api/sessions/${sessionId}`, {
         method: "DELETE",
         headers: this.getHeaders(),
+        signal: this.createTimeoutSignal(8000),
       });
       return res.ok;
     } catch (err) {
@@ -211,12 +237,13 @@ export class HermesClient {
   /**
    * Send a chat prompt to Hermes and await the agent's full turn (including tool execution).
    */
-  async sendMessage(sessionId: string, message: string): Promise<HermesChatResponse | null> {
+  async sendMessage(sessionId: string, message: string, customSignal?: AbortSignal): Promise<HermesChatResponse | null> {
     try {
       const res = await fetch(`${this.baseUrl}/api/sessions/${sessionId}/chat`, {
         method: "POST",
         headers: this.getHeaders(),
         body: JSON.stringify({ message }),
+        signal: this.createTimeoutSignal(60000, customSignal),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}: ${res.statusText}`);
       const data = await res.json();
