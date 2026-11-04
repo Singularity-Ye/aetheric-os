@@ -100,7 +100,10 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
   private contextPaneCollapsed = false;
   private indexStatus!: HTMLSpanElement;
   private commandInput!: HTMLInputElement;
-  private workspaceSelect!: HTMLSelectElement;
+  private workspacePickerContainer!: HTMLDivElement;
+  private workspaceTriggerBtn!: HTMLButtonElement;
+  private workspaceDropdownEl!: HTMLDivElement;
+  private isWorkspaceMenuOpen = false;
   private logDock: LogDock | null = null;
   private unsubscribeIndex: (() => void) | null = null;
   private unsubscribeHamasxiang: (() => void) | null = null;
@@ -515,6 +518,117 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     this.renderOverview();
   }
 
+  private renderWorkspacePicker(parent: HTMLElement): void {
+    const currentId = this.plugin.store.getSnapshot().selectedWorkspaceId;
+    const currentWorkspace = this.plugin.settings.workspaces.find(w => w.id === currentId) || this.plugin.settings.workspaces[0];
+
+    this.workspacePickerContainer = parent.createDiv({ cls: "aos-workspace-picker" });
+
+    this.workspaceTriggerBtn = this.workspacePickerContainer.createEl("button", {
+      cls: "aos-workspace-trigger",
+      attr: {
+        type: "button",
+        title: "切换工作空间（主仓 / 副仓）",
+        "aria-label": "工作空间切换",
+        "aria-haspopup": "true",
+        "aria-expanded": "false",
+      },
+    });
+
+    const triggerIcon = this.workspaceTriggerBtn.createSpan({ cls: "aos-workspace-trigger-icon" });
+    triggerIcon.textContent = this.getWorkspaceSymbol(currentWorkspace?.icon);
+
+    const triggerLabel = this.workspaceTriggerBtn.createSpan({
+      cls: "aos-workspace-trigger-label",
+      text: currentWorkspace?.name || "选择仓位",
+    });
+
+    this.workspaceTriggerBtn.createSpan({ cls: "aos-workspace-trigger-chevron", text: "▾" });
+
+    this.workspaceDropdownEl = this.workspacePickerContainer.createDiv({ cls: "aos-workspace-dropdown" });
+
+    for (const workspace of this.plugin.settings.workspaces) {
+      const isSelected = workspace.id === currentId;
+      const opt = this.workspaceDropdownEl.createDiv({
+        cls: `aos-workspace-option ${isSelected ? "is-selected" : ""}`,
+        attr: { "data-workspace-id": workspace.id },
+      });
+      const optIcon = opt.createSpan({ cls: "aos-workspace-option-icon" });
+      optIcon.textContent = this.getWorkspaceSymbol(workspace.icon);
+
+      opt.createSpan({ cls: "aos-workspace-option-name", text: workspace.name });
+
+      if (workspace.id === "hamaxiang") {
+        opt.createSpan({ cls: "aos-workspace-option-badge", text: "主仓" });
+      } else {
+        opt.createSpan({ cls: "aos-workspace-option-badge mod-sub", text: "副仓" });
+      }
+
+      if (isSelected) {
+        opt.createSpan({ cls: "aos-workspace-option-check", text: "✓" });
+      }
+
+      opt.addEventListener("click", (e) => {
+        e.stopPropagation();
+        this.closeWorkspaceMenu();
+        this.selectWorkspace(workspace.id);
+      });
+    }
+
+    this.workspaceTriggerBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      this.toggleWorkspaceMenu();
+    });
+
+    this.registerDomEvent(document, "pointerdown", (e) => {
+      if (this.isWorkspaceMenuOpen && !this.workspacePickerContainer.contains(e.target as Node)) {
+        this.closeWorkspaceMenu();
+      }
+    });
+  }
+
+  private toggleWorkspaceMenu(): void {
+    if (this.isWorkspaceMenuOpen) {
+      this.closeWorkspaceMenu();
+    } else {
+      this.openWorkspaceMenu();
+    }
+  }
+
+  private openWorkspaceMenu(): void {
+    this.isWorkspaceMenuOpen = true;
+    this.workspacePickerContainer?.addClass("is-open");
+    this.workspaceTriggerBtn?.setAttribute("aria-expanded", "true");
+  }
+
+  private closeWorkspaceMenu(): void {
+    this.isWorkspaceMenuOpen = false;
+    this.workspacePickerContainer?.removeClass("is-open");
+    this.workspaceTriggerBtn?.setAttribute("aria-expanded", "false");
+  }
+
+  private updateWorkspacePicker(workspaceId: string): void {
+    if (!this.workspacePickerContainer) return;
+    const workspace = this.plugin.settings.workspaces.find(w => w.id === workspaceId);
+    if (!workspace) return;
+    const iconEl = this.workspaceTriggerBtn.querySelector(".aos-workspace-trigger-icon");
+    if (iconEl) iconEl.textContent = this.getWorkspaceSymbol(workspace.icon);
+    const labelEl = this.workspaceTriggerBtn.querySelector(".aos-workspace-trigger-label");
+    if (labelEl) labelEl.textContent = workspace.name;
+
+    this.workspaceDropdownEl.querySelectorAll(".aos-workspace-option").forEach(el => {
+      const id = el.getAttribute("data-workspace-id");
+      const isSelected = id === workspaceId;
+      el.classList.toggle("is-selected", isSelected);
+      let check = el.querySelector(".aos-workspace-option-check");
+      if (isSelected && !check) {
+        el.createSpan({ cls: "aos-workspace-option-check", text: "✓" });
+      } else if (!isSelected && check) {
+        check.remove();
+      }
+    });
+  }
+
   private renderTopBar(): void {
     const topbar = this.root.createDiv({ cls: "aos-topbar" });
     const brand = topbar.createDiv({ cls: "aos-brand" });
@@ -523,18 +637,7 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     brandText.createDiv({ cls: "aos-brand-title", text: this.plugin.settings.workbenchTitle || "Aetheric OS" });
     brandText.createDiv({ cls: "aos-brand-subtitle", text: "Agent Operations & Knowledge System" });
 
-    this.workspaceSelect = topbar.createEl("select", {
-      cls: "aos-workspace-select",
-      attr: {
-        title: "切换工作空间（主仓 / 副仓）",
-        "aria-label": "工作空间切换",
-      },
-    });
-    for (const workspace of this.plugin.settings.workspaces) {
-      this.workspaceSelect.createEl("option", { value: workspace.id, text: `${this.getWorkspaceSymbol(workspace.icon)} ${workspace.name}` });
-    }
-    this.workspaceSelect.value = this.plugin.store.getSnapshot().selectedWorkspaceId;
-    this.workspaceSelect.addEventListener("change", () => this.selectWorkspace(this.workspaceSelect.value));
+    this.renderWorkspacePicker(topbar);
 
     const command = topbar.createDiv({ cls: "aos-command-center" });
     command.createSpan({ cls: "aos-command-icon", text: "⌕" });
@@ -1418,7 +1521,7 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
       expandedFolderPaths: folderPath ? this.getPathChain(folderPath) : [],
       searchQuery: "",
     });
-    this.workspaceSelect.value = workspaceId;
+    this.updateWorkspacePicker(workspaceId);
     this.commandInput.value = "";
     this.selectedNode = history?.selectedFilePath ? this.toNode(history.selectedFilePath) : null;
     this.activeDocumentFolderPath = undefined;

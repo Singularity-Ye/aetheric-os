@@ -42,14 +42,14 @@ export class IntelligencePage {
       const fm = file.frontmatter || {};
       const normPath = file.path.replace(/\\/g, "/");
 
-      const isWechat = normPath.includes("微信想法") || fm.source_platform === "wechat" || fm.source === "weixin-hermes" || fm.channel === "wechat";
-      const isX = normPath.includes("X情报") || fm.source_platform === "x";
+      const isWechat = normPath.includes("微信想法") || fm.source_platform === "wechat" || fm.source_platform === "weixin" || fm.source === "weixin-hermes" || fm.source === "weixin-capture-note" || fm.channel === "wechat" || fm.channel === "weixin";
+      const isX = normPath.includes("X情报") || fm.source_platform === "x" || fm.source_platform === "twitter";
       const isBili = normPath.includes("B站") || fm.source_platform === "bilibili";
       const isXhs = normPath.includes("小红书") || fm.source_platform === "xiaohongshu";
       const isDouyin = normPath.includes("抖音") || fm.source_platform === "douyin";
       const isRadar = fm.area === "radar" || fm.rail_area === "radar" || fm.type === "radar_signal" || fm.signal_level === "high" || fm.record_role === "evidence";
 
-      if (!isWechat && !isX && !isRadar) continue;
+      if (!isWechat && !isX && !isRadar && !isBili && !isXhs && !isDouyin) continue;
 
       const url = fm.url || fm.source_url || "";
       if (url && seenUrls.has(url)) continue;
@@ -63,7 +63,7 @@ export class IntelligencePage {
       else if (isDouyin) platform = "douyin";
 
       const relevant = fm.is_relevant === true || fm.relevant === true || fm.signal === "high" || fm.signal_level === "high" || isWechat || isRadar;
-      const shouldNotify = fm.should_notify === true || fm.status === "candidate" || fm.review_state === "awaiting_verification" || isWechat;
+      const shouldNotify = fm.should_notify === true || fm.status === "candidate" || fm.status === "captured" || fm.review_state === "awaiting_verification" || isWechat;
 
       inboxItems.push({
         id: `vault-inbox-${file.path}`,

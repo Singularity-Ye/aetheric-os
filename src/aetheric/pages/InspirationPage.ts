@@ -880,6 +880,18 @@ export class InspirationPage {
       animationFrame = window.requestAnimationFrame(tick);
     };
 
+    const freezeAutoScrollTemporarily = (durationMs = 900): void => {
+      isWheeling = true;
+      stop();
+      if (wheelCooldownTimer !== null) {
+        window.clearTimeout(wheelCooldownTimer);
+      }
+      wheelCooldownTimer = window.setTimeout(() => {
+        isWheeling = false;
+        wheelCooldownTimer = null;
+      }, durationMs);
+    };
+
     const update = (event: PointerEvent): void => {
       // 禁止与用户主动操作冲突：滚轮冷却期、按下按键（拖动滚动条/卡片/选中文本）、或系统开启减弱动态效果
       if (isWheeling || event.buttons !== 0 || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
@@ -887,8 +899,8 @@ export class InspirationPage {
         return;
       }
       const rect = scroller.getBoundingClientRect();
-      // 极致狭窄的边缘吸附区（仅限两端 20~36px 边界极窄槽位，彻底避免鼠标划过普通卡片时意外滑动）
-      const zone = Math.min(36, Math.max(20, Math.round(rect.width * 0.035)));
+      // 仅限两端 16~24px 极窄边界槽位，彻底避免鼠标划过普通卡片时意外滑动
+      const zone = Math.min(24, Math.max(16, Math.round(rect.width * 0.025)));
       const distanceFromLeft = event.clientX - rect.left;
       const distanceFromRight = rect.right - event.clientX;
       const nextDirection = distanceFromLeft <= zone ? -1 : distanceFromRight <= zone ? 1 : 0;
@@ -898,25 +910,28 @@ export class InspirationPage {
       if (direction === 0) stop();
     };
 
-    const onWheel = (): void => {
-      isWheeling = true;
-      stop();
-      if (wheelCooldownTimer !== null) {
-        window.clearTimeout(wheelCooldownTimer);
+    const onWheel = (e: WheelEvent): void => {
+      freezeAutoScrollTemporarily(900);
+      // 鼠标滚轮直接顺畅驱动横向滑动（将垂直滚轮与水平滚轮统一映射为横向滚动）
+      const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+      if (delta !== 0) {
+        scroller.scrollLeft += delta * 0.85;
       }
-      wheelCooldownTimer = window.setTimeout(() => {
-        isWheeling = false;
-        wheelCooldownTimer = null;
-      }, 1000);
+    };
+
+    const onScroll = (): void => {
+      // 原生拖拽滚动条或触控滑动时，立即挂起边缘自动吸附
+      freezeAutoScrollTemporarily(600);
     };
 
     const onPointerDown = (): void => {
-      stop();
+      freezeAutoScrollTemporarily(600);
     };
 
     scroller.addEventListener("pointermove", update);
     scroller.addEventListener("pointerleave", stop);
     scroller.addEventListener("pointerdown", onPointerDown);
+    scroller.addEventListener("scroll", onScroll, { passive: true });
     scroller.addEventListener("wheel", onWheel, { passive: true });
   }
 
