@@ -82,6 +82,7 @@ export class InspirationPage {
   readonly id = "inspiration";
   private containerEl: HTMLElement | null = null;
   public inspirationRecycleOpen = false;
+  public radarRailExpanded = false;
   public readonly attachInFlight = new Set<string>();
   private readonly refinementSyncInFlight = new Set<string>();
 
@@ -294,7 +295,8 @@ export class InspirationPage {
   getRailFiles(): KnowledgeNodeViewModel[] {
     const explicitCards = this.getInspirationFiles();
     const recentCandidates = this.dedupeInspirationFiles(this.getInboxCaptureCandidates());
-    const radarSignals = this.getHighValueRadarSignals().slice(0, 12);
+    const allRadarSignals = this.getHighValueRadarSignals();
+    const radarSignals = this.radarRailExpanded ? allRadarSignals : allRadarSignals.slice(0, 12);
     return this.dedupeInspirationFiles([...explicitCards, ...recentCandidates, ...radarSignals]);
   }
 
@@ -1202,6 +1204,7 @@ export class InspirationPage {
       { id: "radar", label: "信息雷达轨", icon: "radar" },
       { id: "inbox", label: "待分区轨", icon: "inbox" },
     ];
+    const allRadarTotal = this.getHighValueRadarSignals().length;
     for (const bucket of buckets) {
       const bucketFiles = files.filter(file => this.inspirationArea(file).id === bucket.id);
       const rail = railGrid.createDiv({ cls: "aos-inspiration-rail" });
@@ -1209,7 +1212,27 @@ export class InspirationPage {
       const headingIcon = heading.createSpan({ cls: "aos-inspiration-rail-icon" });
       setIcon(headingIcon, bucket.icon);
       heading.createSpan({ cls: "aos-inspiration-rail-title", text: bucket.label });
-      heading.createSpan({ cls: "aos-inspiration-rail-count", text: `${bucketFiles.length} 张` });
+      if (bucket.id === "radar" && allRadarTotal > 12) {
+        heading.createSpan({
+          cls: "aos-inspiration-rail-count",
+          text: this.radarRailExpanded ? `${bucketFiles.length} 张 (全展开)` : `${bucketFiles.length} / ${allRadarTotal} 张`,
+        });
+        const toggleBtn = heading.createEl("button", {
+          cls: "aos-rail-expand-btn",
+          text: this.radarRailExpanded ? "收起至 12 条" : `展开全部 (${allRadarTotal} 条)`,
+          attr: {
+            type: "button",
+            title: this.radarRailExpanded ? "收起信息雷达轨" : "展开全部高价值雷达情报",
+          },
+        });
+        toggleBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          this.radarRailExpanded = !this.radarRailExpanded;
+          this.context.renderMain();
+        });
+      } else {
+        heading.createSpan({ cls: "aos-inspiration-rail-count", text: `${bucketFiles.length} 张` });
+      }
       const scroller = rail.createDiv({ cls: "aos-inspiration-rail-scroller" });
       const track = scroller.createDiv({ cls: "aos-inspiration-rail-track" });
       if (bucketFiles.length === 0) {

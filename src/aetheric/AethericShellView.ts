@@ -1245,6 +1245,7 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
   }
 
   private renderIntelligence(): void {
+    this.mainPane.empty();
     const intelligencePage = new IntelligencePage({
       plugin: this.plugin,
       metric: (parent, label, value, detail) => this.metric(parent, label, value, detail),
@@ -1310,6 +1311,9 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
   private async runXWatch(): Promise<void> {
     try {
       await this.plugin.hamasxiangAdapter.runXWatch();
+      if (this.plugin.store.getSnapshot().activeModule === "intelligence") {
+        this.renderIntelligence();
+      }
       new Notice("已唤醒 X Watch");
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -1805,6 +1809,9 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
 
   private async refreshIntelligence(): Promise<void> {
     await this.plugin.hamasxiangAdapter.refresh(true);
+    if (this.plugin.store.getSnapshot().activeModule === "intelligence") {
+      this.renderIntelligence();
+    }
     new Notice("情报已刷新");
   }
 

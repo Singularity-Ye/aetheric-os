@@ -1,11 +1,11 @@
 export interface IntelligencePageContext {
   plugin: any;
   metric: (parent: HTMLElement, label: string, value: string, detail: string) => HTMLElement;
-  actionButton: (parent: HTMLElement, text: string, onClick: () => void) => HTMLElement;
+  actionButton: (parent: HTMLElement, text: string, onClick: () => void | Promise<void>) => HTMLElement;
   formatSnapshotTime: (timestamp: number) => string;
   xWatchLabel: (xWatch?: any) => string;
-  refreshIntelligence: () => void;
-  runXWatch: () => void;
+  refreshIntelligence: () => void | Promise<void>;
+  runXWatch: () => void | Promise<void>;
   openFileByPath: (path: string) => void;
   filter: "attention" | "relevant" | "all";
   setFilter: (f: "attention" | "relevant" | "all") => void;
@@ -21,8 +21,68 @@ export class IntelligencePage {
   constructor(private context: IntelligencePageContext) {}
 
   mount(parent: HTMLElement): void {
+    parent.empty();
     const snapshot = this.context.plugin.hamasxiangAdapter.getSnapshot();
-    const items = this.context.plugin.hamasxiangAdapter.getIntelligence();
+    const daemonItems = this.context.plugin.hamasxiangAdapter.getIntelligence();
+
+    // 聚合收件箱（微信想法、X情报、各平台高价值雷达信号）中的本地全量情报
+    const inboxRoot = this.context.plugin.pathResolver?.getInboxRoot?.() ?? "00_松果池（收件箱）";
+    const inboxFiles = this.context.plugin.indexService?.listFiles?.(inboxRoot) ?? [];
+
+    const seenUrls = new Set<string>();
+    const seenTitles = new Set<string>();
+    for (const d of daemonItems) {
+      if (d.url) seenUrls.add(d.url);
+      if (d.title) seenTitles.add(d.title.trim().toLowerCase());
+    }
+
+    const inboxItems: any[] = [];
+    for (const file of inboxFiles) {
+      if (file.extension?.toLowerCase() !== "md") continue;
+      const fm = file.frontmatter || {};
+      const normPath = file.path.replace(/\\/g, "/");
+
+      const isWechat = normPath.includes("微信想法") || fm.source_platform === "wechat" || fm.source === "weixin-hermes" || fm.channel === "wechat";
+      const isX = normPath.includes("X情报") || fm.source_platform === "x";
+      const isBili = normPath.includes("B站") || fm.source_platform === "bilibili";
+      const isXhs = normPath.includes("小红书") || fm.source_platform === "xiaohongshu";
+      const isDouyin = normPath.includes("抖音") || fm.source_platform === "douyin";
+      const isRadar = fm.area === "radar" || fm.rail_area === "radar" || fm.type === "radar_signal" || fm.signal_level === "high" || fm.record_role === "evidence";
+
+      if (!isWechat && !isX && !isRadar) continue;
+
+      const url = fm.url || fm.source_url || "";
+      if (url && seenUrls.has(url)) continue;
+      if (seenTitles.has(file.title.trim().toLowerCase())) continue;
+
+      let platform = "其他";
+      if (isWechat) platform = "微信";
+      else if (isX) platform = "x";
+      else if (isBili) platform = "bilibili";
+      else if (isXhs) platform = "xiaohongshu";
+      else if (isDouyin) platform = "douyin";
+
+      const relevant = fm.is_relevant === true || fm.relevant === true || fm.signal === "high" || fm.signal_level === "high" || isWechat || isRadar;
+      const shouldNotify = fm.should_notify === true || fm.status === "candidate" || fm.review_state === "awaiting_verification" || isWechat;
+
+      inboxItems.push({
+        id: `vault-inbox-${file.path}`,
+        platform,
+        title: file.title,
+        summary: fm.summary || fm.description || fm.事实摘要 || fm.入选原因 || "知识库收件箱情报",
+        url: url || undefined,
+        author: fm.author || (isWechat ? "微信速记" : undefined),
+        signalLevel: fm.signal_level || (relevant ? "high" : "medium"),
+        confidence: typeof fm.confidence === "number" ? fm.confidence : 0.95,
+        relevant,
+        shouldNotify,
+        tags: Array.isArray(file.tags) ? file.tags : [],
+        capturedAt: file.mtime || Date.now(),
+        resultPath: file.path,
+      });
+    }
+
+    const items = [...daemonItems, ...inboxItems];
     const orderedItems = [...items].sort((a: any, b: any) => {
       const attentionDelta = Number(b.shouldNotify) - Number(a.shouldNotify);
       if (attentionDelta) return attentionDelta;
@@ -46,7 +106,7 @@ export class IntelligencePage {
     const page = parent.createDiv({ cls: "aos-page aos-intelligence-page" });
     const heading = page.createDiv({ cls: "aos-page-heading" });
     heading.createDiv({ cls: "aos-page-title", text: "情报 Intelligence" });
-    heading.createDiv({ cls: "aos-page-subtitle", text: "读取 X Watch 情报流与抓取状态，事实投影到 Shell，不重复造假。" });
+    heading.createDiv({ cls: "aos-page-subtitle", text: "聚合 X Watch 监控流与收件箱（微信想法 / 雷达）情报流，统一事实投影到工作台。" });
 
     const freshness = page.createDiv({ cls: `aos-intelligence-freshness ${snapshot.online ? "is-online" : "is-offline"}` });
     freshness.createSpan({ cls: "aos-capture-health-dot" });
@@ -66,9 +126,9 @@ export class IntelligencePage {
     }
 
     const metrics = page.createDiv({ cls: "aos-metric-grid" });
-    this.context.metric(metrics, "情报条目", `${items.length}`, "GET /intelligence");
-    this.context.metric(metrics, "高相关", `${items.filter((item: any) => item.relevant).length}`, "classifier relevant");
-    this.context.metric(metrics, "需通知", `${items.filter((item: any) => item.shouldNotify).length}`, "should_notify");
+    this.context.metric(metrics, "情报条目", `${items.length}`, "Daemon + 收件箱全流");
+    this.context.metric(metrics, "高相关", `${items.filter((item: any) => item.relevant).length}`, "高价值评估命中");
+    this.context.metric(metrics, "需通知", `${items.filter((item: any) => item.shouldNotify).length}`, "待处理与关注标记");
     this.context.metric(metrics, "巡检状态", this.context.xWatchLabel(snapshot.xWatch), snapshot.online ? "Daemon 正常" : "离线回退");
 
     const actions = page.createDiv({ cls: "aos-action-row" });

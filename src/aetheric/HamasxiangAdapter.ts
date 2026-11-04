@@ -1123,7 +1123,7 @@ export class HamasxiangAdapter {
 
   private async refreshIntelligence(): Promise<void> {
     try {
-      const data = await this.fetchJson<{ items?: DaemonIntelligenceRecord[] }>("/intelligence?limit=60", 4000);
+      const data = await this.fetchJson<{ items?: DaemonIntelligenceRecord[] }>("/intelligence?limit=100", 4000);
       const items = Array.isArray(data.items) ? data.items : [];
       this.intelligence = items.map((item, index) => ({
         id: String(item.id ?? `intel-${index}`),
