@@ -852,6 +852,9 @@ export class InspirationPage {
   private attachInspirationRailAutoScroll(scroller: HTMLDivElement): void {
     let direction = 0;
     let animationFrame: number | null = null;
+    let isWheeling = false;
+    let wheelCooldownTimer: number | null = null;
+
     const stop = (): void => {
       direction = 0;
       if (animationFrame !== null) {
@@ -859,21 +862,33 @@ export class InspirationPage {
         animationFrame = null;
       }
     };
+
     const tick = (): void => {
-      if (!scroller.isConnected || direction === 0) {
+      if (!scroller.isConnected || direction === 0 || isWheeling) {
         stop();
         return;
       }
-      scroller.scrollLeft += direction * 3;
+      if (direction < 0 && scroller.scrollLeft <= 0) {
+        stop();
+        return;
+      }
+      if (direction > 0 && scroller.scrollLeft + scroller.clientWidth >= scroller.scrollWidth - 1) {
+        stop();
+        return;
+      }
+      scroller.scrollLeft += direction * 2.5;
       animationFrame = window.requestAnimationFrame(tick);
     };
+
     const update = (event: PointerEvent): void => {
-      if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+      // 禁止与用户主动操作冲突：滚轮冷却期、按下按键（拖动滚动条/卡片/选中文本）、或系统开启减弱动态效果
+      if (isWheeling || event.buttons !== 0 || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
         stop();
         return;
       }
       const rect = scroller.getBoundingClientRect();
-      const zone = Math.min(120, Math.max(56, rect.width * 0.24));
+      // 极致狭窄的边缘吸附区（仅限两端 20~36px 边界极窄槽位，彻底避免鼠标划过普通卡片时意外滑动）
+      const zone = Math.min(36, Math.max(20, Math.round(rect.width * 0.035)));
       const distanceFromLeft = event.clientX - rect.left;
       const distanceFromRight = rect.right - event.clientX;
       const nextDirection = distanceFromLeft <= zone ? -1 : distanceFromRight <= zone ? 1 : 0;
@@ -882,9 +897,27 @@ export class InspirationPage {
       if (direction !== 0 && animationFrame === null) animationFrame = window.requestAnimationFrame(tick);
       if (direction === 0) stop();
     };
+
+    const onWheel = (): void => {
+      isWheeling = true;
+      stop();
+      if (wheelCooldownTimer !== null) {
+        window.clearTimeout(wheelCooldownTimer);
+      }
+      wheelCooldownTimer = window.setTimeout(() => {
+        isWheeling = false;
+        wheelCooldownTimer = null;
+      }, 1000);
+    };
+
+    const onPointerDown = (): void => {
+      stop();
+    };
+
     scroller.addEventListener("pointermove", update);
     scroller.addEventListener("pointerleave", stop);
-    scroller.addEventListener("wheel", stop, { passive: true });
+    scroller.addEventListener("pointerdown", onPointerDown);
+    scroller.addEventListener("wheel", onWheel, { passive: true });
   }
 
   private renderInspirationCard(track: HTMLDivElement, file: KnowledgeNodeViewModel): void {
