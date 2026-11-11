@@ -33,12 +33,16 @@ export class LayoutCoordinator {
 
     if (viewType === "markdown" || viewType === "empty") {
       // openNode() owns the mask until openFile() resolves. The leaf event only
-      // makes sure the native chrome is visible and the warm sidebar is open.
+      // makes sure the native chrome is visible and the warm sidebar is open
+      // when transitioning from the Aetheric shell.
+      const fromShell = this.target === "shell";
       if (this.documentOpenTransaction === null) {
         this.activateTarget("document");
       }
       this.nativeUi.apply(false);
-      this.ensureDocumentSidebar();
+      if (fromShell) {
+        this.ensureDocumentSidebar();
+      }
       return;
     }
 
@@ -48,13 +52,16 @@ export class LayoutCoordinator {
   }
 
   beginDocumentOpen(): number | null {
+    const fromShell = this.target === "shell";
     const shouldMask = shouldMaskLayoutTransition(this.target, "document");
     const token = ++this.transaction;
     this.target = "document";
     this.documentOpenTransaction = token;
     if (shouldMask) this.ensureMask();
     this.nativeUi.apply(false);
-    this.ensureDocumentSidebar();
+    if (fromShell) {
+      this.ensureDocumentSidebar();
+    }
     return shouldMask ? token : null;
   }
 
