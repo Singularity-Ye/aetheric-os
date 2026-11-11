@@ -6117,9 +6117,76 @@ body.aetheric-os-shell-active .aos-shell.aos-hide-context-pane .aos-context-pane
 
 .aos-hermes-msg-content {
   word-break: break-word;
+  line-height: 1.65;
+  color: inherit;
+}
+.aos-hermes-msg-content > :first-child {
+  margin-top: 0 !important;
+}
+.aos-hermes-msg-content > :last-child {
+  margin-bottom: 0 !important;
 }
 .aos-hermes-msg-content p {
-  margin: 0.35em 0;
+  margin: 0.45em 0;
+  line-height: 1.65;
+}
+.aos-hermes-msg-content h1,
+.aos-hermes-msg-content h2,
+.aos-hermes-msg-content h3,
+.aos-hermes-msg-content h4,
+.aos-hermes-msg-content h5,
+.aos-hermes-msg-content h6 {
+  margin: 0.85em 0 0.35em;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--aos-ink, #2a221a);
+}
+.aos-hermes-msg-content h1 { font-size: 1.25em; border-bottom: 1px solid rgba(171, 118, 42, 0.15); padding-bottom: 4px; }
+.aos-hermes-msg-content h2 { font-size: 1.15em; border-bottom: 1px solid rgba(171, 118, 42, 0.1); padding-bottom: 3px; }
+.aos-hermes-msg-content h3 { font-size: 1.08em; }
+.aos-hermes-msg-content h4 { font-size: 1.02em; }
+.aos-hermes-msg-content ul,
+.aos-hermes-msg-content ol {
+  margin: 0.4em 0;
+  padding-left: 22px;
+}
+.aos-hermes-msg-content li {
+  margin: 0.25em 0;
+  line-height: 1.6;
+}
+.aos-hermes-msg-content li > p {
+  margin: 0;
+}
+.aos-hermes-msg-content blockquote {
+  margin: 0.6em 0;
+  padding: 6px 12px;
+  border-left: 3px solid var(--aos-gold, #a96f17);
+  background: rgba(171, 118, 42, 0.05);
+  border-radius: 0 5px 5px 0;
+  color: var(--aos-ink-muted, #685d52);
+}
+.aos-hermes-msg-content table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 0.7em 0;
+  font-size: 12px;
+  border: 1px solid rgba(171, 118, 42, 0.2);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.aos-hermes-msg-content th,
+.aos-hermes-msg-content td {
+  border: 1px solid rgba(171, 118, 42, 0.18);
+  padding: 6px 10px;
+  text-align: left;
+}
+.aos-hermes-msg-content th {
+  background: rgba(171, 118, 42, 0.09);
+  font-weight: 700;
+  color: var(--aos-ink, #2a221a);
+}
+.aos-hermes-msg-content tr:nth-child(even) {
+  background: rgba(0, 0, 0, 0.015);
 }
 .aos-hermes-msg-content pre {
   background: rgba(0, 0, 0, 0.04);
@@ -6127,6 +6194,7 @@ body.aetheric-os-shell-active .aos-shell.aos-hide-context-pane .aos-context-pane
   border-radius: 6px;
   font-size: 11.5px;
   overflow-x: auto;
+  border: 1px solid rgba(171, 118, 42, 0.12);
 }
 .aos-hermes-msg-content code {
   font-family: var(--aos-font-mono, monospace);
@@ -6134,6 +6202,36 @@ body.aetheric-os-shell-active .aos-shell.aos-hide-context-pane .aos-context-pane
   padding: 1px 4px;
   border-radius: 3px;
   font-size: 11.5px;
+}
+.aos-hermes-msg-content hr {
+  border: none;
+  border-top: 1px dashed rgba(171, 118, 42, 0.25);
+  margin: 14px 0;
+}
+.aos-hermes-msg-content .math {
+  color: inherit;
+}
+.aos-hermes-msg-content .math-inline {
+  display: inline-block;
+  vertical-align: baseline;
+  padding: 0 2px;
+}
+.aos-hermes-msg-content .math-block {
+  display: block;
+  overflow-x: auto;
+  padding: 6px 0;
+  text-align: center;
+}
+.aos-hermes-msg-content a.internal-link {
+  color: var(--aos-gold, #a96f17);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+  transition: opacity 0.15s ease;
+}
+.aos-hermes-msg-content a.internal-link:hover {
+  opacity: 0.8;
 }
 
 /* 消息动作按钮小药丸 */

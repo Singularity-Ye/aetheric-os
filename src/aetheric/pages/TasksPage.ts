@@ -1,4 +1,4 @@
-import { Notice, setIcon, TFile } from "obsidian";
+import { Component, MarkdownRenderer, Notice, setIcon, TFile } from "obsidian";
 import { HermesClient, type HermesMessage, type HermesSession } from "../HermesClient";
 import { AosUI } from "../ui/AosUI";
 import type { PlanItem } from "../PlanLedgerService";
@@ -33,6 +33,9 @@ export class TasksPage {
   private allTodayPlanItems: PlanItem[] = [];
   private recentInboxCaptures: Array<{ file: TFile; title: string; summary?: string; platform?: string; mtime: number }> = [];
   private pendingPromptPrefill: string | null = null;
+
+  /** Lifecycle component to manage Markdown render child attachments cleanly */
+  private messageComponent: Component | null = null;
 
   private containerEl!: HTMLElement;
   private messageListEl!: HTMLElement;
@@ -310,6 +313,12 @@ export class TasksPage {
       return;
     }
     this.messageListEl.empty();
+    if (this.messageComponent) {
+      this.messageComponent.unload();
+    }
+    this.messageComponent = new Component();
+    this.messageComponent.load();
+
     const loading = this.messageListEl.createDiv({
       cls: "aos-empty-hint",
       text: "正在加载会话交互...",
@@ -325,7 +334,7 @@ export class TasksPage {
     }
 
     for (const msg of this.messages) {
-      this.renderMessageBubble(this.messageListEl, msg);
+      await this.renderMessageBubble(this.messageListEl, msg);
     }
 
     // Stable auto-scroll: only snap to bottom if user has not scrolled up
@@ -367,7 +376,7 @@ export class TasksPage {
     }
   }
 
-  private renderMessageBubble(container: HTMLElement, msg: HermesMessage): void {
+  private async renderMessageBubble(container: HTMLElement, msg: HermesMessage): Promise<void> {
     const isUser = msg.role === "user";
     const bubble = container.createDiv({
       cls: isUser ? "aos-hermes-msg-user" : "aos-hermes-msg-assistant",
@@ -413,7 +422,7 @@ export class TasksPage {
 
     // Message Content with Markdown & Wikilinks parsing
     const contentEl = bubble.createDiv({ cls: "aos-hermes-msg-content" });
-    this.renderMarkdownWithWikilinks(contentEl, msg.content);
+    await this.renderMarkdownWithWikilinks(contentEl, msg.content);
 
     // Assistant Action Pills (AosUI ActionPill)
     if (!isUser && msg.content) {
@@ -730,7 +739,7 @@ ${content}
       content: text,
       timestamp: Date.now() / 1000,
     });
-    this.renderMessageBubble(this.messageListEl, this.messages[this.messages.length - 1]);
+    await this.renderMessageBubble(this.messageListEl, this.messages[this.messages.length - 1]);
     this.messageListEl.scrollTop = this.messageListEl.scrollHeight;
 
     // Show typing indicator
@@ -802,31 +811,60 @@ ${content}
   // ==========================================================================
   // Helpers & Formatting
   // ==========================================================================
-  private renderMarkdownWithWikilinks(container: HTMLElement, raw: string): void {
+  private async renderMarkdownWithWikilinks(container: HTMLElement, raw: string): Promise<void> {
     if (!raw) return;
-    const paragraphs = raw.split("\n\n");
-    for (const para of paragraphs) {
-      const p = container.createEl("p", { attr: { style: "margin: 0 0 10px; line-height: 1.65;" } });
-      const parts = para.split(/(\[\[[^\]]+\]\])/g);
-      for (const part of parts) {
-        if (part.startsWith("[[") && part.endsWith("]]")) {
-          const linkTarget = part.slice(2, -2);
-          const link = p.createEl("a", {
-            cls: "internal-link",
-            text: `[[${linkTarget}]]`,
-            attr: {
-              style:
-                "color: var(--aos-gold, #a96f17); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; cursor: pointer;",
-            },
-          });
-          link.addEventListener("click", (e) => {
-            e.preventDefault();
-            this.context.plugin.app.workspace.openLinkText(linkTarget, "");
-          });
-        } else {
-          p.createSpan({ text: part });
-        }
+    container.empty();
+    container.addClass("markdown-rendered");
+
+    const app = this.context.plugin?.app;
+    if (!app) {
+      container.setText(raw);
+      return;
+    }
+
+    const activeFile = app.workspace?.getActiveFile?.();
+    const sourcePath = activeFile && typeof (activeFile as any).path === "string" ? (activeFile as any).path : "";
+
+    try {
+      await MarkdownRenderer.render(
+        app,
+        raw,
+        container,
+        sourcePath,
+        this.messageComponent || this.context.plugin
+      );
+    } catch (err) {
+      console.warn("[TasksPage] MarkdownRenderer failed, fallback to plain text:", err);
+      container.empty();
+      container.setText(raw);
+    }
+
+    this.attachInternalLinkRouting(container);
+  }
+
+  private attachInternalLinkRouting(container: HTMLElement): void {
+    container.addEventListener("click", (e: MouseEvent) => {
+      const target = (e.target as HTMLElement)?.closest("a.internal-link") as HTMLAnchorElement | null;
+      if (!target) return;
+      const linkText = target.getAttribute("data-href") || target.getAttribute("href");
+      if (linkText) {
+        e.preventDefault();
+        e.stopPropagation();
+        const activeFile = this.context.plugin?.app?.workspace?.getActiveFile?.();
+        const sourcePath = activeFile && typeof (activeFile as any).path === "string" ? (activeFile as any).path : "";
+        this.context.plugin?.app?.workspace?.openLinkText?.(
+          linkText,
+          sourcePath,
+          e.ctrlKey || e.metaKey
+        );
       }
+    });
+  }
+
+  unmount(): void {
+    if (this.messageComponent) {
+      this.messageComponent.unload();
+      this.messageComponent = null;
     }
   }
 

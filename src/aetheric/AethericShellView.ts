@@ -302,6 +302,8 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     this.collectionPage?.dispose();
     this.collectionPage = null;
     this.schedulePage = null;
+    this.tasksPage?.unmount();
+    this.tasksPage = null;
     this.navigatorView = null;
     this.logDock?.destroy();
     this.logDock = null;
