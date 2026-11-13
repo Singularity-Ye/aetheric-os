@@ -1026,13 +1026,18 @@ button.aos-action-button:disabled:hover {
   contain: layout style;
   cursor: grab;
 }
-.aos-inspiration-rail-scroller.is-dragging {
-  cursor: grabbing;
+.aos-inspiration-rail-scroller.is-dragging,
+.aos-inspiration-rail-scroller.is-gliding {
   user-select: none;
   -webkit-user-select: none;
 }
+.aos-inspiration-rail-scroller.is-dragging,
 .aos-inspiration-rail-scroller.is-dragging * {
   cursor: grabbing !important;
+}
+.aos-inspiration-rail-scroller.is-dragging .aos-inspiration-rail-track,
+.aos-inspiration-rail-scroller.is-gliding .aos-inspiration-rail-track {
+  pointer-events: none;
 }
 .aos-inspiration-rail-scroller img,
 .aos-inspiration-rail-scroller a {
@@ -1066,7 +1071,10 @@ button.aos-action-button:disabled:hover {
 }
 .aos-inspiration-rail-scroller.is-dragging .aos-inspiration-card,
 .aos-inspiration-rail-scroller.is-dragging .aos-inspiration-card:hover,
-.aos-inspiration-rail-scroller.is-dragging .aos-inspiration-card:active {
+.aos-inspiration-rail-scroller.is-dragging .aos-inspiration-card:active,
+.aos-inspiration-rail-scroller.is-gliding .aos-inspiration-card,
+.aos-inspiration-rail-scroller.is-gliding .aos-inspiration-card:hover,
+.aos-inspiration-rail-scroller.is-gliding .aos-inspiration-card:active {
   transition: none !important;
   transform: none !important;
   box-shadow: none !important;
