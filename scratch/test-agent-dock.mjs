@@ -2,13 +2,14 @@ import fs from "node:fs";
 import assert from "node:assert/strict";
 
 const source = fs.readFileSync(new URL("../src/aetheric/AethericShellView.ts", import.meta.url), "utf8");
+const topBarSource = fs.readFileSync(new URL("../src/aetheric/ui/TopBarView.ts", import.meta.url), "utf8");
 const inspirationSource = fs.readFileSync(new URL("../src/aetheric/pages/InspirationPage.ts", import.meta.url), "utf8");
 const renderStart = source.indexOf("public renderContext(): void");
 const renderEnd = source.indexOf("private renderContextOverview", renderStart);
 const renderBlock = source.slice(renderStart, renderEnd);
-const topbarStart = source.indexOf("private renderTopBar(): void");
-const topbarEnd = source.indexOf("private renderModeRail", topbarStart);
-const topbarBlock = source.slice(topbarStart, topbarEnd);
+const topbarStart = topBarSource.indexOf("render(root: HTMLElement): void");
+const topbarEnd = topBarSource.indexOf("getIndexStatusEl(): HTMLSpanElement", topbarStart);
+const topbarBlock = topBarSource.slice(topbarStart, topbarEnd);
 const dockStart = source.indexOf("private async openGlobalAgentDock");
 const dockEnd = source.indexOf("private async renderSchedule", dockStart);
 const dockBlock = source.slice(dockStart, dockEnd);

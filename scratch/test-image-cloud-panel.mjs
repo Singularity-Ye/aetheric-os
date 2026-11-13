@@ -4,7 +4,7 @@ import fs from "node:fs";
 const panel = fs.readFileSync(new URL("../src/aetheric/pages/ImageGovernancePanel.ts", import.meta.url), "utf8");
 const service = fs.readFileSync(new URL("../src/aetheric/ImageGovernanceService.ts", import.meta.url), "utf8");
 const adapter = fs.readFileSync(new URL("../src/aetheric/HamasxiangAdapter.ts", import.meta.url), "utf8");
-const css = fs.readFileSync(new URL("../src/styles/shell.css", import.meta.url), "utf8");
+const css = fs.readFileSync(new URL("../src/styles/modules/image-governance.css", import.meta.url), "utf8");
 
 assert.ok(panel.includes("renderImageGovernancePanel"), "Image governance panel must retain renderImageGovernancePanel");
 

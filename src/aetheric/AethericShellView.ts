@@ -1,6 +1,5 @@
 import {
   ItemView,
-  Menu,
   Notice,
   TFile,
   TFolder,
@@ -10,22 +9,9 @@ import {
 } from "obsidian";
 import ScriptoriumPlugin from "../main";
 import { CompatAdapter } from "./CompatAdapter";
-import type {
-  HamasxiangAssetLinkReceipt,
-  HamasxiangCaptureReceipt,
-  HamasxiangPlatformHealthSnapshot,
-} from "./HamasxiangAdapter";
 import { InspirationPage } from "./pages/InspirationPage";
-import * as fs from "fs";
-import * as path from "path";
 import { LogDock } from "./LogDock";
-import type {
-  ImageGovernanceBatchReceipt,
-  ImageRegistrationReceipt,
-  ImageGovernanceCandidate,
-  ImageGovernanceCandidateSort,
-} from "./ImageGovernanceService";
-import type { CreatePlanItemInput, PlanItem, PlanItemKind, PlanTodaySnapshot, UpdatePlanItemPatch } from "./PlanLedgerService";
+import type { CreatePlanItemInput } from "./PlanLedgerService";
 import { OverviewPage } from "./pages/OverviewPage";
 import { AethericDiagnosticsModal } from "./pages/AethericDiagnosticsModal";
 import { NavigationPage } from "./pages/NavigationPage";
@@ -33,23 +19,19 @@ import { AtlasPage } from "./pages/AtlasPage";
 import { ContextPaneView } from "./ui/ContextPaneView";
 import { ImageGovernancePanel } from "./pages/ImageGovernancePanel";
 import { LogsPage } from "./pages/LogsPage";
-import { WorkspaceShortcutModal } from "./pages/WorkspaceShortcutModal";
-import {
-  FolderSuggestModal,
-  NoteDeleteModal,
-  NoteEditorModal,
-  type NoteEditorDraft,
-} from "./pages/NoteActionModals";
-import { renderArtifactList, renderTaskList, taskStatusLabel } from "./ui/OperationTaskViews";
+import { FolderSuggestModal } from "./pages/NoteActionModals";
+import { renderArtifactList, renderTaskList } from "./ui/OperationTaskViews";
 import { TasksPage } from "./pages/TasksPage";
 import { IntelligencePage } from "./pages/IntelligencePage";
 import { CollectionPage } from "./pages/CollectionPage";
 import { SchedulePage } from "./pages/SchedulePage";
 import { NavigatorView } from "./ui/NavigatorView";
+import { TopBarView } from "./ui/TopBarView";
+import { MODULES, ModeRailView } from "./ui/ModeRailView";
+import { NoteVaultActions } from "./ui/NoteVaultActions";
 import { moduleUsesContextPane } from "./ModuleSurfacePolicy";
 import {
   MODULE_SHORTCUT_IDS,
-  formatShortcut,
   normalizeWorkspaceShortcuts,
   shortcutMatches,
 } from "./WorkspaceKeymap";
@@ -62,11 +44,8 @@ import {
   AethericWorkspace,
   GraphScope,
   KnowledgeNodeViewModel,
-  ModuleLayoutState,
   OperationArtifact,
   OperationTask,
-  CORE_MODULES,
-  normalizeModuleLayout,
 } from "./types";
 
 export const AETHERIC_SHELL_VIEW = "aetheric-os-shell-view";
@@ -75,21 +54,7 @@ export const AETHERIC_SHELL_VIEW = "aetheric-os-shell-view";
 // host; otherwise every low-level event restarts a settled simulation.
 const KNOWLEDGE_GRAPH_REFRESH_DEBOUNCE_MS = 180;
 
-const MODULES: Array<{ id: AethericModule; label: string; icon: string }> = [
-  { id: "overview", label: "总览", icon: "layout-dashboard" },
-  { id: "schedule", label: "日程", icon: "calendar-days" },
-  { id: "navigation", label: "导航", icon: "compass" },
-  { id: "collection", label: "采集", icon: "radio-tower" },
-  { id: "tasks", label: "任务", icon: "clipboard-list" },
-  { id: "intelligence", label: "情报", icon: "chart-no-axes-combined" },
-  { id: "inspiration", label: "灵感", icon: "lightbulb" },
-  { id: "knowledge", label: "图谱", icon: "git-branch" },
-  { id: "logs", label: "日志", icon: "file-terminal" },
-];
-
 export type ContextTab = "overview" | "outline" | "relations" | "preview";
-
-
 
 export class AethericShellView extends ItemView implements AethericShellHistoryHost {
   private root!: HTMLDivElement;
@@ -99,11 +64,9 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
   private contextPane!: HTMLDivElement;
   private contextPaneCollapsed = false;
   private indexStatus!: HTMLSpanElement;
-  private commandInput!: HTMLInputElement;
-  private workspacePickerContainer!: HTMLDivElement;
-  private workspaceTriggerBtn!: HTMLButtonElement;
-  private workspaceDropdownEl!: HTMLDivElement;
-  private isWorkspaceMenuOpen = false;
+  private topBarView: TopBarView | null = null;
+  private modeRailView: ModeRailView | null = null;
+  private noteActions: NoteVaultActions | null = null;
   private logDock: LogDock | null = null;
   private unsubscribeIndex: (() => void) | null = null;
   private unsubscribeHamasxiang: (() => void) | null = null;
@@ -112,21 +75,9 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
   private intelligenceFilter: "attention" | "relevant" | "all" = "attention";
   private intelligencePlatformFilter = "all";
 
-  private getWorkspaceSymbol(icon: string | undefined | null): string {
-    if (!icon) return "◇";
-    if (icon === "frog") return "◈";
-    if (icon === "pinecone" || icon === "tree-pine") return "▲";
-    if (icon === "feather") return "✎";
-    if (icon === "book-open") return "▤";
-    if (icon === "swords") return "⚔";
-    return "◇";
-  }
-
   private contextTab: ContextTab = "overview";
   private collectionTab = "dashboard";
   private selectedNode: KnowledgeNodeViewModel | null = null;
-  private commandResults!: HTMLDivElement;
-  private commandMatches: KnowledgeNodeViewModel[] = [];
   private graphScope: GraphScope = "current-workspace";
   /** Physical folder shared by the directory map and relationship projection. */
   private graphFolderPath: string | undefined;
@@ -158,8 +109,6 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
   private get inspirationAttachInFlight(): Set<string> {
     return this.getInspirationPage().attachInFlight;
   }
-  private moduleLayoutEditing = false;
-  private draggedModule: AethericModule | null = null;
 
   constructor(leaf: WorkspaceLeaf, private plugin: ScriptoriumPlugin) {
     super(leaf);
@@ -304,6 +253,9 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     this.schedulePage = null;
     this.tasksPage?.unmount();
     this.tasksPage = null;
+    this.topBarView = null;
+    this.modeRailView = null;
+    this.noteActions = null;
     this.navigatorView = null;
     this.logDock?.destroy();
     this.logDock = null;
@@ -499,7 +451,7 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
       },
     });
     this.selectedNode = null;
-    this.commandInput.value = "";
+    this.topBarView?.clearCommandInput();
     this.renderModeRail();
     this.renderNavigator();
     this.renderMain();
@@ -520,398 +472,46 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     this.renderOverview();
   }
 
-  private renderWorkspacePicker(parent: HTMLElement): void {
-    const currentId = this.plugin.store.getSnapshot().selectedWorkspaceId;
-    const currentWorkspace = this.plugin.settings.workspaces.find(w => w.id === currentId) || this.plugin.settings.workspaces[0];
-
-    this.workspacePickerContainer = parent.createDiv({ cls: "aos-workspace-picker" });
-
-    this.workspaceTriggerBtn = this.workspacePickerContainer.createEl("button", {
-      cls: "aos-workspace-trigger",
-      attr: {
-        type: "button",
-        title: "切换工作空间（主仓 / 副仓）",
-        "aria-label": "工作空间切换",
-        "aria-haspopup": "true",
-        "aria-expanded": "false",
-      },
-    });
-
-    const triggerIcon = this.workspaceTriggerBtn.createSpan({ cls: "aos-workspace-trigger-icon" });
-    triggerIcon.textContent = this.getWorkspaceSymbol(currentWorkspace?.icon);
-
-    const triggerLabel = this.workspaceTriggerBtn.createSpan({
-      cls: "aos-workspace-trigger-label",
-      text: currentWorkspace?.name || "选择仓位",
-    });
-
-    this.workspaceTriggerBtn.createSpan({ cls: "aos-workspace-trigger-chevron", text: "▾" });
-
-    this.workspaceDropdownEl = this.workspacePickerContainer.createDiv({ cls: "aos-workspace-dropdown" });
-
-    for (const workspace of this.plugin.settings.workspaces) {
-      const isSelected = workspace.id === currentId;
-      const opt = this.workspaceDropdownEl.createDiv({
-        cls: `aos-workspace-option ${isSelected ? "is-selected" : ""}`,
-        attr: { "data-workspace-id": workspace.id },
-      });
-      const optIcon = opt.createSpan({ cls: "aos-workspace-option-icon" });
-      optIcon.textContent = this.getWorkspaceSymbol(workspace.icon);
-
-      opt.createSpan({ cls: "aos-workspace-option-name", text: workspace.name });
-
-      if (workspace.id === "hamaxiang") {
-        opt.createSpan({ cls: "aos-workspace-option-badge", text: "主仓" });
-      } else {
-        opt.createSpan({ cls: "aos-workspace-option-badge mod-sub", text: "副仓" });
-      }
-
-      if (isSelected) {
-        opt.createSpan({ cls: "aos-workspace-option-check", text: "✓" });
-      }
-
-      opt.addEventListener("click", (e) => {
-        e.stopPropagation();
-        this.closeWorkspaceMenu();
-        this.selectWorkspace(workspace.id);
-      });
-    }
-
-    this.workspaceTriggerBtn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      this.toggleWorkspaceMenu();
-    });
-
-    this.registerDomEvent(document, "pointerdown", (e) => {
-      if (this.isWorkspaceMenuOpen && !this.workspacePickerContainer.contains(e.target as Node)) {
-        this.closeWorkspaceMenu();
-      }
-    });
-  }
-
-  private toggleWorkspaceMenu(): void {
-    if (this.isWorkspaceMenuOpen) {
-      this.closeWorkspaceMenu();
-    } else {
-      this.openWorkspaceMenu();
-    }
-  }
-
-  private openWorkspaceMenu(): void {
-    this.isWorkspaceMenuOpen = true;
-    this.workspacePickerContainer?.addClass("is-open");
-    this.workspaceTriggerBtn?.setAttribute("aria-expanded", "true");
-  }
-
-  private closeWorkspaceMenu(): void {
-    this.isWorkspaceMenuOpen = false;
-    this.workspacePickerContainer?.removeClass("is-open");
-    this.workspaceTriggerBtn?.setAttribute("aria-expanded", "false");
-  }
-
-  private updateWorkspacePicker(workspaceId: string): void {
-    if (!this.workspacePickerContainer) return;
-    const workspace = this.plugin.settings.workspaces.find(w => w.id === workspaceId);
-    if (!workspace) return;
-    const iconEl = this.workspaceTriggerBtn.querySelector(".aos-workspace-trigger-icon");
-    if (iconEl) iconEl.textContent = this.getWorkspaceSymbol(workspace.icon);
-    const labelEl = this.workspaceTriggerBtn.querySelector(".aos-workspace-trigger-label");
-    if (labelEl) labelEl.textContent = workspace.name;
-
-    this.workspaceDropdownEl.querySelectorAll(".aos-workspace-option").forEach(el => {
-      const id = el.getAttribute("data-workspace-id");
-      const isSelected = id === workspaceId;
-      el.classList.toggle("is-selected", isSelected);
-      let check = el.querySelector(".aos-workspace-option-check");
-      if (isSelected && !check) {
-        el.createSpan({ cls: "aos-workspace-option-check", text: "✓" });
-      } else if (!isSelected && check) {
-        check.remove();
-      }
-    });
-  }
-
   private renderTopBar(): void {
-    const topbar = this.root.createDiv({ cls: "aos-topbar" });
-    const brand = topbar.createDiv({ cls: "aos-brand" });
-    brand.createSpan({ cls: "aos-brand-mark", text: "♜" });
-    const brandText = brand.createDiv();
-    brandText.createDiv({ cls: "aos-brand-title", text: this.plugin.settings.workbenchTitle || "Aetheric OS" });
-    brandText.createDiv({ cls: "aos-brand-subtitle", text: "Agent Operations & Knowledge System" });
-
-    this.renderWorkspacePicker(topbar);
-
-    const command = topbar.createDiv({ cls: "aos-command-center" });
-    command.createSpan({ cls: "aos-command-icon", text: "⌕" });
-    this.commandInput = command.createEl("input", {
-      cls: "aos-command-input",
-      attr: { placeholder: "搜索 / > 命令 / @ Agent / / Skill / # 范围" },
-    });
-    this.commandInput.addEventListener("input", () => this.handleCommandInput());
-    this.commandInput.addEventListener("keydown", event => {
-      if (event.key === "Escape") this.hideCommandResults();
-      if (event.key === "Enter") {
-        const value = this.commandInput.value.trim();
-        if (this.commandMatches.length && value && !/^[>@/#]/.test(value)) this.chooseCommandNode(this.commandMatches[0]);
-        else this.executeCommandCenter(value);
-      }
-    });
-    const syntax = command.createDiv({ cls: "aos-command-syntax" });
-    for (const token of [">命令", "@Agent", "/Skill", "#范围"]) syntax.createSpan({ text: token });
-    this.commandResults = command.createDiv({ cls: "aos-command-results is-hidden" });
-    this.registerDomEvent(document, "pointerdown", event => {
-      if (!command.contains(event.target as Node)) this.hideCommandResults();
-    });
-
-    const status = topbar.createDiv({ cls: "aos-system-status" });
-    status.createSpan({ cls: "aos-status-dot" });
-    status.createSpan({ text: "在线" });
-    this.indexStatus = status.createSpan({ cls: "aos-index-status" });
-
-    const actions = topbar.createDiv({ cls: "aos-topbar-actions" });
-    const agentButton = actions.createEl("button", {
-      cls: "aos-topbar-button aos-global-agent-button",
-      attr: {
-        type: "button",
-        "aria-label": "打开全局蛤蟆祥 Agent",
-        title: "打开当前选中笔记与 Copilot；未选中笔记时打开空白页和文件目录",
+    this.topBarView = new TopBarView({
+      plugin: this.plugin,
+      registerDomEvent: (el, type, cb) => this.registerDomEvent(el, type, cb),
+      switchModule: module => this.switchModule(module),
+      selectWorkspace: workspaceId => this.selectWorkspace(workspaceId),
+      selectFolder: folderPath => this.selectFolder(folderPath),
+      selectNode: node => this.selectNode(node),
+      openGlobalAgentDock: () => this.openGlobalAgentDock(),
+      executeSearchQuery: query => {
+        this.switchModule("navigation");
+        this.plugin.store.patch({ searchQuery: query }, false);
+        this.renderNavigation();
       },
     });
-    const agentIcon = agentButton.createSpan({ cls: "aos-topbar-button-icon" });
-    setIcon(agentIcon, "bot");
-    agentButton.createSpan({ cls: "aos-topbar-button-label", text: "Agent" });
-    agentButton.addEventListener("click", () => void this.openGlobalAgentDock());
+    this.topBarView.render(this.root);
+    this.indexStatus = this.topBarView.getIndexStatusEl();
+  }
 
-    const nativeButton = actions.createEl("button", {
-      cls: "aos-topbar-button",
-      attr: { type: "button", title: "切换天工台外观与 Obsidian 原生界面" },
-    });
-    const nativeIcon = nativeButton.createSpan({ cls: "aos-topbar-button-icon" });
-    const nativeLabel = nativeButton.createSpan({ cls: "aos-topbar-button-label" });
-    const updateNativeButton = (applied: boolean): void => {
-      nativeIcon.empty();
-      setIcon(nativeIcon, applied ? "eye" : "eye-off");
-      nativeLabel.setText(applied ? "恢复原生界面" : "隐藏原生界面");
-      nativeButton.setAttribute("aria-label", applied ? "恢复原生界面" : "隐藏原生界面");
-      nativeButton.classList.toggle("is-applied", applied);
-    };
-    updateNativeButton(this.plugin.nativeUi.isApplied());
-    nativeButton.addEventListener("click", () => void this.plugin.toggleNativeUi().then(applied => {
-      updateNativeButton(applied);
-    }));
+  private getModeRailView(): ModeRailView {
+    if (!this.modeRailView) {
+      this.modeRailView = new ModeRailView({
+        app: this.app,
+        plugin: this.plugin,
+        container: this.modeRail,
+        switchModule: module => this.switchModule(module),
+        getInspirationRecycleCount: () => this.getInspirationPage().getInspirationRecycleFiles().length,
+        isInspirationRecycleOpen: () => this.inspirationRecycleOpen,
+        openInspirationRecycleBin: () => this.getInspirationPage().openRecycleBin(),
+        onHiddenActiveModule: () => {
+          this.renderMain();
+          this.renderContext();
+        },
+      });
+    }
+    return this.modeRailView;
   }
 
   private renderModeRail(): void {
-    this.modeRail.empty();
-    const state = this.plugin.store.getSnapshot();
-    const layout = normalizeModuleLayout(state.moduleLayout);
-    const active = state.activeModule;
-    this.modeRail.classList.toggle("is-editing", this.moduleLayoutEditing);
-
-    const modulesById = new Map(MODULES.map(module => [module.id, module]));
-    const visibleModules = this.getVisibleModuleOrder(layout);
-    const shortcutSettings = normalizeWorkspaceShortcuts(this.plugin.settings.workspaceShortcuts);
-    for (const id of visibleModules) {
-      const module = modulesById.get(id);
-      if (!module) continue;
-      const item = this.modeRail.createDiv({ cls: "aos-mode-item" });
-      item.dataset.moduleId = module.id;
-      item.draggable = this.moduleLayoutEditing;
-      item.classList.toggle("is-dragging", this.draggedModule === module.id);
-
-      const button = item.createEl("button", { cls: "aos-mode-button" });
-      button.classList.toggle("is-active", module.id === active);
-      const shortcut = shortcutSettings[MODULE_SHORTCUT_IDS[module.id]];
-      const tooltip = shortcut ? `${module.label} · ${formatShortcut(shortcut)}` : module.label;
-      button.setAttribute("aria-label", this.moduleLayoutEditing ? `${tooltip} · 拖动排序` : tooltip);
-      button.setAttribute("data-tooltip-position", "right");
-      if (shortcut) button.setAttribute("aria-keyshortcuts", shortcut);
-      if (this.moduleLayoutEditing) {
-        const handle = button.createSpan({ cls: "aos-mode-drag-handle", text: "⋮⋮" });
-        handle.setAttribute("aria-hidden", "true");
-      }
-      const icon = button.createSpan({ cls: "aos-mode-icon" });
-      setIcon(icon, module.icon);
-      button.createSpan({ cls: "aos-mode-label", text: module.label });
-      button.addEventListener("click", () => this.switchModule(module.id));
-
-      if (this.moduleLayoutEditing && !CORE_MODULES.includes(module.id)) {
-        const hide = item.createEl("button", {
-          cls: "aos-mode-action",
-          attr: { "aria-label": `隐藏${module.label}`, title: `隐藏${module.label}` },
-        });
-        setIcon(hide, "eye-off");
-        hide.addEventListener("click", event => {
-          event.preventDefault();
-          event.stopPropagation();
-          this.setModuleHidden(module.id, true);
-        });
-      }
-
-      if (this.moduleLayoutEditing) this.bindModuleDrag(item, module.id);
-    }
-    const recycleFiles = this.getInspirationPage().getInspirationRecycleFiles();
-    const recycleItem = this.modeRail.createDiv({ cls: "aos-mode-item aos-mode-recycle-item" });
-    const recycleButton = recycleItem.createEl("button", {
-      cls: "aos-mode-button aos-mode-recycle-button",
-      attr: {
-        "aria-label": `回收站 · ${recycleFiles.length} 条已回收灵感`,
-        "data-tooltip-position": "right",
-        title: "打开工作台回收站；可恢复或彻底删除已回收灵感",
-      },
-    });
-    recycleButton.classList.toggle("is-active", this.inspirationRecycleOpen);
-    const recycleIcon = recycleButton.createSpan({ cls: "aos-mode-icon" });
-    setIcon(recycleIcon, "trash-2");
-    recycleButton.createSpan({ cls: "aos-mode-label", text: recycleFiles.length ? `回收站 ${recycleFiles.length}` : "回收站" });
-    recycleButton.addEventListener("click", () => this.getInspirationPage().openRecycleBin());
-    const spacer = this.modeRail.createDiv({ cls: "aos-mode-spacer" });
-    spacer.setAttribute("aria-hidden", "true");
-    if (this.moduleLayoutEditing) {
-      const editHint = this.modeRail.createDiv({ cls: "aos-mode-edit-hint", text: "拖动排序 · 隐藏模块" });
-      editHint.setAttribute("aria-live", "polite");
-      const restore = this.modeRail.createEl("button", {
-        cls: "aos-mode-button aos-mode-edit-button",
-        attr: { title: "恢复隐藏模块" },
-      });
-      const restoreIcon = restore.createSpan({ cls: "aos-mode-icon" });
-      setIcon(restoreIcon, "eye");
-      restore.createSpan({ cls: "aos-mode-label", text: layout.hidden.length ? `恢复 (${layout.hidden.length})` : "无隐藏" });
-      restore.disabled = layout.hidden.length === 0;
-      restore.addEventListener("click", event => this.openRestoreMenu(event, layout.hidden));
-
-      const reset = this.modeRail.createEl("button", {
-        cls: "aos-mode-button aos-mode-edit-button",
-        attr: { title: "恢复默认顺序并显示全部模块" },
-      });
-      const resetIcon = reset.createSpan({ cls: "aos-mode-icon" });
-      setIcon(resetIcon, "rotate-ccw");
-      reset.createSpan({ cls: "aos-mode-label", text: "默认" });
-      reset.addEventListener("click", () => this.resetModuleLayout());
-    }
-    const shortcutHelp = this.modeRail.createEl("button", {
-      cls: "aos-mode-button aos-mode-shortcut-help",
-      attr: { title: "查看工作台快捷键说明" },
-    });
-    const shortcutIcon = shortcutHelp.createSpan({ cls: "aos-mode-icon" });
-    setIcon(shortcutIcon, "keyboard");
-    shortcutHelp.createSpan({ cls: "aos-mode-label", text: "快捷键" });
-    shortcutHelp.addEventListener("click", () => {
-      new WorkspaceShortcutModal(this.app, this.plugin, () => this.renderModeRail()).open();
-    });
-    const settings = this.modeRail.createEl("button", { cls: "aos-mode-button aos-mode-settings-button" });
-    const icon = settings.createSpan({ cls: "aos-mode-icon" });
-    setIcon(icon, this.moduleLayoutEditing ? "check" : "settings-2");
-    settings.createSpan({ cls: "aos-mode-label", text: this.moduleLayoutEditing ? "完成" : "编辑布局" });
-    settings.setAttribute("aria-label", this.moduleLayoutEditing ? "完成布局编辑" : "编辑左侧模块布局");
-    settings.addEventListener("click", () => {
-      this.moduleLayoutEditing = !this.moduleLayoutEditing;
-      this.draggedModule = null;
-      this.renderModeRail();
-    });
-  }
-
-  private getVisibleModuleOrder(layout = normalizeModuleLayout(this.plugin.store.getSnapshot().moduleLayout)): AethericModule[] {
-    return layout.order.filter(id => !layout.hidden.includes(id));
-  }
-
-  private bindModuleDrag(item: HTMLDivElement, module: AethericModule): void {
-    item.addEventListener("dragstart", event => {
-      if (!this.moduleLayoutEditing) return;
-      this.draggedModule = module;
-      item.classList.add("is-dragging");
-      const dragEvent = event as DragEvent;
-      if (dragEvent.dataTransfer) {
-        dragEvent.dataTransfer.effectAllowed = "move";
-        dragEvent.dataTransfer.setData("text/plain", module);
-      }
-    });
-    item.addEventListener("dragover", event => {
-      if (!this.moduleLayoutEditing || !this.draggedModule || this.draggedModule === module) return;
-      event.preventDefault();
-      const rect = item.getBoundingClientRect();
-      item.classList.toggle("is-drop-before", (event as DragEvent).clientY < rect.top + rect.height / 2);
-      item.classList.toggle("is-drop-after", (event as DragEvent).clientY >= rect.top + rect.height / 2);
-    });
-    item.addEventListener("dragleave", () => {
-      item.classList.remove("is-drop-before", "is-drop-after");
-    });
-    item.addEventListener("drop", event => {
-      if (!this.moduleLayoutEditing || !this.draggedModule || this.draggedModule === module) return;
-      event.preventDefault();
-      const rect = item.getBoundingClientRect();
-      const after = (event as DragEvent).clientY >= rect.top + rect.height / 2;
-      this.reorderModule(this.draggedModule, module, after);
-      this.clearModuleDragState();
-    });
-    item.addEventListener("dragend", () => this.clearModuleDragState());
-  }
-
-  private clearModuleDragState(): void {
-    this.draggedModule = null;
-    this.modeRail.querySelectorAll(".aos-mode-item").forEach(element => {
-      element.classList.remove("is-dragging", "is-drop-before", "is-drop-after");
-    });
-  }
-
-  private updateModuleLayout(mutator: (layout: ModuleLayoutState) => ModuleLayoutState): void {
-    const next = normalizeModuleLayout(mutator(normalizeModuleLayout(this.plugin.store.getSnapshot().moduleLayout)));
-    this.plugin.store.patch({ moduleLayout: next });
-    this.renderModeRail();
-  }
-
-  private reorderModule(source: AethericModule, target: AethericModule, after: boolean): void {
-    this.updateModuleLayout(layout => {
-      const order = layout.order.filter(id => id !== source);
-      const targetIndex = order.indexOf(target);
-      if (targetIndex < 0) order.push(source);
-      else order.splice(targetIndex + (after ? 1 : 0), 0, source);
-      return { ...layout, order };
-    });
-  }
-
-  private setModuleHidden(module: AethericModule, hidden: boolean): void {
-    if (CORE_MODULES.includes(module)) {
-      new Notice("总览与导航是工作台锚点，不能隐藏");
-      return;
-    }
-    const active = this.plugin.store.getSnapshot().activeModule;
-    this.updateModuleLayout(layout => ({
-      ...layout,
-      hidden: hidden ? [...layout.hidden, module] : layout.hidden.filter(id => id !== module),
-    }));
-    if (hidden && active === module) {
-      this.plugin.store.patch({ activeModule: "overview" });
-      this.renderMain();
-      this.renderContext();
-    }
-  }
-
-  private openRestoreMenu(event: MouseEvent, hidden: AethericModule[]): void {
-    if (!hidden.length) return;
-    const menu = new Menu();
-    for (const moduleId of hidden) {
-      const module = MODULES.find(candidate => candidate.id === moduleId);
-      if (!module) continue;
-      menu.addItem(item => item
-        .setTitle(`恢复 ${module.label}`)
-        .setIcon(module.icon)
-        .onClick(() => this.setModuleHidden(module.id, false)));
-    }
-    menu.addSeparator();
-    menu.addItem(item => item.setTitle("恢复全部模块").setIcon("eye").onClick(() => this.resetModuleLayout()));
-    menu.showAtMouseEvent(event);
-  }
-
-  private resetModuleLayout(): void {
-    this.plugin.store.patch({
-      moduleLayout: normalizeModuleLayout({
-        order: MODULES.map(module => module.id),
-        hidden: [],
-      }),
-    });
-    this.renderModeRail();
-    new Notice("左侧模块布局已恢复默认");
+    this.getModeRailView().render();
   }
 
   private renderNavigator(): void {
@@ -1174,100 +774,33 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     this.navigationPage?.updateNavigationContextToggleBtn();
   }
 
+  private getNoteActions(): NoteVaultActions {
+    if (!this.noteActions) {
+      this.noteActions = new NoteVaultActions({
+        app: this.app,
+        plugin: this.plugin,
+        getSelectedFolderPath: () => this.plugin.store.getSnapshot().selectedFolderPath,
+        getFallbackRootPath: () => this.getWorkspace()?.rootPaths[0] || "",
+        getSelectedNodePath: () => this.selectedNode?.path ?? null,
+        clearSelectedNode: () => { this.selectedNode = null; },
+        toNode: path => this.toNode(path),
+        setSelectedNode: node => { this.selectedNode = node; },
+        refreshAfterMutation: () => {
+          this.renderNavigator();
+          this.renderMain();
+          this.renderContext();
+        },
+      });
+    }
+    return this.noteActions;
+  }
+
   private async openNoteEditorModal(node?: KnowledgeNodeViewModel): Promise<void> {
-    if (node && node.extension.toLowerCase() !== "md") {
-      new Notice("当前节点不是 Markdown 笔记，暂不提供全文编辑。");
-      return;
-    }
-    const state = this.plugin.store.getSnapshot();
-    const defaultFolder = node?.parentPath || state.selectedFolderPath || this.getWorkspace()?.rootPaths[0] || "";
-    const defaultPath = node?.path || normalizePath(`${defaultFolder}/未命名笔记.md`);
-    let content = node
-      ? ""
-      : ["---", "title: \"未命名笔记\"", "tags: []", "---", "", "# 未命名笔记", "", "在这里开始记录。", ""].join("\n");
-    if (node) {
-      const file = this.app.vault.getAbstractFileByPath(node.path);
-      if (!(file instanceof TFile)) {
-        new Notice(`笔记不存在：${node.path}`);
-        return;
-      }
-      try {
-        content = await this.app.vault.cachedRead(file);
-      } catch (error) {
-        new Notice(`读取笔记失败：${error instanceof Error ? error.message : String(error)}`);
-        return;
-      }
-    }
-    new NoteEditorModal(this.app, {
-      mode: node ? "edit" : "create",
-      path: defaultPath,
-      content,
-      onSubmit: draft => this.saveNoteDraft(draft, node?.path ?? null),
-    }).open();
-  }
-
-  private normalizeNoteDraftPath(rawPath: string, originalPath: string | null): string {
-    const trimmed = normalizePath(rawPath.trim());
-    if (!trimmed || trimmed.includes("\0") || trimmed.startsWith("/") || /^[a-z]:[\\/]/i.test(trimmed)) {
-      throw new Error("笔记路径必须是 Vault 内的相对路径");
-    }
-    const parts = trimmed.split("/").filter(Boolean);
-    if (parts.some(part => part === "..")) throw new Error("笔记路径不能跳出 Vault");
-    if (!trimmed.toLowerCase().endsWith(".md")) throw new Error("笔记路径必须以 .md 结尾");
-    if (originalPath && normalizePath(originalPath) !== trimmed) throw new Error("编辑时不允许修改原笔记路径");
-    return trimmed;
-  }
-
-  private async saveNoteDraft(draft: NoteEditorDraft, originalPath: string | null): Promise<void> {
-    const notePath = this.normalizeNoteDraftPath(draft.path, originalPath);
-    const content = draft.content.replace(/^\uFEFF/, "");
-    if (!content.trim()) throw new Error("笔记正文不能为空");
-    const existing = this.app.vault.getAbstractFileByPath(notePath);
-    if (originalPath) {
-      if (!(existing instanceof TFile)) throw new Error("原笔记已不存在，请刷新导航后重试");
-      await this.app.vault.modify(existing, content);
-      new Notice(`笔记已更新：${notePath}`);
-    } else {
-      if (existing) throw new Error(`目标已存在：${notePath}；请改名后再新建，避免覆盖原文`);
-      const parent = notePath.includes("/") ? notePath.slice(0, notePath.lastIndexOf("/")) : "";
-      if (parent) await this.ensureVaultFolder(parent);
-      await this.app.vault.create(notePath, content);
-      new Notice(`笔记已新建：${notePath}`);
-    }
-    this.plugin.logBus.append("success", "vault.note", `${originalPath ? "updated" : "created"}: ${notePath}`);
-    await new Promise(resolve => window.setTimeout(resolve, 140));
-    const nextNode = this.toNode(notePath);
-    if (nextNode) {
-      this.selectedNode = nextNode;
-      this.plugin.store.patch({ selectedFilePath: notePath });
-    }
-    this.renderNavigator();
-    this.renderMain();
-    this.renderContext();
+    await this.getNoteActions().openNoteEditorModal(node);
   }
 
   private openNoteDeleteModal(node: KnowledgeNodeViewModel): void {
-    if (node.extension.toLowerCase() !== "md") {
-      new Notice("当前节点不是 Markdown 笔记，暂不提供移入回收站操作。");
-      return;
-    }
-    new NoteDeleteModal(this.app, node.title, () => this.deleteNote(node)).open();
-  }
-
-  private async deleteNote(node: KnowledgeNodeViewModel): Promise<void> {
-    const file = this.app.vault.getAbstractFileByPath(node.path);
-    if (!(file instanceof TFile)) throw new Error("笔记已不存在，请刷新导航");
-    await this.app.vault.trash(file, true);
-    if (this.selectedNode?.path === node.path) {
-      this.selectedNode = null;
-      this.plugin.store.patch({ selectedFilePath: null });
-    }
-    this.plugin.logBus.append("info", "vault.note", `trashed: ${node.path}`);
-    new Notice(`已移入系统回收站：${node.title}`);
-    await new Promise(resolve => window.setTimeout(resolve, 140));
-    this.renderNavigator();
-    this.renderMain();
-    this.renderContext();
+    this.getNoteActions().openNoteDeleteModal(node);
   }
 
   private getContextPaneView(): ContextPaneView {
@@ -1405,7 +938,7 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
       return;
     }
 
-    for (const module of this.getVisibleModuleOrder()) {
+    for (const module of this.getModeRailView().getVisibleModuleOrder()) {
       if (!shortcutMatches(event, shortcuts[MODULE_SHORTCUT_IDS[module]])) continue;
       consume();
       if (module !== activeModule) this.switchModule(module);
@@ -1444,24 +977,6 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     if (!value) return "—";
     const date = new Date(value);
     return Number.isNaN(date.getTime()) ? "—" : date.toLocaleTimeString("zh-CN", { hour12: false });
-  }
-
-  private taskStatusLabel(status: OperationTask["status"] | string): string {
-    const labels: Record<string, string> = {
-      online: "在线",
-      offline: "离线",
-      queued: "排队中",
-      running: "抓取中",
-      awaiting_sync: "等待同步",
-      insufficient_evidence: "证据不足",
-      blocked: "被阻塞",
-      success: "已完成",
-      failed: "失败",
-      interrupted: "被 Daemon 重启打断",
-      idle: "待命",
-      unknown: "未知",
-    };
-    return labels[status] ?? status;
   }
 
   private renderPlannedModule(module: AethericModule): void {
@@ -1523,8 +1038,8 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
       expandedFolderPaths: folderPath ? this.getPathChain(folderPath) : [],
       searchQuery: "",
     });
-    this.updateWorkspacePicker(workspaceId);
-    this.commandInput.value = "";
+    this.topBarView?.updateWorkspacePicker(workspaceId);
+    this.topBarView?.clearCommandInput();
     this.selectedNode = history?.selectedFilePath ? this.toNode(history.selectedFilePath) : null;
     this.activeDocumentFolderPath = undefined;
     this.captureActiveDocumentFolder(this.app.workspace.getActiveFile());
@@ -1533,109 +1048,6 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     this.renderContext();
     this.plugin.logBus.append("info", "workspace.switch", `工作域切换：${workspace.name}`);
     if (pushHistory) this.recordHistoryState(true);
-  }
-
-  private handleCommandInput(): void {
-    const value = this.commandInput.value.trim();
-    this.commandMatches = [];
-    if (!value) {
-      this.hideCommandResults();
-      return;
-    }
-    if (value.startsWith(">")) {
-      const needle = value.slice(1).trim();
-      const commands = [
-        ["总览", "切换到系统总览", () => this.switchModule("overview")],
-        ["导航", "打开知识节点导航", () => this.switchModule("navigation")],
-        ["灵感", "打开灵感收件箱", () => this.switchModule("inspiration")],
-        ["图谱", "打开上下文动态图谱", () => this.switchModule("knowledge")],
-        [this.plugin.nativeUi.isApplied() ? "恢复原生界面" : "隐藏原生界面", "切换 Obsidian 原生外观", () => void this.plugin.toggleNativeUi()],
-      ] as Array<[string, string, () => void]>;
-      this.showCommandItems(commands.filter(item => !needle || item[0].includes(needle)).map(([primary, secondary, action]) => ({ primary, secondary, action })));
-      return;
-    }
-    if (value.startsWith("#")) {
-      const needle = value.slice(1).trim().toLocaleLowerCase("zh-CN");
-      this.showCommandItems(this.plugin.settings.workspaces
-        .filter(workspace => !needle || workspace.name.toLocaleLowerCase("zh-CN").includes(needle))
-        .map(workspace => ({ primary: `${this.getWorkspaceSymbol(workspace.icon)} ${workspace.name}`, secondary: "切换工作域", action: () => this.selectWorkspace(workspace.id) })));
-      return;
-    }
-    if (value.startsWith("@")) {
-      this.showCommandItems([{ primary: "Agent 路由尚未接入", secondary: "不会虚构 Agent 执行；当前可在蛤蟆祥控制台使用现有能力", action: () => this.switchModule("tasks") }]);
-      return;
-    }
-    if (value.startsWith("/")) {
-      this.showCommandItems([{ primary: "Skill 路由尚未接入", secondary: "统一任务契约完成后在此列出真实 Skill", action: () => new Notice("当前没有已接入的 Aetheric Skill") }]);
-      return;
-    }
-    this.commandMatches = this.plugin.indexService.search(value, null, "", "vault").slice(0, 8);
-    this.showCommandItems(this.commandMatches.map(node => ({
-      primary: node.title,
-      secondary: `${node.parentPath || "Vault"}${node.tags.length ? ` · ${node.tags.slice(0, 2).join(" ")}` : ""}`,
-      action: () => this.chooseCommandNode(node),
-    })));
-  }
-
-  private showCommandItems(items: Array<{ primary: string; secondary: string; action: () => void }>): void {
-    this.commandResults.empty();
-    this.commandResults.classList.remove("is-hidden");
-    if (!items.length) {
-      this.commandResults.createDiv({ cls: "aos-command-empty", text: "没有匹配结果" });
-      return;
-    }
-    for (const item of items) {
-      const button = this.commandResults.createEl("button", { cls: "aos-command-result" });
-      button.createSpan({ cls: "aos-command-result-title", text: item.primary });
-      button.createSpan({ cls: "aos-command-result-meta", text: item.secondary });
-      button.addEventListener("click", () => {
-        this.hideCommandResults();
-        item.action();
-      });
-    }
-  }
-
-  private hideCommandResults(): void {
-    this.commandResults?.classList.add("is-hidden");
-  }
-
-  private chooseCommandNode(node: KnowledgeNodeViewModel): void {
-    this.hideCommandResults();
-    this.selectFolder(node.parentPath);
-    this.selectNode(node);
-  }
-
-  private executeCommandCenter(raw: string): void {
-    const value = raw.trim();
-    if (!value) return;
-    if (value.startsWith(">")) {
-      const command = value.slice(1).trim();
-      if (command.includes("总览")) this.switchModule("overview");
-      else if (command.includes("导航")) this.switchModule("navigation");
-      else if (command.includes("图谱")) this.switchModule("knowledge");
-      else if (command.includes("恢复") || command.includes("隐藏")) void this.plugin.toggleNativeUi();
-      else new Notice(`未找到 Aetheric 命令：${command}`);
-      return;
-    }
-    if (value.startsWith("#")) {
-      const scope = value.slice(1).trim().toLocaleLowerCase("zh-CN");
-      const workspace = this.plugin.settings.workspaces.find(item => item.name.toLocaleLowerCase("zh-CN").includes(scope));
-      if (workspace) this.selectWorkspace(workspace.id);
-      else new Notice(`未找到工作域：${scope}`);
-      return;
-    }
-    if (value.startsWith("@")) {
-      new Notice("Agent 路由将在 Agent 工作页接入；当前不会虚构执行任务");
-      return;
-    }
-    if (value.startsWith("/")) {
-      new Notice("Skill 路由将在 Agent 工作页接入");
-      return;
-    }
-    this.switchModule("navigation");
-    this.plugin.store.patch({ searchQuery: value }, false);
-    this.renderNavigation();
-    this.hideCommandResults();
   }
 
   private selectNode(node: KnowledgeNodeViewModel, pushHistory = true): void {
@@ -2019,24 +1431,7 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
   }
 
   private openFileByPath(path: string): void {
-    const file = this.app.vault.getAbstractFileByPath(path);
-    if (file instanceof TFile) {
-      const leaf = this.app.workspace.getLeaf(false);
-      void leaf.openFile(file);
-    } else {
-      new Notice(`文件不存在: ${path}`);
-    }
-  }
-
-  private async ensureVaultFolder(folderPath: string): Promise<void> {
-    const parts = normalizePath(folderPath).split("/").filter(Boolean);
-    let current = "";
-    for (const part of parts) {
-      current = current ? `${current}/${part}` : part;
-      const existing = this.app.vault.getAbstractFileByPath(current);
-      if (!existing) await this.app.vault.createFolder(current);
-      else if (!(existing instanceof TFolder)) throw new Error(`目标路径不是目录: ${current}`);
-    }
+    this.getNoteActions().openFileByPath(path);
   }
 
   private async addInspiration(text: string, metadata: { sourceNotePath?: string; area?: string } = {}): Promise<void> {

@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 
-const view = fs.readFileSync(new URL("../src/aetheric/AethericShellView.ts", import.meta.url), "utf8");
+const modeRail = fs.readFileSync(new URL("../src/aetheric/ui/ModeRailView.ts", import.meta.url), "utf8");
 const adapter = fs.readFileSync(new URL("../src/aetheric/HamasxiangAdapter.ts", import.meta.url), "utf8");
 const inspiration = fs.readFileSync(new URL("../src/aetheric/pages/InspirationPage.ts", import.meta.url), "utf8");
 const modals = fs.readFileSync(new URL("../src/aetheric/pages/InspirationModals.ts", import.meta.url), "utf8");
 
-assert.match(view, /aos-mode-recycle-button/);
+assert.match(modeRail, /aos-mode-recycle-button/);
 assert.match(inspiration, /renderInspirationRecycleBinPage/);
 assert.match(inspiration, /待恢复 \/ 彻底删除/);
 assert.match(inspiration, /已归档灵感/);
