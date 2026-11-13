@@ -2,13 +2,33 @@ import {
   App,
   Notice,
   TFile,
-  TFolder,
   normalizePath,
   setIcon,
 } from "obsidian";
 import type { KnowledgeNodeViewModel } from "../types";
 import type { HamasxiangRefinementReceipt } from "../HamasxiangAdapter";
 import { buildInspirationDecision } from "../InspirationDecisionPolicy";
+import { ensureVaultFolder } from "../VaultFsUtils";
+import { attachHorizontalDragScroll } from "../ui/DragScrollHelper";
+import { InspirationRecycleService } from "../services/InspirationRecycleService";
+import {
+  buildInspirationPrompt as formatInspirationPrompt,
+  collectInspirationMedia,
+  getFrontmatterText,
+  getFrontmatterValue,
+  getInspirationCapturedTime,
+  getInspirationDate,
+  getInspirationDisplayTitle,
+  getInspirationFreshness,
+  getInspirationSourceUrl,
+  getInspirationStatus,
+  getInspirationSummary,
+  getInspirationValue,
+  normalizeInspirationMediaRef as parseInspirationMediaRef,
+  resolveInspirationMediaSrc as resolveVaultInspirationMediaSrc,
+  type InspirationMediaRef,
+  type InspirationMediaViewModel,
+} from "../InspirationMetadata";
 import {
   buildInspirationRefinementProjection,
   copyInspirationRefinementFields,
@@ -31,6 +51,8 @@ import {
   PermanentNoteDeleteModal,
 } from "./InspirationModals";
 
+export type { InspirationMediaRef, InspirationMediaViewModel };
+
 export const INBOX_ROOT_PATH = "00_松果池（收件箱）";
 export const INSPIRATION_INBOX_PATH = `${INBOX_ROOT_PATH}/微信想法`;
 export const INSPIRATION_RECYCLE_BIN_PATH = `${INBOX_ROOT_PATH}/00_残卷回收站`;
@@ -45,18 +67,6 @@ export const INBOX_SOURCE_LABELS: Record<string, { id: string; label: string; ic
   "大众点评": { id: "dianping", label: "大众点评", icon: "map-pin" },
   "其他": { id: "other", label: "其他网页", icon: "globe-2" },
 };
-
-export interface InspirationMediaRef {
-  value: string;
-  remote: boolean;
-  localPath?: string;
-  alt?: string;
-}
-
-export interface InspirationMediaViewModel {
-  refs: InspirationMediaRef[];
-  cover: InspirationMediaRef | null;
-}
 
 export interface InspirationPageContext {
   openNode: (file: KnowledgeNodeViewModel) => Promise<void>;
@@ -85,12 +95,27 @@ export class InspirationPage {
   public radarRailExpanded = false;
   public readonly attachInFlight = new Set<string>();
   private readonly refinementSyncInFlight = new Set<string>();
+  private readonly recycleService: InspirationRecycleService;
 
   constructor(
     private app: App,
     private plugin: any,
     private context: InspirationPageContext,
-  ) {}
+  ) {
+    this.recycleService = new InspirationRecycleService({
+      app: this.app,
+      plugin: this.plugin,
+      getInboxRoot: () => this.inboxRoot,
+      getRecycleBinRoot: () => this.recycleBinRoot,
+      getSelectedNodePath: () => this.context.getSelectedNode()?.path ?? null,
+      clearSelectedNode: () => this.context.setSelectedNode(null),
+      refreshAfterChange: () => {
+        this.context.renderNavigator();
+        this.context.renderMain();
+        this.context.renderContext();
+      },
+    });
+  }
 
   mount(container: HTMLElement): void {
     this.containerEl = container;
@@ -144,8 +169,7 @@ export class InspirationPage {
   }
 
   isInspirationRecycleBinPath(path: string): boolean {
-    const normalized = normalizePath(path);
-    return normalized === this.recycleBinRoot || normalized.startsWith(`${this.recycleBinRoot}/`);
+    return this.recycleService.isRecycleBinPath(path);
   }
 
   getInspirationRecycleFiles(): KnowledgeNodeViewModel[] {
@@ -156,35 +180,11 @@ export class InspirationPage {
   }
 
   knownBacklinkPaths(file: TFile): string[] {
-    const resolvedLinks = this.app.metadataCache.resolvedLinks;
-    return Object.entries(resolvedLinks)
-      .filter(([sourcePath, destinations]) => sourcePath !== file.path && (destinations[file.path] ?? 0) > 0)
-      .map(([sourcePath]) => sourcePath)
-      .sort((a, b) => a.localeCompare(b, "zh-CN"));
+    return this.recycleService.knownBacklinkPaths(file);
   }
 
   permanentDeletionPreflight(file: TFile): PermanentDeletionPreflight {
-    const cache = this.app.metadataCache.getFileCache(file);
-    const attachmentPaths = new Set<string>();
-    for (const reference of [...(cache?.embeds ?? []), ...(cache?.frontmatterLinks ?? [])]) {
-      const target = this.app.metadataCache.getFirstLinkpathDest(reference.link, file.path);
-      if (target && target.extension.toLowerCase() !== "md") attachmentPaths.add(target.path);
-    }
-    const attachments = [...attachmentPaths]
-      .map(pathValue => this.app.vault.getAbstractFileByPath(pathValue))
-      .filter((candidate): candidate is TFile => candidate instanceof TFile)
-      .map(attachment => ({
-        path: attachment.path,
-        name: attachment.name,
-        backlinks: this.knownBacklinkPaths(attachment),
-      }))
-      .sort((a, b) => a.path.localeCompare(b.path, "zh-CN"));
-    return {
-      backlinks: this.knownBacklinkPaths(file),
-      exclusiveAttachments: attachments.filter(attachment => attachment.backlinks.length === 0
-        || (attachment.backlinks.length === 1 && attachment.backlinks[0] === file.path)),
-      sharedAttachments: attachments.filter(attachment => attachment.backlinks.some(backlink => backlink !== file.path)),
-    };
+    return this.recycleService.permanentDeletionPreflight(file);
   }
 
   isInspirationCard(file: KnowledgeNodeViewModel): boolean {
@@ -376,52 +376,11 @@ export class InspirationPage {
   }
 
   async moveInspirationToRecycleBin(node: KnowledgeNodeViewModel): Promise<void> {
-    const file = this.app.vault.getAbstractFileByPath(node.path);
-    if (!(file instanceof TFile)) throw new Error("灵感笔记已不存在，请刷新后重试");
-    if (!file.path.startsWith(`${this.inboxRoot}/`) || this.isInspirationRecycleBinPath(file.path)) {
-      throw new Error("只有收件箱中的灵感笔记可以移入工作台回收站");
-    }
-    if (this.frontmatterText(node, "refinement_status") === "refining") {
-      throw new Error("整理任务正在执行，请等待它结束后再移入回收站");
-    }
-    const relativePath = file.path.slice(`${this.inboxRoot}/`.length);
-    const destination = normalizePath(`${this.recycleBinRoot}/${relativePath}`);
-    if (this.app.vault.getAbstractFileByPath(destination)) {
-      throw new Error(`回收站中已存在同路径笔记：${destination}`);
-    }
-    const parent = destination.includes("/") ? destination.slice(0, destination.lastIndexOf("/")) : "";
-    if (parent) await this.ensureVaultFolder(parent);
-    await this.app.vault.rename(file, destination);
-    if (this.context.getSelectedNode()?.path === node.path) {
-      this.context.setSelectedNode(null);
-      this.plugin.store.patch({ selectedFilePath: null });
-    }
-    this.plugin.logBus.append("info", "inspiration.recycle", `moved: ${node.path} -> ${destination}`);
-    new Notice(`已移入工作台回收站：${node.title}`);
-    await new Promise(resolve => window.setTimeout(resolve, 140));
-    this.context.renderNavigator();
-    this.context.renderMain();
-    this.context.renderContext();
+    await this.recycleService.moveToRecycleBin(node);
   }
 
   async restoreInspirationFromRecycleBin(node: KnowledgeNodeViewModel): Promise<void> {
-    const file = this.app.vault.getAbstractFileByPath(node.path);
-    if (!(file instanceof TFile)) throw new Error("回收站笔记已不存在，请刷新后重试");
-    const prefix = `${this.recycleBinRoot}/`;
-    if (!file.path.startsWith(prefix)) throw new Error("这不是工作台回收站中的灵感笔记");
-    const destination = normalizePath(`${this.inboxRoot}/${file.path.slice(prefix.length)}`);
-    if (this.app.vault.getAbstractFileByPath(destination)) {
-      throw new Error(`原位置已存在同名笔记，拒绝覆盖：${destination}`);
-    }
-    const parent = destination.includes("/") ? destination.slice(0, destination.lastIndexOf("/")) : "";
-    if (parent) await this.ensureVaultFolder(parent);
-    await this.app.vault.rename(file, destination);
-    this.plugin.logBus.append("info", "inspiration.recycle", `restored: ${node.path} -> ${destination}`);
-    new Notice(`已恢复到原收件箱路径：${node.title}`);
-    await new Promise(resolve => window.setTimeout(resolve, 140));
-    this.context.renderNavigator();
-    this.context.renderMain();
-    this.context.renderContext();
+    await this.recycleService.restoreFromRecycleBin(node);
   }
 
   openPermanentDeleteModal(node: KnowledgeNodeViewModel): void {
@@ -439,34 +398,7 @@ export class InspirationPage {
   }
 
   async permanentlyDeleteInspiration(node: KnowledgeNodeViewModel, requestedAttachmentPaths: readonly string[]): Promise<void> {
-    const file = this.app.vault.getAbstractFileByPath(node.path);
-    if (!(file instanceof TFile)) throw new Error("回收站笔记已不存在，请刷新后重试");
-    if (!this.isInspirationRecycleBinPath(file.path)) throw new Error("彻底删除只允许在工作台回收站内进行");
-    const latestPreflight = this.permanentDeletionPreflight(file);
-    const safeAttachmentPaths = new Set(latestPreflight.exclusiveAttachments.map(attachment => attachment.path));
-    const attachmentPaths = [...new Set(requestedAttachmentPaths)].filter(pathValue => safeAttachmentPaths.has(pathValue));
-    await this.app.vault.delete(file);
-    for (const attachmentPath of attachmentPaths) {
-      const attachment = this.app.vault.getAbstractFileByPath(attachmentPath);
-      if (attachment instanceof TFile) {
-        try {
-          // 独占附件转入回收区，防止因反链元数据缓存滞后造成无法挽回的误杀 (P1-03)
-          await this.app.vault.trash(attachment, true);
-        } catch {
-          await this.app.vault.delete(attachment);
-        }
-      }
-    }
-    if (this.context.getSelectedNode()?.path === node.path) {
-      this.context.setSelectedNode(null);
-      this.plugin.store.patch({ selectedFilePath: null });
-    }
-    this.plugin.logBus.append("info", "inspiration.recycle", `permanently deleted: ${node.path}; exclusive attachments deleted: ${attachmentPaths.length}`);
-    new Notice(`已彻底删除：${node.title}${attachmentPaths.length ? `；已清理 ${attachmentPaths.length} 个独占附件` : ""}`);
-    await new Promise(resolve => window.setTimeout(resolve, 140));
-    this.context.renderNavigator();
-    this.context.renderMain();
-    this.context.renderContext();
+    await this.recycleService.permanentlyDelete(node, requestedAttachmentPaths);
   }
 
   async submitInspirationRefinement(file: KnowledgeNodeViewModel): Promise<boolean> {
@@ -598,175 +530,39 @@ export class InspirationPage {
   }
 
   frontmatterText(file: KnowledgeNodeViewModel, key: string): string {
-    const value = file.frontmatter[key];
-    if (typeof value === "string" || typeof value === "number") return String(value);
-    return "";
+    return getFrontmatterText(file, key);
   }
 
   frontmatterValue(file: KnowledgeNodeViewModel, key: string): unknown {
-    return file.frontmatter[key];
+    return getFrontmatterValue(file, key);
   }
 
   normalizeInspirationMediaRef(value: unknown): InspirationMediaRef | null {
-    const normalizeString = (candidate: unknown): { value: string; remote: boolean } | null => {
-      if (typeof candidate !== "string") return null;
-      const text = candidate.trim().replace(/^!?\[\[/, "").replace(/\]\]$/, "").split("|")[0].trim();
-      if (!text || text.includes("\0")) return null;
-      if (/^https?:\/\//i.test(text)) return { value: text, remote: true };
-      if (/^(?:[a-z]:[\\/]|[\\/]{1,2})/i.test(text)) return null;
-      const pathValue = normalizePath(text.replace(/^\.\//, ""));
-      return pathValue ? { value: pathValue, remote: false } : null;
-    };
-
-    if (typeof value === "string") {
-      const normalized = normalizeString(value);
-      return normalized ? { ...normalized } : null;
-    }
-    if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-
-    const record = value as Record<string, unknown>;
-    const localCandidate = ["local_path", "localPath", "path"].map(key => record[key]).find(Boolean);
-    const remoteCandidate = ["url", "src", "currentSrc", "urlDefault", "urlPre", "url_pre", "original", "originalUrl"]
-      .map(key => record[key])
-      .find(Boolean);
-    const local = normalizeString(localCandidate);
-    const remote = normalizeString(remoteCandidate);
-    const selected = remote?.remote ? remote : local;
-    if (!selected) return null;
-    const alt = typeof record.alt === "string" ? record.alt.trim() : typeof record.title === "string" ? record.title.trim() : "";
-    return {
-      value: selected.value,
-      remote: selected.remote,
-      localPath: local && !local.remote ? local.value : undefined,
-      alt: alt || undefined,
-    };
+    return parseInspirationMediaRef(value);
   }
 
   inspirationMedia(file: KnowledgeNodeViewModel): InspirationMediaViewModel {
-    const frontmatter = file.frontmatter as Record<string, unknown>;
-    const refs: InspirationMediaRef[] = [];
-    const coverRefs: InspirationMediaRef[] = [];
-    const seen = new Set<string>();
-    const addRef = (value: unknown, cover = false): void => {
-      if (Array.isArray(value)) {
-        value.forEach(item => addRef(item, cover));
-        return;
-      }
-      const ref = this.normalizeInspirationMediaRef(value);
-      if (!ref) return;
-      const key = `${ref.remote ? "remote" : "vault"}:${ref.value}:${ref.localPath ?? ""}`;
-      if (!seen.has(key)) {
-        seen.add(key);
-        refs.push(ref);
-      }
-      if (cover && !coverRefs.some(item => `${item.remote}:${item.value}` === `${ref.remote}:${ref.value}`)) coverRefs.push(ref);
-    };
-    const readPacket = (packet: unknown): void => {
-      if (!packet || typeof packet !== "object" || Array.isArray(packet)) return;
-      const record = packet as Record<string, unknown>;
-      for (const key of ["cover_image", "coverImage", "cover"]) addRef(record[key], true);
-      for (const key of ["images", "image_list", "imageList"]) addRef(record[key]);
-      readPacket(record.media);
-    };
-
-    for (const key of ["cover_image", "coverImage", "cover"]) addRef(this.frontmatterValue(file, key), true);
-    for (const key of ["images", "image_list", "imageList"]) addRef(this.frontmatterValue(file, key));
-    for (const key of ["evidence_packet", "evidencePacket", "evidence"]) readPacket(frontmatter[key]);
-    readPacket(frontmatter.media);
-
-    const abstract = this.app.vault.getAbstractFileByPath(file.path);
-    if (abstract instanceof TFile) {
-      const cache = this.app.metadataCache.getFileCache(abstract);
-      for (const embed of cache?.embeds ?? []) {
-        if (typeof embed.link === "string") addRef(embed.link);
-      }
-    }
-
-    return { refs, cover: coverRefs[0] ?? refs[0] ?? null };
+    return collectInspirationMedia(this.app, file);
   }
 
   resolveInspirationMediaSrc(file: KnowledgeNodeViewModel, ref: InspirationMediaRef): string | null {
-    const rawPaths = (ref.remote ? [ref.value, ref.localPath] : [ref.localPath, ref.value])
-      .filter((value): value is string => Boolean(value));
-    const parentPath = file.path.includes("/") ? file.path.slice(0, file.path.lastIndexOf("/")) : "";
-    for (const rawPath of rawPaths) {
-      const normalized = normalizePath(rawPath);
-      const candidates = [
-        parentPath ? normalizePath(`${parentPath}/${normalized}`) : normalized,
-        normalized,
-      ];
-      for (const candidate of candidates) {
-        const abstract = this.app.vault.getAbstractFileByPath(candidate);
-        if (abstract instanceof TFile) return this.app.vault.getResourcePath(abstract);
-      }
-    }
-    return ref.remote ? ref.value : null;
+    return resolveVaultInspirationMediaSrc(this.app, file, ref);
   }
 
   inspirationSourceUrl(file: KnowledgeNodeViewModel): string {
-    for (const key of ["source_url", "sourceUrl", "url", "canonical_url", "canonicalUrl"]) {
-      const value = this.frontmatterText(file, key).trim();
-      if (/^https?:\/\//i.test(value)) return value;
-    }
-    return "";
+    return getInspirationSourceUrl(file);
   }
 
   inspirationStatus(file: KnowledgeNodeViewModel): { label: string; className: string } {
-    const refinementStatus = this.frontmatterText(file, "refinement_status");
-    const legacyStatus = this.frontmatterText(file, "status") || file.lifecycleStatus || "captured";
-    const reviewState = this.frontmatterText(file, "review_state");
-    if (reviewState === "historical") return { label: "历史资料", className: "is-captured" };
-    if (reviewState === "duplicate") return { label: "来源证据", className: "is-captured" };
-    if (!["archived", "refined", "reviewed", "scheduled"].includes(legacyStatus)
-      && !["refined", "refining", "failed", "blocked", "interrupted"].includes(refinementStatus)) {
-      if (reviewState === "awaiting_execution") return { label: "待落实", className: "is-pending" };
-      if (reviewState === "awaiting_verification") return { label: "待复核", className: "is-pending" };
-    }
-    const status = legacyStatus === "archived"
-      ? "archived"
-      : ["refined", "refining", "failed", "blocked", "interrupted"].includes(refinementStatus)
-        ? refinementStatus
-        : legacyStatus;
-    const labels: Record<string, string> = {
-      captured: "已捕获",
-      candidate: "待整理",
-      refining: "整理中",
-      refined: "已整理",
-      failed: "整理失败",
-      blocked: "整理受阻",
-      interrupted: "整理中断",
-      scheduled: "已挂接计划",
-      archived: "已归档",
-      pending: "待整理",
-      reviewed: "已整理",
-      draft_pending_confirm: "待确认",
-      synced: "已入库",
-      captured_local_ack_pending: "同步待确认",
-      bridge_queued_local_captured: "本机已接收",
-    };
-    const className = ["failed", "blocked", "interrupted"].includes(status)
-      ? "is-failed"
-      : status === "archived"
-      ? "is-captured"
-      : ["candidate", "refining", "pending", "captured"].includes(status)
-      ? "is-pending"
-      : ["refined", "scheduled", "reviewed", "synced"].includes(status)
-      ? "is-synced"
-      : "is-captured";
-    return { label: labels[status] ?? status, className };
+    return getInspirationStatus(file);
   }
 
   inspirationCapturedTime(file: KnowledgeNodeViewModel): number {
-    const value = this.frontmatterText(file, "captured_at") || this.frontmatterText(file, "created_at");
-    const stamp = value ? Date.parse(value) : NaN;
-    return Number.isFinite(stamp) ? stamp : file.mtime;
+    return getInspirationCapturedTime(file);
   }
 
   inspirationDate(file: KnowledgeNodeViewModel): string {
-    const capturedAt = this.frontmatterText(file, "captured_at") || this.frontmatterText(file, "created_at");
-    const date = capturedAt ? new Date(capturedAt) : new Date(file.mtime);
-    if (Number.isNaN(date.getTime())) return "时间未知";
-    return date.toLocaleString("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+    return getInspirationDate(file);
   }
 
   inspirationArea(file: KnowledgeNodeViewModel): { id: string; label: string; icon: string } {
@@ -782,46 +578,19 @@ export class InspirationPage {
   }
 
   inspirationFreshness(file: KnowledgeNodeViewModel): { label: string; className: string } {
-    const explicit = this.frontmatterText(file, "freshness").toLowerCase();
-    if (explicit === "hot" || explicit === "fresh" || explicit === "新鲜") return { label: "新鲜", className: "is-fresh" };
-    if (explicit === "warm" || explicit === "recent" || explicit === "近期") return { label: "近期", className: "is-recent" };
-    if (explicit === "evergreen" || explicit === "常青") return { label: "常青", className: "is-evergreen" };
-    if (explicit === "expired" || explicit === "stale" || explicit === "过期") return { label: "过期", className: "is-expired" };
-    const capturedAt = this.frontmatterText(file, "captured_at") || this.frontmatterText(file, "created_at");
-    const date = capturedAt ? new Date(capturedAt) : new Date(file.mtime);
-    const ageDays = Number.isFinite(date.getTime()) ? Math.max(0, (Date.now() - date.getTime()) / 86400000) : Infinity;
-    if (ageDays <= 3) return { label: "新鲜", className: "is-fresh" };
-    if (ageDays <= 14) return { label: "近期", className: "is-recent" };
-    return { label: "沉淀", className: "is-evergreen" };
+    return getInspirationFreshness(file);
   }
 
   inspirationValue(file: KnowledgeNodeViewModel): string {
-    const raw = this.frontmatterText(file, "value_score") || this.frontmatterText(file, "priority");
-    const score = Number(raw);
-    return Number.isFinite(score) && raw.trim() ? `价值 ${score}` : "价值未评估";
+    return getInspirationValue(file);
   }
 
   inspirationSummary(file: KnowledgeNodeViewModel): string {
-    for (const key of ["summary", "excerpt", "preview", "description"]) {
-      const value = this.frontmatterText(file, key).replace(/\s+/g, " ").trim();
-      if (value) return value.slice(0, 92);
-    }
-    const source = this.frontmatterText(file, "source");
-    return source ? `来源：${source}` : "点击打开来源笔记，继续补充这张灵感卡";
+    return getInspirationSummary(file);
   }
 
   inspirationDisplayTitle(file: KnowledgeNodeViewModel): string {
-    const generic = /^(?:x\s*情报|x\s*动态|@?[\w.-]+\s+x\s*动态)$/iu;
-    for (const key of ["title_zh", "topic_title", "title"]) {
-      const value = this.frontmatterText(file, key).replace(/\s+/g, " ").trim();
-      if (value && !generic.test(value)) return value;
-    }
-    if (file.title && !generic.test(file.title.trim())) return file.title;
-    const summary = this.inspirationSummary(file).replace(/\s+/g, " ").trim();
-    if (summary && !summary.startsWith("来源：") && !summary.startsWith("点击打开")) {
-      return summary.slice(0, 56).replace(/[，。；;:,：\s]+$/u, "");
-    }
-    return file.basename;
+    return getInspirationDisplayTitle(file);
   }
 
   private appendInspirationActionContent(target: HTMLElement, label: string, icon: string): void {
@@ -847,177 +616,6 @@ export class InspirationPage {
     setIcon(iconSlot, icon);
     button.createSpan({ cls: "aos-workbench-action-label", text: label });
     return button;
-  }
-
-  private attachInspirationRailDragScroll(scroller: HTMLDivElement): void {
-    const DRAG_THRESHOLD_PX = 5;
-    const VELOCITY_WINDOW_MS = 100;
-    const RELEASE_PAUSE_CUTOFF_MS = 85;
-    const MIN_GLIDE_VELOCITY = 0.08;
-    const MAX_GLIDE_VELOCITY = 3.2;
-    const STOP_VELOCITY = 0.025;
-    const FRICTION_PER_FRAME = 0.925;
-
-    let activePointerId: number | null = null;
-    let startX = 0;
-    let startY = 0;
-    let startScrollLeft = 0;
-    let pendingScrollLeft = 0;
-    let isDragging = false;
-    let hasDragged = false;
-    let suppressClickUntil = 0;
-
-    let samples: Array<{ x: number; t: number }> = [];
-    let velocity = 0;
-    let dragRafId: number | null = null;
-    let momentumRafId: number | null = null;
-
-    const cancelAnimations = (): void => {
-      if (dragRafId !== null) {
-        cancelAnimationFrame(dragRafId);
-        dragRafId = null;
-      }
-      if (momentumRafId !== null) {
-        cancelAnimationFrame(momentumRafId);
-        momentumRafId = null;
-      }
-      scroller.classList.remove("is-gliding");
-    };
-
-    const maxScrollLeft = (): number => Math.max(0, scroller.scrollWidth - scroller.clientWidth);
-    const clampScrollLeft = (value: number): number => Math.min(maxScrollLeft(), Math.max(0, value));
-
-    const flushPendingScroll = (): void => {
-      dragRafId = null;
-      scroller.scrollLeft = clampScrollLeft(pendingScrollLeft);
-    };
-
-    const computeReleaseVelocity = (now: number): number => {
-      if (samples.length < 2) return 0;
-      const latest = samples[samples.length - 1];
-      if (now - latest.t > RELEASE_PAUSE_CUTOFF_MS) return 0;
-      const oldest = samples[0];
-      const dt = latest.t - oldest.t;
-      if (dt < 8) return 0;
-      return Math.max(-MAX_GLIDE_VELOCITY, Math.min(MAX_GLIDE_VELOCITY, (oldest.x - latest.x) / dt));
-    };
-
-    const startMomentum = (): void => {
-      let virtualScrollLeft = scroller.scrollLeft;
-      let prevFrameTime = performance.now();
-      scroller.classList.add("is-gliding");
-      const step = (now: number): void => {
-        if (!scroller.isConnected) {
-          scroller.classList.remove("is-gliding");
-          momentumRafId = null;
-          return;
-        }
-        const dt = Math.min(34, Math.max(1, now - prevFrameTime));
-        prevFrameTime = now;
-        virtualScrollLeft = clampScrollLeft(virtualScrollLeft + velocity * dt);
-        const hitEdge = (virtualScrollLeft <= 0 && velocity < 0) || (virtualScrollLeft >= maxScrollLeft() && velocity > 0);
-        scroller.scrollLeft = virtualScrollLeft;
-        velocity *= Math.pow(FRICTION_PER_FRAME, dt / 16.667);
-        if (hitEdge || Math.abs(velocity) < STOP_VELOCITY) {
-          velocity = 0;
-          scroller.classList.remove("is-gliding");
-          momentumRafId = null;
-          return;
-        }
-        momentumRafId = requestAnimationFrame(step);
-      };
-      momentumRafId = requestAnimationFrame(step);
-    };
-
-    const finishDrag = (e: PointerEvent): void => {
-      if (activePointerId !== e.pointerId) return;
-      activePointerId = null;
-      if (scroller.hasPointerCapture?.(e.pointerId)) {
-        try {
-          scroller.releasePointerCapture(e.pointerId);
-        } catch {
-          // 释放指针捕获失败时安全忽略
-        }
-      }
-      scroller.classList.remove("is-dragging");
-      if (hasDragged) {
-        suppressClickUntil = performance.now() + 120;
-        if (dragRafId !== null) {
-          cancelAnimationFrame(dragRafId);
-          flushPendingScroll();
-        }
-        velocity = computeReleaseVelocity(performance.now());
-        if (Math.abs(velocity) >= MIN_GLIDE_VELOCITY) {
-          startMomentum();
-        } else {
-          velocity = 0;
-        }
-      }
-      samples = [];
-      isDragging = false;
-      hasDragged = false;
-    };
-
-    scroller.addEventListener("pointerdown", (e: PointerEvent) => {
-      if (e.pointerType && e.pointerType !== "mouse") return;
-      if (e.button !== 0) return;
-      const target = e.target as Element | null;
-      if (target?.closest?.("button, a, summary, input, textarea, select")) return;
-
-      cancelAnimations();
-      velocity = 0;
-      activePointerId = e.pointerId;
-      startX = e.clientX;
-      startY = e.clientY;
-      samples = [{ x: e.clientX, t: performance.now() }];
-      startScrollLeft = scroller.scrollLeft;
-      pendingScrollLeft = startScrollLeft;
-      isDragging = true;
-      hasDragged = false;
-    });
-
-    scroller.addEventListener("pointermove", (e: PointerEvent) => {
-      if (!isDragging || activePointerId !== e.pointerId) return;
-      if (scroller.scrollWidth <= scroller.clientWidth) return;
-
-      const dxTotal = e.clientX - startX;
-      const dyTotal = e.clientY - startY;
-      if (!hasDragged) {
-        if (Math.hypot(dxTotal, dyTotal) < DRAG_THRESHOLD_PX) return;
-        if (Math.abs(dyTotal) > Math.abs(dxTotal) * 1.4 && Math.abs(dxTotal) < 12) {
-          activePointerId = null;
-          isDragging = false;
-          samples = [];
-          return;
-        }
-        hasDragged = true;
-        scroller.classList.add("is-dragging");
-        scroller.setPointerCapture?.(e.pointerId);
-      }
-
-      const now = performance.now();
-      samples.push({ x: e.clientX, t: now });
-      while (samples.length > 2 && now - samples[0].t > VELOCITY_WINDOW_MS) {
-        samples.shift();
-      }
-
-      pendingScrollLeft = startScrollLeft - dxTotal;
-      if (dragRafId === null) {
-        dragRafId = requestAnimationFrame(flushPendingScroll);
-      }
-    });
-
-    scroller.addEventListener("pointerup", finishDrag);
-    scroller.addEventListener("pointercancel", finishDrag);
-    scroller.addEventListener("dragstart", (e: DragEvent) => {
-      e.preventDefault();
-    });
-    scroller.addEventListener("click", (e: MouseEvent) => {
-      if (performance.now() <= suppressClickUntil) {
-        e.preventDefault();
-        e.stopPropagation();
-      }
-    }, { capture: true });
   }
 
   private renderInspirationCard(track: HTMLDivElement, file: KnowledgeNodeViewModel): void {
@@ -1373,7 +971,7 @@ export class InspirationPage {
       } else {
         bucketFiles.sort((a, b) => this.inspirationCapturedTime(b) - this.inspirationCapturedTime(a)).forEach(file => this.renderInspirationCard(track, file));
       }
-      this.attachInspirationRailDragScroll(scroller);
+      attachHorizontalDragScroll(scroller);
     }
   }
 
@@ -1637,18 +1235,7 @@ export class InspirationPage {
   }
 
   buildInspirationPrompt(file: KnowledgeNodeViewModel): string {
-    return [
-      "请整理当前上下文中的这条收件箱素材，作为 Aetheric OS 的灵感卡处理。",
-      `来源笔记：${file.path}`,
-      "先不要改写、移动、覆盖或删除原始卷宗，也不要直接创建正式笔记。请在当前对话输出：",
-      "1. 一句话核心；",
-      "2. 3–7 条高密度事实或方法；",
-      "3. 可迁移到我的项目/写作/生活的灵感；",
-      "4. 建议归入的领域与关键词；",
-      "5. 是否值得深化为正式笔记，以及推荐落点；",
-      "6. 一个可排入日程的最小下一步。",
-      "如果素材价值很低或已经过时，请明确标记并给出归档建议。等我说“落库”后，再按工作台流程写入。",
-    ].join("\n");
+    return formatInspirationPrompt(file);
   }
 
   async addInspiration(text: string, metadata: { sourceNotePath?: string; area?: string } = {}): Promise<void> {
@@ -1659,7 +1246,7 @@ export class InspirationPage {
     const dateStamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getDate()).padStart(2, "0")}-${String(now.getHours()).padStart(2, "0")}${String(now.getMinutes()).padStart(2, "0")}${String(now.getSeconds()).padStart(2, "0")}${String(now.getMilliseconds()).padStart(3, "0")}`;
     const safeTitle = trimmed.replace(/[\\/:*?"<>|\r\n]/g, " ").replace(/\s+/g, " ").trim().slice(0, 48) || "未命名灵感";
     const folderPath = `${this.inspirationInbox}/${yearMonth}`;
-    await this.ensureVaultFolder(folderPath);
+    await ensureVaultFolder(this.app, folderPath);
     const filePath = normalizePath(`${folderPath}/${dateStamp}_${safeTitle}.md`);
     const content = [
       "---",
@@ -1682,16 +1269,5 @@ export class InspirationPage {
     ].join("\n");
     await this.app.vault.create(filePath, content);
     new Notice("灵感已记入微信想法收件箱");
-  }
-
-  private async ensureVaultFolder(folderPath: string): Promise<void> {
-    const parts = normalizePath(folderPath).split("/").filter(Boolean);
-    let current = "";
-    for (const part of parts) {
-      current = current ? `${current}/${part}` : part;
-      const existing = this.app.vault.getAbstractFileByPath(current);
-      if (!existing) await this.app.vault.createFolder(current);
-      else if (!(existing instanceof TFolder)) throw new Error(`目标路径不是目录: ${current}`);
-    }
   }
 }

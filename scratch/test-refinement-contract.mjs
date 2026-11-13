@@ -187,6 +187,7 @@ try {
 }
 
 const viewSource = fs.readFileSync(new URL("../src/aetheric/pages/InspirationPage.ts", import.meta.url), "utf8");
+const metadataSource = fs.readFileSync(new URL("../src/aetheric/InspirationMetadata.ts", import.meta.url), "utf8");
 const viewDiagnostics = ts.transpileModule(viewSource, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
   reportDiagnostics: true,
@@ -207,7 +208,7 @@ assert.ok(viewSource.includes('refinementFailed ? "重试整理"'));
 assert.ok(viewSource.includes("已进入整理队列"));
 assert.ok(viewSource.includes("只在 Copilot 中讨论，不提交第二个整理任务"));
 assert.ok(viewSource.includes("buildInspirationDecision(effectiveFile.frontmatter, passiveRadarSignal"));
-assert.ok(viewSource.includes('explicit === "expired"'));
+assert.ok(metadataSource.includes('explicit === "expired"'));
 assert.ok(!viewSource.includes('this.appendInspirationActionContent(review, "已整理"'));
 assert.ok(!viewSource.includes('updateInspirationStatus(file, "refined")'));
 

@@ -1,5 +1,6 @@
-import { App, Notice, TFile, TFolder, normalizePath } from "obsidian";
+import { App, Notice, TFile, normalizePath } from "obsidian";
 import type ScriptoriumPlugin from "../../main";
+import { ensureVaultFolder } from "../VaultFsUtils";
 import {
   NoteDeleteModal,
   NoteEditorModal,
@@ -87,17 +88,6 @@ export class NoteVaultActions {
     return trimmed;
   }
 
-  private async ensureVaultFolder(folderPath: string): Promise<void> {
-    const parts = normalizePath(folderPath).split("/").filter(Boolean);
-    let current = "";
-    for (const part of parts) {
-      current = current ? `${current}/${part}` : part;
-      const existing = this.ctx.app.vault.getAbstractFileByPath(current);
-      if (!existing) await this.ctx.app.vault.createFolder(current);
-      else if (!(existing instanceof TFolder)) throw new Error(`目标路径不是目录: ${current}`);
-    }
-  }
-
   private async saveNoteDraft(draft: NoteEditorDraft, originalPath: string | null): Promise<void> {
     const notePath = this.normalizeNoteDraftPath(draft.path, originalPath);
     const content = draft.content.replace(/^\uFEFF/, "");
@@ -110,7 +100,7 @@ export class NoteVaultActions {
     } else {
       if (existing) throw new Error(`目标已存在：${notePath}；请改名后再新建，避免覆盖原文`);
       const parent = notePath.includes("/") ? notePath.slice(0, notePath.lastIndexOf("/")) : "";
-      if (parent) await this.ensureVaultFolder(parent);
+      if (parent) await ensureVaultFolder(this.ctx.app, parent);
       await this.ctx.app.vault.create(notePath, content);
       new Notice(`笔记已新建：${notePath}`);
     }
