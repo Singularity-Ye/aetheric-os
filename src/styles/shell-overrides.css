@@ -1,0 +1,223 @@
+/* Responsive container queries based on Obsidian panel leaf width */
+@container aos-shell-container (max-width: 1120px) {
+  body.aetheric-os-shell-active .aos-shell .aos-work-area,
+  body.aetheric-os-shell-active .aos-shell.aos-hide-context-pane .aos-work-area,
+  .aos-work-area {
+    grid-template-columns: 64px var(--aos-navigator-width, 250px) minmax(0, 1fr) 0px !important;
+  }
+  .aos-context-pane {
+    display: none !important;
+  }
+  .aos-system-status {
+    display: none !important;
+  }
+  .aos-brand-subtitle {
+    display: none !important;
+  }
+  .aos-workspace-select {
+    max-width: 140px !important;
+  }
+}
+
+@container aos-shell-container (max-width: 960px) {
+  body.aetheric-os-shell-active .aos-shell .aos-work-area,
+  body.aetheric-os-shell-active .aos-shell.aos-hide-context-pane .aos-work-area,
+  .aos-work-area {
+    grid-template-columns: 56px 0px minmax(0, 1fr) 0px !important;
+  }
+  .aos-navigator {
+    display: none !important;
+  }
+  .aos-command-syntax {
+    display: none !important;
+  }
+  /* On narrow screens, collapse buttons to icon capsules so NO ACTION BUTTON IS EVER HIDDEN */
+  .aos-topbar-button .aos-topbar-button-label {
+    display: none !important;
+  }
+  .aos-topbar-button,
+  button.aos-topbar-button {
+    width: 36px !important;
+    min-width: 36px !important;
+    padding: 0 !important;
+    justify-content: center !important;
+    flex-shrink: 0 !important;
+  }
+  .aos-topbar-actions {
+    gap: 6px !important;
+    flex-shrink: 0 !important;
+  }
+  .aos-metric-grid {
+    grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)) !important;
+  }
+  .aos-inspiration-stats {
+    grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)) !important;
+  }
+  .aos-overview-grid {
+    grid-template-columns: 1fr !important;
+  }
+}
+
+@container aos-shell-container (max-width: 720px) {
+  .aos-workspace-select {
+    display: none !important;
+  }
+  body.aetheric-os-shell-active .aos-shell .aos-work-area,
+  body.aetheric-os-shell-active .aos-shell.aos-hide-context-pane .aos-work-area,
+  .aos-work-area {
+    grid-template-columns: 52px 0px minmax(0, 1fr) 0px !important;
+  }
+  .aos-topbar {
+    gap: 6px !important;
+    padding: 6px 10px !important;
+  }
+  .aos-metric-grid {
+    grid-template-columns: repeat(2, minmax(90px, 1fr)) !important;
+  }
+  .aos-inspiration-stats {
+    grid-template-columns: repeat(2, minmax(90px, 1fr)) !important;
+  }
+}
+
+/* Context Pane Grid Collapse */
+body.aetheric-os-shell-active .aos-shell.aos-hide-context-pane .aos-work-area {
+  grid-template-columns: 64px var(--aos-navigator-width, 250px) minmax(0, 1fr) 0px;
+}
+body.aetheric-os-shell-active .aos-shell.aos-hide-context-pane .aos-context-pane {
+  display: none !important;
+}
+
+/* --------------------------------------------------------------------------
+   AREA 5: 图五导航区展开/折叠按钮 (对齐图四「松果阁总坛」温润象牙色质感)
+   -------------------------------------------------------------------------- */
+.aos-navigator-header {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  padding: 10px 14px 6px !important;
+  font-size: 11px !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.05em !important;
+  color: var(--aos-ink-muted, #766b60) !important;
+  text-transform: uppercase !important;
+}
+
+.aos-navigator-header .aos-icon-button {
+  width: 24px !important;
+  height: 24px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  padding: 0 !important;
+  border-radius: 6px !important;
+  border: 1px solid rgba(171, 118, 42, 0.22) !important;
+  background: rgba(255, 252, 245, 0.88) !important;
+  color: var(--aos-ink, #342c25) !important;
+  font-size: 13px !important;
+  line-height: 1 !important;
+  cursor: pointer !important;
+  box-shadow: 0 1px 3px rgba(91, 64, 30, 0.04) !important;
+  transition: all 0.15s ease !important;
+}
+
+.aos-navigator-header .aos-icon-button:hover {
+  background: #ffffff !important;
+  border-color: rgba(171, 118, 42, 0.45) !important;
+  color: var(--aos-gold, #a96f17) !important;
+  box-shadow: 0 2px 6px rgba(169, 111, 23, 0.12) !important;
+  transform: translateY(-0.5px) !important;
+}
+
+/* --------------------------------------------------------------------------
+   AREA 6: 纯净文人美学——祛 Emoji 矢量图标与平滑微动
+   -------------------------------------------------------------------------- */
+.aos-nav-section-title {
+  display: flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  font-size: 11px !important;
+  font-weight: 700 !important;
+  color: var(--aos-ink-muted, #766b60) !important;
+  letter-spacing: 0.05em !important;
+}
+
+.aos-section-ico {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  color: var(--aos-gold, #a96f17) !important;
+}
+
+.aos-section-ico svg {
+  width: 12px !important;
+  height: 12px !important;
+  stroke-width: 2.2 !important;
+}
+
+.aos-pillar-pinned-star {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  color: var(--aos-gold, #a96f17) !important;
+  margin-left: 4px !important;
+}
+
+.aos-pillar-pinned-star svg {
+  width: 11px !important;
+  height: 11px !important;
+  stroke-width: 2.2 !important;
+}
+
+/* ========================================================================= */
+/* 右侧笔记详情上下文面板 · 悬浮展开拉手条 (Floating Strip Handle)          */
+/* ========================================================================= */
+.aos-context-floating-strip {
+  position: absolute !important;
+  right: 0 !important;
+  top: 50% !important;
+  transform: translateY(-50%) !important;
+  z-index: 80 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 5px !important;
+  padding: 8px 6px 8px 8px !important;
+  writing-mode: vertical-rl !important;
+  text-orientation: mixed !important;
+  border-top-left-radius: 8px !important;
+  border-bottom-left-radius: 8px !important;
+  border-top-right-radius: 0 !important;
+  border-bottom-right-radius: 0 !important;
+  background: linear-gradient(180deg, #fffdf8 0%, #faefe0 100%) !important;
+  border: 1px solid rgba(169, 111, 23, 0.35) !important;
+  border-right: none !important;
+  color: #8b550e !important;
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  letter-spacing: 2px !important;
+  cursor: pointer !important;
+  box-shadow: -2px 2px 8px rgba(169, 111, 23, 0.12) !important;
+  transition: all var(--aos-dur-micro, 120ms) var(--aos-ease-paper, cubic-bezier(0.16, 1, 0.3, 1)) !important;
+}
+
+.aos-context-floating-strip:hover {
+  background: #ffffff !important;
+  color: var(--aos-gold, #a96f17) !important;
+  border-color: rgba(169, 111, 23, 0.6) !important;
+  box-shadow: -4px 3px 12px rgba(169, 111, 23, 0.2) !important;
+  padding-left: 11px !important;
+}
+
+.aos-context-floating-strip .strip-ico {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  margin-bottom: 4px !important;
+}
+
+.aos-context-floating-strip .strip-ico svg {
+  width: 14px !important;
+  height: 14px !important;
+  stroke-width: 2.2 !important;
+}
+
+
