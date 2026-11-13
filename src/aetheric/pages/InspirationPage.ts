@@ -849,90 +849,162 @@ export class InspirationPage {
     return button;
   }
 
-  private attachInspirationRailAutoScroll(scroller: HTMLDivElement): void {
-    let direction = 0;
-    let animationFrame: number | null = null;
-    let isWheeling = false;
-    let wheelCooldownTimer: number | null = null;
+  private attachInspirationRailDragScroll(scroller: HTMLDivElement): void {
+    const DRAG_THRESHOLD_PX = 5;
+    const MIN_GLIDE_VELOCITY = 0.08;
+    const MAX_GLIDE_VELOCITY = 3.2;
+    const STOP_VELOCITY = 0.025;
+    const FRICTION_PER_FRAME = 0.925;
 
-    const stop = (): void => {
-      direction = 0;
-      if (animationFrame !== null) {
-        window.cancelAnimationFrame(animationFrame);
-        animationFrame = null;
+    let activePointerId: number | null = null;
+    let startX = 0;
+    let startY = 0;
+    let startScrollLeft = 0;
+    let pendingScrollLeft = 0;
+    let isDragging = false;
+    let hasDragged = false;
+    let suppressClickUntil = 0;
+
+    let lastX = 0;
+    let lastTime = 0;
+    let velocity = 0;
+    let dragRafId: number | null = null;
+    let momentumRafId: number | null = null;
+
+    const cancelAnimations = (): void => {
+      if (dragRafId !== null) {
+        cancelAnimationFrame(dragRafId);
+        dragRafId = null;
+      }
+      if (momentumRafId !== null) {
+        cancelAnimationFrame(momentumRafId);
+        momentumRafId = null;
       }
     };
 
-    const tick = (): void => {
-      if (!scroller.isConnected || direction === 0 || isWheeling) {
-        stop();
-        return;
-      }
-      if (direction < 0 && scroller.scrollLeft <= 0) {
-        stop();
-        return;
-      }
-      if (direction > 0 && scroller.scrollLeft + scroller.clientWidth >= scroller.scrollWidth - 1) {
-        stop();
-        return;
-      }
-      scroller.scrollLeft += direction * 2.5;
-      animationFrame = window.requestAnimationFrame(tick);
+    const maxScrollLeft = (): number => Math.max(0, scroller.scrollWidth - scroller.clientWidth);
+    const clampScrollLeft = (value: number): number => Math.min(maxScrollLeft(), Math.max(0, value));
+
+    const flushPendingScroll = (): void => {
+      dragRafId = null;
+      scroller.scrollLeft = clampScrollLeft(pendingScrollLeft);
     };
 
-    const freezeAutoScrollTemporarily = (durationMs = 900): void => {
-      isWheeling = true;
-      stop();
-      if (wheelCooldownTimer !== null) {
-        window.clearTimeout(wheelCooldownTimer);
+    const startMomentum = (): void => {
+      let prevFrameTime = performance.now();
+      const step = (now: number): void => {
+        if (!scroller.isConnected) {
+          momentumRafId = null;
+          return;
+        }
+        const dt = Math.min(34, Math.max(1, now - prevFrameTime));
+        prevFrameTime = now;
+        const nextLeft = clampScrollLeft(scroller.scrollLeft + velocity * dt);
+        const hitEdge = (nextLeft <= 0 && velocity < 0) || (nextLeft >= maxScrollLeft() && velocity > 0);
+        scroller.scrollLeft = nextLeft;
+        velocity *= Math.pow(FRICTION_PER_FRAME, dt / 16.667);
+        if (hitEdge || Math.abs(velocity) < STOP_VELOCITY) {
+          velocity = 0;
+          momentumRafId = null;
+          return;
+        }
+        momentumRafId = requestAnimationFrame(step);
+      };
+      momentumRafId = requestAnimationFrame(step);
+    };
+
+    const finishDrag = (e: PointerEvent): void => {
+      if (activePointerId !== e.pointerId) return;
+      activePointerId = null;
+      if (scroller.hasPointerCapture?.(e.pointerId)) {
+        try {
+          scroller.releasePointerCapture(e.pointerId);
+        } catch {
+          // 释放指针捕获失败时安全忽略
+        }
       }
-      wheelCooldownTimer = window.setTimeout(() => {
-        isWheeling = false;
-        wheelCooldownTimer = null;
-      }, durationMs);
-    };
-
-    const update = (event: PointerEvent): void => {
-      // 禁止与用户主动操作冲突：滚轮冷却期、按下按键（拖动滚动条/卡片/选中文本）、或系统开启减弱动态效果
-      if (isWheeling || event.buttons !== 0 || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
-        stop();
-        return;
+      scroller.classList.remove("is-dragging");
+      if (hasDragged) {
+        suppressClickUntil = performance.now() + 120;
+        if (dragRafId !== null) {
+          cancelAnimationFrame(dragRafId);
+          flushPendingScroll();
+        }
+        const idleMs = performance.now() - lastTime;
+        if (idleMs < 95 && Math.abs(velocity) >= MIN_GLIDE_VELOCITY) {
+          startMomentum();
+        } else {
+          velocity = 0;
+        }
       }
-      const rect = scroller.getBoundingClientRect();
-      // 仅限两端 16~24px 极窄边界槽位，彻底避免鼠标划过普通卡片时意外滑动
-      const zone = Math.min(24, Math.max(16, Math.round(rect.width * 0.025)));
-      const distanceFromLeft = event.clientX - rect.left;
-      const distanceFromRight = rect.right - event.clientX;
-      const nextDirection = distanceFromLeft <= zone ? -1 : distanceFromRight <= zone ? 1 : 0;
-      if (nextDirection === direction) return;
-      direction = nextDirection;
-      if (direction !== 0 && animationFrame === null) animationFrame = window.requestAnimationFrame(tick);
-      if (direction === 0) stop();
+      isDragging = false;
+      hasDragged = false;
     };
 
-    const onWheel = (e: WheelEvent): void => {
-      freezeAutoScrollTemporarily(900);
-      // 鼠标滚轮直接顺畅驱动横向滑动（将垂直滚轮与水平滚轮统一映射为横向滚动）
-      const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
-      if (delta !== 0) {
-        scroller.scrollLeft += delta * 0.85;
+    scroller.addEventListener("pointerdown", (e: PointerEvent) => {
+      if (e.pointerType && e.pointerType !== "mouse") return;
+      if (e.button !== 0) return;
+      const target = e.target as Element | null;
+      if (target?.closest?.("button, a, summary, input, textarea, select")) return;
+
+      cancelAnimations();
+      velocity = 0;
+      activePointerId = e.pointerId;
+      startX = e.clientX;
+      startY = e.clientY;
+      lastX = e.clientX;
+      lastTime = performance.now();
+      startScrollLeft = scroller.scrollLeft;
+      pendingScrollLeft = startScrollLeft;
+      isDragging = true;
+      hasDragged = false;
+    });
+
+    scroller.addEventListener("pointermove", (e: PointerEvent) => {
+      if (!isDragging || activePointerId !== e.pointerId) return;
+      if (scroller.scrollWidth <= scroller.clientWidth) return;
+
+      const dxTotal = e.clientX - startX;
+      const dyTotal = e.clientY - startY;
+      if (!hasDragged) {
+        if (Math.hypot(dxTotal, dyTotal) < DRAG_THRESHOLD_PX) return;
+        if (Math.abs(dyTotal) > Math.abs(dxTotal) * 1.4 && Math.abs(dxTotal) < 12) {
+          activePointerId = null;
+          isDragging = false;
+          return;
+        }
+        hasDragged = true;
+        scroller.classList.add("is-dragging");
+        scroller.setPointerCapture?.(e.pointerId);
       }
-    };
 
-    const onScroll = (): void => {
-      // 原生拖拽滚动条或触控滑动时，立即挂起边缘自动吸附
-      freezeAutoScrollTemporarily(600);
-    };
+      const now = performance.now();
+      const dt = Math.max(6, now - lastTime);
+      const instantVelocity = Math.max(
+        -MAX_GLIDE_VELOCITY,
+        Math.min(MAX_GLIDE_VELOCITY, (lastX - e.clientX) / dt),
+      );
+      velocity = velocity * 0.25 + instantVelocity * 0.75;
+      lastX = e.clientX;
+      lastTime = now;
 
-    const onPointerDown = (): void => {
-      freezeAutoScrollTemporarily(600);
-    };
+      pendingScrollLeft = startScrollLeft - dxTotal;
+      if (dragRafId === null) {
+        dragRafId = requestAnimationFrame(flushPendingScroll);
+      }
+    });
 
-    scroller.addEventListener("pointermove", update);
-    scroller.addEventListener("pointerleave", stop);
-    scroller.addEventListener("pointerdown", onPointerDown);
-    scroller.addEventListener("scroll", onScroll, { passive: true });
-    scroller.addEventListener("wheel", onWheel, { passive: true });
+    scroller.addEventListener("pointerup", finishDrag);
+    scroller.addEventListener("pointercancel", finishDrag);
+    scroller.addEventListener("dragstart", (e: DragEvent) => {
+      e.preventDefault();
+    });
+    scroller.addEventListener("click", (e: MouseEvent) => {
+      if (performance.now() <= suppressClickUntil) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    }, { capture: true });
   }
 
   private renderInspirationCard(track: HTMLDivElement, file: KnowledgeNodeViewModel): void {
@@ -1006,7 +1078,7 @@ export class InspirationPage {
       if (cover && previewSrc) {
         const image = mediaBlock.createEl("img", {
           cls: "aos-inspiration-card-media-image",
-          attr: { alt: cover.alt || `${displayTitle} 媒体预览`, loading: "lazy", decoding: "async" },
+          attr: { alt: cover.alt || `${displayTitle} 媒体预览`, loading: "lazy", decoding: "async", draggable: "false" },
         });
         image.src = previewSrc;
         image.addEventListener("load", () => placeholder.remove());
@@ -1243,7 +1315,7 @@ export class InspirationPage {
   private renderInspirationRails(parent: HTMLDivElement, files: KnowledgeNodeViewModel[]): void {
     const railHeader = parent.createDiv({ cls: "aos-inspiration-rails-heading" });
     railHeader.createDiv({ cls: "aos-panel-title", text: "灵感轨 · Inspiration Rails" });
-    railHeader.createDiv({ cls: "aos-panel-note", text: "主动采集先进入对应内容轨；后台监控只有通过高价值门才投影到信息雷达轨，并且不计入灵感总数。鼠标靠近两端即可滑动。" });
+    railHeader.createDiv({ cls: "aos-panel-note", text: "主动采集先进入对应内容轨；后台监控只有通过高价值门才投影到信息雷达轨，并且不计入灵感总数。按住卡片区左右拖拽即可丝滑浏览。" });
     const railGrid = parent.createDiv({ cls: "aos-inspiration-rails" });
     const buckets = [
       { id: "knowledge", label: "知识轨", icon: "book-open" },
@@ -1288,7 +1360,7 @@ export class InspirationPage {
       } else {
         bucketFiles.sort((a, b) => this.inspirationCapturedTime(b) - this.inspirationCapturedTime(a)).forEach(file => this.renderInspirationCard(track, file));
       }
-      this.attachInspirationRailAutoScroll(scroller);
+      this.attachInspirationRailDragScroll(scroller);
     }
   }
 

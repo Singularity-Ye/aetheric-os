@@ -1018,11 +1018,25 @@ button.aos-action-button:disabled:hover {
   min-width: 0;
   overflow-x: auto;
   overflow-y: hidden;
-  padding: 2px 2px 7px;
+  padding: 5px 4px 9px;
   scrollbar-width: thin;
   scrollbar-color: var(--aos-gold-soft) transparent;
   overscroll-behavior-x: contain;
   scroll-behavior: auto;
+  contain: layout style;
+  cursor: grab;
+}
+.aos-inspiration-rail-scroller.is-dragging {
+  cursor: grabbing;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.aos-inspiration-rail-scroller.is-dragging * {
+  cursor: grabbing !important;
+}
+.aos-inspiration-rail-scroller img,
+.aos-inspiration-rail-scroller a {
+  -webkit-user-drag: none;
 }
 .aos-inspiration-rail-track { display: inline-flex; align-items: stretch; gap: 9px; min-width: 100%; }
 .aos-inspiration-rail-empty {
@@ -1034,23 +1048,28 @@ button.aos-action-button:disabled:hover {
   width: 246px; min-width: 246px; min-height: 182px; display: flex; flex-direction: column;
   padding: 11px; border: 1px solid var(--aos-border); border-radius: 10px;
   background: linear-gradient(155deg, var(--aos-paper), var(--aos-surface-muted));
-  color: var(--aos-ink); cursor: pointer; scroll-snap-align: start;
-  transition: transform 0.36s cubic-bezier(0.34, 1.56, 0.64, 1),
-              border-color 0.22s ease,
-              box-shadow 0.36s cubic-bezier(0.25, 1, 0.5, 1);
-  will-change: transform, box-shadow;
+  color: var(--aos-ink); cursor: grab;
+  contain: layout style;
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+              border-color 0.18s ease;
 }
 .aos-inspiration-card.has-media { min-height: 254px; }
 .aos-inspiration-card:hover, .aos-inspiration-card:focus-visible {
   border-color: var(--aos-gold-soft);
-  box-shadow: 0 12px 28px -4px rgba(89, 64, 33, 0.16),
-              0 4px 10px -2px rgba(89, 64, 33, 0.08);
-  transform: translateY(-4px) scale(1.012);
+  box-shadow: 0 8px 18px -4px rgba(89, 64, 33, 0.14);
+  transform: translate3d(0, -3px, 0);
   outline: none;
 }
 .aos-inspiration-card:active {
-  transform: translateY(-1px) scale(0.995);
-  transition-duration: 0.1s;
+  transform: translate3d(0, -1px, 0);
+  transition-duration: 0.08s;
+}
+.aos-inspiration-rail-scroller.is-dragging .aos-inspiration-card,
+.aos-inspiration-rail-scroller.is-dragging .aos-inspiration-card:hover,
+.aos-inspiration-rail-scroller.is-dragging .aos-inspiration-card:active {
+  transition: none !important;
+  transform: none !important;
+  box-shadow: none !important;
 }
 .aos-inspiration-card-media {
   position: relative; height: 84px; flex: 0 0 84px; margin: 8px -11px 0;
@@ -1084,7 +1103,7 @@ button.aos-action-button:disabled:hover {
 .aos-inspiration-card-summary { min-height: 0; flex: 1 1 auto; margin-top: 5px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; color: var(--aos-ink-muted); font-size: 10px; line-height: 1.45; }
 .aos-inspiration-decision {
   margin-top: 7px; padding: 7px 8px; border: 1px solid color-mix(in srgb, var(--aos-border) 78%, transparent); border-left-width: 3px;
-  border-radius: 8px; background: color-mix(in srgb, var(--aos-surface) 88%, transparent);
+  border-radius: 8px; background: color-mix(in srgb, var(--aos-surface) 88%, transparent); cursor: pointer;
 }
 .aos-inspiration-decision.is-high { border-left-color: var(--aos-green, #5f8b65); }
 .aos-inspiration-decision.is-medium { border-left-color: var(--aos-gold, #a96f17); }
