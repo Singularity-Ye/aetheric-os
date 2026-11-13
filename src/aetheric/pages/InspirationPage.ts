@@ -10,6 +10,7 @@ import type { HamasxiangRefinementReceipt } from "../HamasxiangAdapter";
 import { buildInspirationDecision } from "../InspirationDecisionPolicy";
 import { ensureVaultFolder } from "../VaultFsUtils";
 import { attachHorizontalDragScroll } from "../ui/DragScrollHelper";
+import { attachMiddleClickOpen } from "../ui/AosUI";
 import { InspirationRecycleService } from "../services/InspirationRecycleService";
 import {
   buildInspirationPrompt as formatInspirationPrompt,
@@ -69,8 +70,8 @@ export const INBOX_SOURCE_LABELS: Record<string, { id: string; label: string; ic
 };
 
 export interface InspirationPageContext {
-  openNode: (file: KnowledgeNodeViewModel) => Promise<void>;
-  openFileByPath: (path: string) => void;
+  openNode: (file: KnowledgeNodeViewModel, options?: { newTab?: boolean }) => Promise<void>;
+  openFileByPath: (path: string, options?: { newTab?: boolean }) => void;
   selectFolder: (folderPath: string) => void;
   renderMain: () => void;
   renderModeRail: () => void;
@@ -871,6 +872,7 @@ export class InspirationPage {
           event.stopPropagation();
           this.context.openFileByPath(derivedNotePath);
         });
+        attachMiddleClickOpen(openDraft, () => this.context.openFileByPath(derivedNotePath, { newTab: true }));
       }
       const archive = secondaryActions.createEl("button", {
         cls: "aos-inspiration-card-action",
@@ -914,6 +916,11 @@ export class InspirationPage {
       if ((event.target as Element | null)?.closest("button, a")) return;
       open();
     });
+    attachMiddleClickOpen(
+      card,
+      () => void this.context.openNode(file, { newTab: true }),
+      { ignoreInteractiveChildren: true },
+    );
     card.addEventListener("keydown", event => {
       if ((event.target as Element | null)?.closest("button, a")) return;
       if (event.key === "Enter" || event.key === " ") {
@@ -1059,6 +1066,7 @@ export class InspirationPage {
           const badge = row.createSpan({ cls: `aos-inspiration-status ${status.className}`, text: status.label });
           badge.setAttribute("aria-label", `状态：${status.label}`);
           row.addEventListener("click", () => void this.context.openNode(file));
+          attachMiddleClickOpen(row, () => void this.context.openNode(file, { newTab: true }));
         }
       }
     }
@@ -1216,6 +1224,12 @@ export class InspirationPage {
         event.stopPropagation();
         void this.context.openNode(file);
       });
+      attachMiddleClickOpen(open, () => void this.context.openNode(file, { newTab: true }));
+      attachMiddleClickOpen(
+        row,
+        () => void this.context.openNode(file, { newTab: true }),
+        { ignoreInteractiveChildren: true },
+      );
       const promote = actions.createEl("button", { cls: "aos-compact-button mod-cta", text: "登记正式卡" });
       promote.addEventListener("click", event => {
         event.stopPropagation();

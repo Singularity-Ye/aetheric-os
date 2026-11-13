@@ -78,6 +78,7 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
   private contextTab: ContextTab = "overview";
   private collectionTab = "dashboard";
   private selectedNode: KnowledgeNodeViewModel | null = null;
+  private lastSelectedTargetPath: string | null = null;
   private graphScope: GraphScope = "current-workspace";
   /** Physical folder shared by the directory map and relationship projection. */
   private graphFolderPath: string | undefined;
@@ -279,6 +280,17 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     return this.selectedNode?.path ?? this.plugin.store.getSnapshot().selectedFilePath;
   }
 
+  /** Return the most recently interacted file or folder path for Ctrl+Shift+C copy. */
+  getSelectedCopyPath(): string | null {
+    return (
+      this.lastSelectedTargetPath ??
+      this.selectedNode?.path ??
+      this.plugin.store.getSnapshot().selectedFilePath ??
+      this.plugin.store.getSnapshot().selectedFolderPath ??
+      null
+    );
+  }
+
   getSelectedNode(): KnowledgeNodeViewModel | null {
     return this.selectedNode;
   }
@@ -451,6 +463,7 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
       },
     });
     this.selectedNode = null;
+    this.lastSelectedTargetPath = normalized;
     this.topBarView?.clearCommandInput();
     this.renderModeRail();
     this.renderNavigator();
@@ -524,6 +537,7 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
         selectWorkspace: (id) => this.selectWorkspace(id),
         selectFolder: (path) => this.selectFolder(path),
         selectNode: (node) => this.selectNode(node),
+        openNode: (node, options) => this.openNode(node, options),
         toNode: (path) => this.toNode(path),
         promptAddFolder: () => this.promptAddFolder(),
         openNoteEditorModal: (path) => this.openNoteEditorModal(path ? this.toNode(path) ?? undefined : undefined),
@@ -627,8 +641,8 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
         selectFolder: (folderPath) => this.selectFolder(folderPath),
         selectNode: (node) => this.selectNode(node),
         toNode: (path) => this.toNode(path),
-        openNode: (node) => this.openNode(node),
-        openFileByPath: (path) => this.openFileByPath(path),
+        openNode: (node, options) => this.openNode(node, options),
+        openFileByPath: (path, options) => this.openFileByPath(path, options),
         formatBytes: (bytes) => this.formatBytes(bytes),
         openGlobalAgentDock: (prompt, initialNodePath) => this.openGlobalAgentDock(prompt, initialNodePath ? this.toNode(initialNodePath) : null),
         getInspirationFiles: (includeArchived) => this.getInspirationFiles(includeArchived ?? false),
@@ -662,8 +676,8 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
   private getInspirationPage(): InspirationPage {
     if (!this.inspirationPage) {
       this.inspirationPage = new InspirationPage(this.app, this.plugin, {
-        openNode: (file) => this.openNode(file),
-        openFileByPath: (path) => this.openFileByPath(path),
+        openNode: (file, options) => this.openNode(file, options),
+        openFileByPath: (path, options) => this.openFileByPath(path, options),
         selectFolder: (folderPath) => this.selectFolder(folderPath),
         renderMain: () => this.renderMain(),
         renderModeRail: () => this.renderModeRail(),
@@ -739,7 +753,7 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
         getWorkspace: () => this.getWorkspace(),
         toNode: path => this.toNode(path),
         selectNode: (node, push) => this.selectNode(node, push),
-        openNode: node => this.openNode(node),
+        openNode: (node, options) => this.openNode(node, options),
         selectFolder: (folder, push) => this.selectFolder(folder, push),
         toggleFavorite: path => this.toggleFavorite(path),
         openNoteEditorModal: () => this.openNoteEditorModal(),
@@ -756,7 +770,7 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
         selectFolder: (folderPath) => this.selectFolder(folderPath),
         selectNode: (node) => this.selectNode(node),
         toNode: (path) => this.toNode(path),
-        openNode: (node) => this.openNode(node),
+        openNode: (node, options) => this.openNode(node, options),
         openNoteEditorModal: (node) => this.openNoteEditorModal(node),
         toggleFavorite: (path) => this.toggleFavorite(path),
         toggleContextPane: (forceCollapse) => this.toggleContextPane(forceCollapse),
@@ -814,7 +828,7 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
         setContextTab: (tab) => { this.contextTab = tab; },
         isCollapsed: () => this.contextPaneCollapsed,
         toggleCollapsed: (force) => this.toggleContextPane(force),
-        openNode: (node) => this.openNode(node),
+        openNode: (node, options) => this.openNode(node, options),
         selectNode: (node) => this.selectNode(node),
         selectFolder: (folder) => this.selectFolder(folder),
         switchModule: (module) => this.switchModule(module),
@@ -892,7 +906,7 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
       xWatchLabel: (xWatch) => this.xWatchLabel(xWatch),
       refreshIntelligence: () => this.refreshIntelligence(),
       runXWatch: () => this.runXWatch(),
-      openFileByPath: (path) => this.openFileByPath(path),
+      openFileByPath: (path, options) => this.openFileByPath(path, options),
       filter: this.intelligenceFilter,
       setFilter: (f) => { this.intelligenceFilter = f; },
       platformFilter: this.intelligencePlatformFilter,
@@ -1053,6 +1067,7 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
   private selectNode(node: KnowledgeNodeViewModel, pushHistory = true): void {
     const state = this.plugin.store.getSnapshot();
     this.selectedNode = node;
+    this.lastSelectedTargetPath = node.path;
     this.contextPaneCollapsed = false;
     this.plugin.store.patch({
       selectedFilePath: node.path,
@@ -1086,7 +1101,7 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     this.plugin.navigationHistory.recordShellState(this, this.getNavigationSnapshot());
   }
 
-  private async openNode(node: KnowledgeNodeViewModel): Promise<void> {
+  private async openNode(node: KnowledgeNodeViewModel, options?: { newTab?: boolean }): Promise<void> {
     const file = this.app.vault.getAbstractFileByPath(node.path);
     if (!(file instanceof TFile)) {
       new Notice(`文件不存在：${node.path}`);
@@ -1095,19 +1110,21 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
 
     const transitionToken = this.plugin.layoutCoordinator.beginDocumentOpen();
 
-    // 1. If the file is already open in any workspace tab, switch to it immediately
-    let existingLeaf: any = null;
-    this.app.workspace.iterateAllLeaves(l => {
-      if (l.view && (l.view as any).file && (l.view as any).file.path === file.path) {
-        existingLeaf = l;
-      }
-    });
+    if (!options?.newTab) {
+      // 1. If the file is already open in any workspace tab, switch to it immediately
+      let existingLeaf: any = null;
+      this.app.workspace.iterateAllLeaves(l => {
+        if (l.view && (l.view as any).file && (l.view as any).file.path === file.path) {
+          existingLeaf = l;
+        }
+      });
 
-    if (existingLeaf) {
-      this.app.workspace.setActiveLeaf(existingLeaf, { focus: true });
-      this.plugin.logBus.append("success", "workspace.open", `已切换 to 已有标签页：${node.path}`);
-      this.plugin.layoutCoordinator.completeDocumentOpen(transitionToken);
-      return;
+      if (existingLeaf) {
+        this.app.workspace.setActiveLeaf(existingLeaf, { focus: true });
+        this.plugin.logBus.append("success", "workspace.open", `已切换 to 已有标签页：${node.path}`);
+        this.plugin.layoutCoordinator.completeDocumentOpen(transitionToken);
+        return;
+      }
     }
 
     // 2. Spawn a new tab leaf
@@ -1355,7 +1372,7 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
         plugin: this.plugin,
         app: this.app,
         mainPane: this.mainPane,
-        openFileByPath: (path) => this.openFileByPath(path),
+        openFileByPath: (path, options) => this.openFileByPath(path, options),
         openNode: (file) => this.openNode(file),
         getInspirationFiles: (includeArchived) => this.getInspirationFiles(includeArchived),
         inspirationAttachInFlight: this.inspirationAttachInFlight,
@@ -1430,8 +1447,8 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     return `${(bytes / 1024 / 1024 / 1024).toFixed(2)} GB`;
   }
 
-  private openFileByPath(path: string): void {
-    this.getNoteActions().openFileByPath(path);
+  private openFileByPath(path: string, options?: { newTab?: boolean }): void {
+    this.getNoteActions().openFileByPath(path, options);
   }
 
   private async addInspiration(text: string, metadata: { sourceNotePath?: string; area?: string } = {}): Promise<void> {

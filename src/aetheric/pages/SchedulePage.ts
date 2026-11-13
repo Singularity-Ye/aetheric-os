@@ -3,6 +3,7 @@ import type { CreatePlanItemInput, PlanItem, PlanItemKind, PlanTodaySnapshot, Up
 import type { KnowledgeNodeViewModel } from "../types";
 import { DEFAULT_SCHEDULE_SHORTCUTS } from "../../settings";
 import { formatShortcut, shortcutMatches } from "../WorkspaceKeymap";
+import { attachMiddleClickOpen } from "../ui/AosUI";
 import {
   SCHEDULE_DAY_START,
   SCHEDULE_DAY_END,
@@ -21,8 +22,8 @@ export interface SchedulePageContext {
   plugin: any;
   app: any;
   mainPane: HTMLElement;
-  openFileByPath: (path: string) => void;
-  openNode: (file: any) => Promise<void>;
+  openFileByPath: (path: string, options?: { newTab?: boolean }) => void;
+  openNode: (file: any, options?: { newTab?: boolean }) => Promise<void>;
   getInspirationFiles: (includeArchived?: boolean) => any[];
   inspirationAttachInFlight: Set<string>;
   inspirationDate: (file: any) => string;
@@ -467,6 +468,7 @@ export class SchedulePage {
           const rowActions = row.createDiv({ cls: "aos-schedule-inspiration-candidate-actions" });
           const view = this.createScheduleButton(rowActions, "查看", "eye", "aos-inspiration-card-action", "打开灵感卡");
           view.addEventListener("click", event => { event.stopPropagation(); void this.context.openNode(file); });
+          attachMiddleClickOpen(view, () => void this.context.openNode(file, { newTab: true }));
           const attach = this.createScheduleButton(rowActions, "加入候选任务", "calendar-plus", "aos-inspiration-card-action is-primary", "加入候选任务");
           attach.addEventListener("click", event => {
             event.stopPropagation();
@@ -799,6 +801,7 @@ export class SchedulePage {
           execution.createDiv({ cls: "aos-panel-note", text: `产物：${artifactPath}` });
           const openArtifact = this.createScheduleButton(execution, "查看产物", "file-check", "aos-inspiration-card-action is-primary");
           openArtifact.addEventListener("click", () => this.context.openFileByPath(normalizePath(artifactPath)));
+          attachMiddleClickOpen(openArtifact, () => this.context.openFileByPath(normalizePath(artifactPath), { newTab: true }));
         }
       }
       if (selectedItem.source_note) {
@@ -810,6 +813,10 @@ export class SchedulePage {
           const node = this.context.toNode(selectedItem.source_note?.path ?? "");
           if (node) void this.context.openNode(node);
           else new Notice(`灵感笔记不存在：${selectedItem.source_note?.path ?? ""}`);
+        });
+        attachMiddleClickOpen(openSource, () => {
+          const node = this.context.toNode(selectedItem.source_note?.path ?? "");
+          if (node) void this.context.openNode(node, { newTab: true });
         });
       }
     } else {

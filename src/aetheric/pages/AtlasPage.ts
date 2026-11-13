@@ -10,7 +10,7 @@ export interface AtlasPageContext {
   getWorkspace: () => any;
   toNode: (path: string) => KnowledgeNodeViewModel | null;
   selectNode: (node: KnowledgeNodeViewModel, pushHistory?: boolean) => void;
-  openNode: (node: KnowledgeNodeViewModel) => Promise<void>;
+  openNode: (node: KnowledgeNodeViewModel, options?: { newTab?: boolean }) => Promise<void>;
   selectFolder: (folderPath: string, pushHistory?: boolean) => void;
   toggleFavorite: (path: string) => void;
   openNoteEditorModal: () => Promise<void>;
@@ -204,6 +204,7 @@ export class AtlasPage {
             listContainer.querySelectorAll(".aos-atlas-note-card").forEach(el => el.classList.remove("is-selected"));
           },
           onDblClick: () => void this.context.openNode(node),
+          onMiddleClick: () => void this.context.openNode(node, { newTab: true }),
           onContextMenu: event => {
             event.preventDefault();
             event.stopPropagation();

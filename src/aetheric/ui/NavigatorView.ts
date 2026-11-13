@@ -1,6 +1,6 @@
-import { TFolder, setIcon, Menu } from "obsidian";
+import { TFolder, Notice, setIcon, Menu } from "obsidian";
 import type { AethericWorkspace } from "../types";
-import { AosUI } from "./AosUI";
+import { AosUI, attachMiddleClickOpen } from "./AosUI";
 
 export interface NavigatorViewContext {
   plugin: any;
@@ -10,6 +10,7 @@ export interface NavigatorViewContext {
   selectWorkspace: (id: string) => void;
   selectFolder: (path: string) => void;
   selectNode?: (node: any) => void;
+  openNode?: (node: any, options?: { newTab?: boolean }) => Promise<void>;
   toNode?: (path: string) => any;
   promptAddFolder: () => void;
   openNoteEditorModal: (path?: string) => void;
@@ -210,6 +211,7 @@ export class NavigatorView {
             void this.context.openNoteEditorModal();
           });
       });
+      this.addCopyPathMenuItem(menu, folderPath, "复制目录相对路径");
       menu.showAtPosition({ x: event.clientX, y: event.clientY });
     });
   }
@@ -297,6 +299,7 @@ export class NavigatorView {
             void this.context.openNoteEditorModal();
           });
       });
+      this.addCopyPathMenuItem(menu, folder.path, "复制目录相对路径");
       menu.showAtPosition({ x: event.clientX, y: event.clientY });
     });
 
@@ -321,6 +324,29 @@ export class NavigatorView {
           if (node && this.context.selectNode) {
             this.context.selectNode(node);
           }
+        });
+        attachMiddleClickOpen(fileRow, () => {
+          const node = this.context.toNode ? this.context.toNode(file.path) : null;
+          if (node && this.context.openNode) {
+            void this.context.openNode(node, { newTab: true });
+          }
+        });
+        fileRow.addEventListener("contextmenu", event => {
+          event.preventDefault();
+          event.stopPropagation();
+          const menu = new Menu();
+          menu.addItem((item: any) => {
+            item.setTitle("在新标签页打开")
+              .setIcon("external-link")
+              .onClick(() => {
+                const node = this.context.toNode ? this.context.toNode(file.path) : null;
+                if (node && this.context.openNode) {
+                  void this.context.openNode(node, { newTab: true });
+                }
+              });
+          });
+          this.addCopyPathMenuItem(menu, file.path, "复制笔记相对路径");
+          menu.showAtPosition({ x: event.clientX, y: event.clientY });
         });
       }
     }
@@ -396,6 +422,7 @@ export class NavigatorView {
             });
         });
       }
+      this.addCopyPathMenuItem(menu, folder.path, "复制目录相对路径");
       menu.showAtPosition({ x: event.clientX, y: event.clientY });
     });
 
@@ -404,5 +431,23 @@ export class NavigatorView {
     }
   }
 
+  private addCopyPathMenuItem(menu: Menu, path: string, title: string): void {
+    menu.addItem((item: any) => {
+      item.setTitle(title)
+        .setIcon("copy")
+        .onClick(() => void this.copyRelativePath(path));
+    });
+  }
 
+  private async copyRelativePath(path: string): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(path);
+      this.context.plugin?.logBus?.append("success", "navigation.clipboard", `已复制 Vault 相对路径：${path}`);
+      new Notice(`已复制相对路径：${path}`);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.context.plugin?.logBus?.append("error", "navigation.clipboard", `复制失败：${message}`);
+      new Notice(`复制路径失败：${message}`);
+    }
+  }
 }

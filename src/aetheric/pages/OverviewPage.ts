@@ -5,6 +5,7 @@ import { formatLocalDate } from "./ScheduleModals";
 import { ScheduleCreateModal } from "./ScheduleModals";
 import { CloudBotService, type CloudBotSnapshot } from "../services/CloudBotService";
 import { PersonalLifeWidgets } from "./overview/PersonalLifeWidgets";
+import { attachMiddleClickOpen } from "../ui/AosUI";
 
 export interface OverviewPageContext {
   switchModule: (module: string) => void;
@@ -12,8 +13,8 @@ export interface OverviewPageContext {
   selectFolder: (folderPath: string) => void;
   selectNode: (node: KnowledgeNodeViewModel) => void;
   toNode: (path: string) => KnowledgeNodeViewModel | null;
-  openNode: (node: KnowledgeNodeViewModel) => Promise<void>;
-  openFileByPath: (path: string) => void;
+  openNode: (node: KnowledgeNodeViewModel, options?: { newTab?: boolean }) => Promise<void>;
+  openFileByPath: (path: string, options?: { newTab?: boolean }) => void;
   formatBytes: (bytes: number) => string;
   openGlobalAgentDock: (prompt: string, initialMessage: string | null) => Promise<boolean>;
   getInspirationFiles: (includeArchived?: boolean) => any[];
@@ -341,6 +342,15 @@ export class OverviewPage {
           this.ctx.switchModule("inspiration");
         }
       });
+      attachMiddleClickOpen(
+        itemEl,
+        () => {
+          if (!item.path) return;
+          const node = this.ctx.toNode(item.path);
+          if (node) void this.ctx.openNode(node, { newTab: true });
+        },
+        { ignoreInteractiveChildren: true },
+      );
     }
 
     // 美食与优惠券推荐行
@@ -863,6 +873,10 @@ export class OverviewPage {
         const node = this.ctx.toNode(file.path);
         if (node) void this.ctx.openNode(node);
         else this.ctx.switchModule("inspiration");
+      });
+      attachMiddleClickOpen(row, () => {
+        const node = this.ctx.toNode(file.path);
+        if (node) void this.ctx.openNode(node, { newTab: true });
       });
     }
   }

@@ -24,7 +24,34 @@ export interface AosNoteCardOptions {
   isSelected?: boolean;
   onClick?: (event: MouseEvent) => void;
   onDblClick?: (event: MouseEvent) => void;
+  onMiddleClick?: (event: MouseEvent) => void;
   onContextMenu?: (event: MouseEvent) => void;
+}
+
+/**
+ * Attach middle-mouse ("auxclick", button === 1) handling to open links/cards in a new tab
+ * while preventing Chromium's autoscroll circle on mousedown.
+ */
+export function attachMiddleClickOpen(
+  el: HTMLElement,
+  onMiddleClick: (event: MouseEvent) => void,
+  options?: { ignoreInteractiveChildren?: boolean },
+): void {
+  const shouldIgnore = (target: EventTarget | null): boolean => {
+    if (!options?.ignoreInteractiveChildren || !(target instanceof Element)) return false;
+    const interactive = target.closest("button, a, input, select, textarea");
+    return Boolean(interactive && interactive !== el);
+  };
+  el.addEventListener("mousedown", event => {
+    if (event.button !== 1 || shouldIgnore(event.target)) return;
+    event.preventDefault();
+  });
+  el.addEventListener("auxclick", event => {
+    if (event.button !== 1 || shouldIgnore(event.target)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    onMiddleClick(event);
+  });
 }
 
 export interface AosToolbarOptions {
@@ -352,6 +379,9 @@ export class AosUI {
     }
     if (options.onDblClick) {
       card.addEventListener("dblclick", options.onDblClick);
+    }
+    if (options.onMiddleClick) {
+      attachMiddleClickOpen(card, options.onMiddleClick);
     }
     if (options.onContextMenu) {
       card.addEventListener("contextmenu", options.onContextMenu);

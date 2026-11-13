@@ -1,3 +1,5 @@
+import { attachMiddleClickOpen } from "../ui/AosUI";
+
 export interface IntelligencePageContext {
   plugin: any;
   metric: (parent: HTMLElement, label: string, value: string, detail: string) => HTMLElement;
@@ -6,7 +8,7 @@ export interface IntelligencePageContext {
   xWatchLabel: (xWatch?: any) => string;
   refreshIntelligence: () => void | Promise<void>;
   runXWatch: () => void | Promise<void>;
-  openFileByPath: (path: string) => void;
+  openFileByPath: (path: string, options?: { newTab?: boolean }) => void;
   filter: "attention" | "relevant" | "all";
   setFilter: (f: "attention" | "relevant" | "all") => void;
   platformFilter: string;
@@ -240,6 +242,7 @@ export class IntelligencePage {
         if (item.resultPath) {
           const resultButton = actions.createEl("button", { cls: "aos-task-action-btn", text: "打开结果" });
           resultButton.addEventListener("click", () => this.context.openFileByPath(item.resultPath!));
+          attachMiddleClickOpen(resultButton, () => this.context.openFileByPath(item.resultPath!, { newTab: true }));
         }
         if (item.url) {
           const sourceButton = actions.createEl("button", { cls: "aos-task-action-btn", text: "查看原文" });

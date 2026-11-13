@@ -1,6 +1,7 @@
 import { App, Notice, TFile, normalizePath, setIcon } from "obsidian";
 import type { KnowledgeNodeViewModel, ContextTab, AethericModule } from "../types";
 import { moduleUsesContextPane } from "../ModuleSurfacePolicy";
+import { attachMiddleClickOpen } from "./AosUI";
 
 export interface ContextPaneViewContext {
   app: App;
@@ -11,7 +12,7 @@ export interface ContextPaneViewContext {
   setContextTab: (tab: ContextTab) => void;
   isCollapsed: () => boolean;
   toggleCollapsed: (force?: boolean) => void;
-  openNode: (node: KnowledgeNodeViewModel) => Promise<void>;
+  openNode: (node: KnowledgeNodeViewModel, options?: { newTab?: boolean }) => Promise<void>;
   selectNode: (node: KnowledgeNodeViewModel) => void;
   selectFolder: (folderPath: string) => void;
   switchModule: (module: AethericModule) => void;
@@ -110,6 +111,7 @@ export class ContextPaneView {
     const actions = container.createDiv({ cls: "aos-context-actions" });
     const open = this.context.createWorkbenchActionButton(actions, "打开", "external-link", "is-quiet", "在 Obsidian 编辑器打开笔记");
     open.addEventListener("click", () => void this.context.openNode(selectedNode));
+    attachMiddleClickOpen(open, () => void this.context.openNode(selectedNode, { newTab: true }));
     const edit = this.context.createWorkbenchActionButton(actions, "编辑", "pencil", "is-primary", "编辑这篇笔记的完整 Markdown");
     edit.disabled = selectedNode.extension.toLowerCase() !== "md";
     edit.addEventListener("click", () => void this.context.openNoteEditorModal(selectedNode));

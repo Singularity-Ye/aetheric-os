@@ -1,12 +1,13 @@
 import { App, Notice, setIcon, TFile, MarkdownRenderer } from "obsidian";
 import type { KnowledgeNodeViewModel } from "../types";
+import { attachMiddleClickOpen } from "../ui/AosUI";
 
 export interface NavigationPageContext {
   switchModule: (module: string) => void;
   selectFolder: (folderPath: string) => void;
   selectNode: (node: KnowledgeNodeViewModel) => void;
   toNode: (path: string) => KnowledgeNodeViewModel | null;
-  openNode: (node: KnowledgeNodeViewModel) => Promise<void>;
+  openNode: (node: KnowledgeNodeViewModel, options?: { newTab?: boolean }) => Promise<void>;
   openNoteEditorModal: (node?: KnowledgeNodeViewModel) => Promise<void>;
   toggleFavorite: (path: string) => void;
   toggleContextPane: (forceCollapse?: boolean) => void;
@@ -182,6 +183,7 @@ export class NavigationPage {
         "在系统默认原生标签页中打开"
       );
       openNative.addEventListener("click", () => void this.ctx.openNode(selectedNode));
+      attachMiddleClickOpen(openNative, () => void this.ctx.openNode(selectedNode, { newTab: true }));
 
       const editNote = this.createActionButton(
         toolbarActions,
@@ -308,6 +310,10 @@ export class NavigationPage {
               }
             });
           }
+          attachMiddleClickOpen(pill, () => {
+            const targetNode = this.ctx.toNode(sib.path);
+            if (targetNode) void this.ctx.openNode(targetNode, { newTab: true });
+          });
         }
       }
     }
@@ -346,25 +352,40 @@ export class NavigationPage {
         }
       });
 
-      // 双链点击内联漫游拦截
+      // 双链点击内联漫游拦截 + 中键新标签页打开
+      const resolveInternalTarget = (target: Element | null): KnowledgeNodeViewModel | null => {
+        if (!target) return null;
+        const linktext = target.getAttribute("data-href") || target.getAttribute("href");
+        if (!linktext) return null;
+        const destFile = this.app.metadataCache.getFirstLinkpathDest(linktext, file.path);
+        if (destFile instanceof TFile) return this.ctx.toNode(destFile.path);
+        new Notice(`链接目标暂未创建：${linktext}`);
+        return null;
+      };
       this.ctx.registerDomEvent(bodyEl, "click", (event: any) => {
         const target = (event.target as HTMLElement).closest("a.internal-link");
         if (target) {
           event.preventDefault();
-          const linktext = target.getAttribute("data-href") || target.getAttribute("href");
-          if (linktext) {
-            const destFile = this.app.metadataCache.getFirstLinkpathDest(linktext, file.path);
-            if (destFile instanceof TFile) {
-              const targetNode = this.ctx.toNode(destFile.path);
-              if (targetNode) {
-                this.ctx.selectNode(targetNode);
-                this.render();
-              }
-            } else {
-              new Notice(`链接目标暂未创建：${linktext}`);
-            }
+          const targetNode = resolveInternalTarget(target);
+          if (targetNode) {
+            this.ctx.selectNode(targetNode);
+            this.render();
           }
         }
+      });
+      this.ctx.registerDomEvent(bodyEl, "mousedown", (event: MouseEvent) => {
+        if (event.button !== 1) return;
+        const target = (event.target as HTMLElement | null)?.closest("a.internal-link");
+        if (target) event.preventDefault();
+      });
+      this.ctx.registerDomEvent(bodyEl, "auxclick", (event: MouseEvent) => {
+        if (event.button !== 1) return;
+        const target = (event.target as HTMLElement | null)?.closest("a.internal-link");
+        if (!target) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const targetNode = resolveInternalTarget(target);
+        if (targetNode) void this.ctx.openNode(targetNode, { newTab: true });
       });
 
       // 图片离线友好降级 (DOM 纯净创建，杜绝注入漏洞)

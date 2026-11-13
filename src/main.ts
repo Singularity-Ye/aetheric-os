@@ -316,7 +316,7 @@ export default class ScriptoriumPlugin extends Plugin {
         const view = this.app.workspace.getLeavesOfType(AETHERIC_SHELL_VIEW)
           .map(leaf => leaf.view)
           .find(candidate => candidate instanceof AethericShellView) as AethericShellView | undefined;
-        const path = view?.getSelectedNodePath();
+        const path = view?.getSelectedCopyPath() ?? view?.getSelectedNodePath();
         if (!path) return false;
         if (!checking) void this.copySelectedNodePath(path);
         return true;

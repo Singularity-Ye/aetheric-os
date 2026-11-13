@@ -66,11 +66,15 @@ export class NoteVaultActions {
     new NoteDeleteModal(this.ctx.app, node.title, () => this.deleteNote(node)).open();
   }
 
-  openFileByPath(path: string): void {
+  openFileByPath(path: string, options?: { newTab?: boolean }): void {
     const file = this.ctx.app.vault.getAbstractFileByPath(path);
     if (file instanceof TFile) {
-      const leaf = this.ctx.app.workspace.getLeaf(false);
-      void leaf.openFile(file);
+      const leaf = options?.newTab
+        ? this.ctx.app.workspace.getLeaf("tab")
+        : this.ctx.app.workspace.getLeaf(false);
+      void leaf.openFile(file).then(() => {
+        if (options?.newTab) this.ctx.app.workspace.setActiveLeaf(leaf, { focus: true });
+      });
     } else {
       new Notice(`文件不存在: ${path}`);
     }
