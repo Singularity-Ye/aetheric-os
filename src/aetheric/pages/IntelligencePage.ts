@@ -99,6 +99,7 @@ export class IntelligencePage {
   }
 
   private renderToolbar(page: HTMLElement, items: readonly IntelligenceEntry[]): void {
+    // Search + Scope + View Mode on clean Row 1; Platform pills on Row 2
     const toolbar = page.createDiv({ cls: "aos-intel-toolbar" });
 
     // Search input (kept outside bodyEl so typing never loses focus)
@@ -148,26 +149,6 @@ export class IntelligencePage {
     addScope("relevant", "高相关", items.filter(i => i.relevant).length);
     addScope("all", "全部", items.length);
 
-    // Platform pills
-    const platformCounts = new Map<string, number>();
-    for (const item of items) {
-      platformCounts.set(item.platform, (platformCounts.get(item.platform) || 0) + 1);
-    }
-    const platformGroup = toolbar.createDiv({ cls: "aos-intel-filter-group" });
-    for (const platform of ["all", ...[...platformCounts.keys()].sort()]) {
-      const count = platform === "all" ? items.length : platformCounts.get(platform) || 0;
-      const btn = platformGroup.createEl("button", {
-        cls: "aos-intel-pill",
-        text: `${platform === "all" ? "全平台" : platform} ${count}`,
-        attr: { type: "button", "aria-pressed": String(this.context.platformFilter === platform) },
-      });
-      btn.classList.toggle("is-active", this.context.platformFilter === platform);
-      btn.addEventListener("click", () => {
-        this.context.setPlatformFilter(platform);
-        this.context.rerender();
-      });
-    }
-
     // View mode toggle (timeline vs collapsible author groups)
     const viewToggle = toolbar.createDiv({ cls: "aos-intel-view-toggle" });
     const addViewBtn = (mode: IntelligenceViewMode, label: string) => {
@@ -185,6 +166,27 @@ export class IntelligencePage {
     };
     addViewBtn("timeline", "时间流");
     addViewBtn("author", "按信源");
+
+    // Row 2: Platform pills
+    const platformToolbar = page.createDiv({ cls: "aos-intel-toolbar" });
+    const platformCounts = new Map<string, number>();
+    for (const item of items) {
+      platformCounts.set(item.platform, (platformCounts.get(item.platform) || 0) + 1);
+    }
+    const platformGroup = platformToolbar.createDiv({ cls: "aos-intel-filter-group" });
+    for (const platform of ["all", ...[...platformCounts.keys()].sort()]) {
+      const count = platform === "all" ? items.length : platformCounts.get(platform) || 0;
+      const btn = platformGroup.createEl("button", {
+        cls: "aos-intel-pill",
+        text: `${platform === "all" ? "全平台" : platform} ${count}`,
+        attr: { type: "button", "aria-pressed": String(this.context.platformFilter === platform) },
+      });
+      btn.classList.toggle("is-active", this.context.platformFilter === platform);
+      btn.addEventListener("click", () => {
+        this.context.setPlatformFilter(platform);
+        this.context.rerender();
+      });
+    }
   }
 
   private refreshBodyOnly(): void {
@@ -371,7 +373,11 @@ export class IntelligencePage {
     if (item.id === this.selectedItemId) card.addClass("is-selected");
 
     const head = card.createDiv({ cls: "aos-intel-card-head" });
-    head.createDiv({ cls: "aos-intel-card-title", text: item.title });
+    const titleWrap = head.createDiv({ cls: "aos-intel-card-title-wrap" });
+    const dot = titleWrap.createSpan({ cls: "aos-status-dot" });
+    if (!item.relevant) dot.addClass("is-idle");
+    else if (item.shouldNotify) dot.addClass("is-running");
+    titleWrap.createDiv({ cls: "aos-intel-card-title", text: item.title });
 
     const badges = head.createDiv({ cls: "aos-intel-badges" });
     badges.createSpan({ cls: "aos-intel-badge", text: item.platform || "网页" });
@@ -435,7 +441,7 @@ export class IntelligencePage {
     const actions = detailCol.createDiv({ cls: "aos-intel-detail-actions" });
     if (item.shouldNotify) {
       const markReadBtn = actions.createEl("button", {
-        cls: "aos-task-action-btn mod-cta",
+        cls: "aos-task-action-btn aos-intel-btn-primary",
         text: "标为已阅",
         attr: { type: "button" },
       });
