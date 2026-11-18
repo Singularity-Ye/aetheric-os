@@ -88,6 +88,7 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
   private collectionPage: CollectionPage | null = null;
   private schedulePage: SchedulePage | null = null;
   private tasksPage: TasksPage | null = null;
+  private intelligencePage: IntelligencePage | null = null;
   private navigatorView: NavigatorView | null = null;
   private knowledgeGraphRefreshTimer: number | null = null;
   private deferredSurfaceRefresh = {
@@ -898,22 +899,24 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
 
   private renderIntelligence(): void {
     this.mainPane.empty();
-    const intelligencePage = new IntelligencePage({
-      plugin: this.plugin,
-      metric: (parent, label, value, detail) => this.metric(parent, label, value, detail),
-      actionButton: (parent, text, onClick) => this.actionButton(parent, text, onClick),
-      formatSnapshotTime: (timestamp) => this.formatSnapshotTime(timestamp),
-      xWatchLabel: (xWatch) => this.xWatchLabel(xWatch),
-      refreshIntelligence: () => this.refreshIntelligence(),
-      runXWatch: () => this.runXWatch(),
-      openFileByPath: (path, options) => this.openFileByPath(path, options),
-      filter: this.intelligenceFilter,
-      setFilter: (f) => { this.intelligenceFilter = f; },
-      platformFilter: this.intelligencePlatformFilter,
-      setPlatformFilter: (p) => { this.intelligencePlatformFilter = p; },
-      rerender: () => this.renderIntelligence(),
-    });
-    intelligencePage.mount(this.mainPane);
+    if (!this.intelligencePage) {
+      this.intelligencePage = new IntelligencePage({
+        plugin: this.plugin,
+        metric: (parent, label, value, detail) => this.metric(parent, label, value, detail),
+        actionButton: (parent, text, onClick) => this.actionButton(parent, text, onClick),
+        formatSnapshotTime: (timestamp) => this.formatSnapshotTime(timestamp),
+        xWatchLabel: (xWatch) => this.xWatchLabel(xWatch),
+        refreshIntelligence: () => this.refreshIntelligence(),
+        runXWatch: () => this.runXWatch(),
+        openFileByPath: (path, options) => this.openFileByPath(path, options),
+        filter: this.intelligenceFilter,
+        setFilter: (f) => { this.intelligenceFilter = f; },
+        platformFilter: this.intelligencePlatformFilter,
+        setPlatformFilter: (p) => { this.intelligencePlatformFilter = p; },
+        rerender: () => this.renderIntelligence(),
+      });
+    }
+    this.intelligencePage.mount(this.mainPane);
   }
 
   private scheduleKnowledgeGraphRefresh(): void {

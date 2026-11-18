@@ -29,6 +29,7 @@ const aethericStyleSources = [
   "src/styles/modules/graph.css",
   "src/styles/modules/life-dashboard.css",
   "src/styles/modules/hermes-tasks.css",
+  "src/styles/modules/intelligence.css",
   "src/styles/modules/doc-reader.css",
   "src/styles/modules/modals.css",
   "src/styles/shell-overrides.css",
