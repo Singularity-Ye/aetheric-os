@@ -5,6 +5,7 @@ import {
   buildAuthorBuckets,
   collectIntelligenceItems,
   filterIntelligenceItems,
+  formatAuthorDisplay,
   groupItemsByTimeBucket,
   parseIntelligenceBriefing,
   type AuthorBucket,
@@ -22,9 +23,9 @@ export interface IntelligencePageContext {
   refreshIntelligence: () => void | Promise<void>;
   runXWatch: () => void | Promise<void>;
   openFileByPath: (path: string, options?: { newTab?: boolean }) => void;
-  filter: IntelligenceScopeFilter;
+  getFilter: () => IntelligenceScopeFilter;
   setFilter: (f: IntelligenceScopeFilter) => void;
-  platformFilter: string;
+  getPlatformFilter: () => string;
   setPlatformFilter: (p: string) => void;
   rerender: () => void;
 }
@@ -132,14 +133,15 @@ export class IntelligencePage {
     });
 
     // Scope pills
+    const activeFilter = this.context.getFilter();
     const scopeGroup = toolbar.createDiv({ cls: "aos-intel-filter-group" });
     const addScope = (filter: IntelligenceScopeFilter, label: string, count: number) => {
       const btn = scopeGroup.createEl("button", {
         cls: "aos-intel-pill",
         text: `${label} ${count}`,
-        attr: { type: "button", "aria-pressed": String(this.context.filter === filter) },
+        attr: { type: "button", "aria-pressed": String(activeFilter === filter) },
       });
-      btn.classList.toggle("is-active", this.context.filter === filter);
+      btn.classList.toggle("is-active", activeFilter === filter);
       btn.addEventListener("click", () => {
         this.context.setFilter(filter);
         this.context.rerender();
@@ -168,6 +170,7 @@ export class IntelligencePage {
     addViewBtn("author", "按信源");
 
     // Row 2: Platform pills
+    const activePlatform = this.context.getPlatformFilter();
     const platformToolbar = page.createDiv({ cls: "aos-intel-toolbar" });
     const platformCounts = new Map<string, number>();
     for (const item of items) {
@@ -179,9 +182,9 @@ export class IntelligencePage {
       const btn = platformGroup.createEl("button", {
         cls: "aos-intel-pill",
         text: `${platform === "all" ? "全平台" : platform} ${count}`,
-        attr: { type: "button", "aria-pressed": String(this.context.platformFilter === platform) },
+        attr: { type: "button", "aria-pressed": String(activePlatform === platform) },
       });
-      btn.classList.toggle("is-active", this.context.platformFilter === platform);
+      btn.classList.toggle("is-active", activePlatform === platform);
       btn.addEventListener("click", () => {
         this.context.setPlatformFilter(platform);
         this.context.rerender();
@@ -201,8 +204,8 @@ export class IntelligencePage {
 
     // Author rail scoped by current platform & scope (ignoring authorFilter itself)
     const railBase = filterIntelligenceItems(allItems, {
-      filter: this.context.filter,
-      platformFilter: this.context.platformFilter,
+      filter: this.context.getFilter(),
+      platformFilter: this.context.getPlatformFilter(),
       authorFilter: "all",
       searchQuery: "",
     });
@@ -213,8 +216,8 @@ export class IntelligencePage {
     this.renderAuthorRail(this.bodyEl, authorBuckets, railBase.length);
 
     const visibleItems = filterIntelligenceItems(allItems, {
-      filter: this.context.filter,
-      platformFilter: this.context.platformFilter,
+      filter: this.context.getFilter(),
+      platformFilter: this.context.getPlatformFilter(),
       authorFilter: this.authorFilter,
       searchQuery: this.searchQuery,
     });
@@ -384,8 +387,9 @@ export class IntelligencePage {
     if (item.relevant) badges.createSpan({ cls: "aos-intel-badge is-relevant", text: "高相关" });
     if (item.shouldNotify) badges.createSpan({ cls: "aos-intel-badge is-attention", text: "需处理" });
 
+    const authorDisplay = formatAuthorDisplay(item.authorKey, item.author);
     const metaParts = [
-      item.author ? `@${item.author.replace(/^@+/, "")}` : item.authorKey,
+      authorDisplay.short,
       `信号 ${item.signalLevel}`,
       item.capturedAt ? this.context.formatSnapshotTime(item.capturedAt) : "",
     ].filter(Boolean);
@@ -420,9 +424,10 @@ export class IntelligencePage {
     detailCol.createDiv({ cls: "aos-intel-detail-title", text: item.title });
 
     const meta = detailCol.createDiv({ cls: "aos-intel-detail-meta" });
+    const authorDisplay = formatAuthorDisplay(item.authorKey, item.author);
     const authorBtn = meta.createEl("button", {
       cls: "aos-intel-author-link",
-      text: item.author ? `@${item.author.replace(/^@+/, "")}` : item.authorKey,
+      text: authorDisplay.full,
       attr: { type: "button", title: "点击筛选该信源的全部情报" },
     });
     authorBtn.addEventListener("click", () => {

@@ -909,9 +909,9 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
         refreshIntelligence: () => this.refreshIntelligence(),
         runXWatch: () => this.runXWatch(),
         openFileByPath: (path, options) => this.openFileByPath(path, options),
-        filter: this.intelligenceFilter,
+        getFilter: () => this.intelligenceFilter,
         setFilter: (f) => { this.intelligenceFilter = f; },
-        platformFilter: this.intelligencePlatformFilter,
+        getPlatformFilter: () => this.intelligencePlatformFilter,
         setPlatformFilter: (p) => { this.intelligencePlatformFilter = p; },
         rerender: () => this.renderIntelligence(),
       });

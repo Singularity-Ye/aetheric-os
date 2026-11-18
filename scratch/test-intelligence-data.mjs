@@ -70,12 +70,13 @@ assert.equal(items.length, 2, "Should deduplicate matching URL/title between dae
 
 const buckets = buildAuthorBuckets(items);
 assert.equal(buckets.length, 2);
-assert.equal(buckets[0].authorKey, "Pluvio9yte");
+assert.equal(buckets[0].authorKey, "pluvio9yte");
+assert.equal(buckets[0].displayName, "雪踏乌云");
 
 const filtered = filterIntelligenceItems(items, {
   filter: "all",
   platformFilter: "all",
-  authorFilter: "Pluvio9yte",
+  authorFilter: "pluvio9yte",
   searchQuery: "grok",
 });
 assert.equal(filtered.length, 1);

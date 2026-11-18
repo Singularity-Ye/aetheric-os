@@ -38,13 +38,36 @@ export interface ParsedBriefing {
   verdict?: string;
 }
 
-/** Normalize an initiator/author label into a stable grouping key. */
+const KNOWN_AUTHOR_LABELS: Record<string, { short: string; full: string }> = {
+  thsottiaux: { short: "Tibo", full: "Tibo (OpenAI 产品经理 @thsottiaux)" },
+  pluvio9yte: { short: "雪踏乌云", full: "雪踏乌云 (@Pluvio9yte)" },
+  astronaut_1216: { short: "叫我阿杭", full: "叫我阿杭 (@Astronaut_1216)" },
+};
+
+const PLATFORM_SOURCE_LABELS: Record<string, string> = {
+  微信: "微信速记",
+  bilibili: "B站采集",
+  douyin: "抖音采集",
+  xiaohongshu: "小红书采集",
+  x: "X 采集",
+};
+
+/** Normalize an initiator/author label into a stable case-insensitive grouping key. */
 export function resolveAuthorKey(author: unknown, platform: string): string {
   const raw = typeof author === "string" ? author.trim() : "";
-  if (raw) return raw.replace(/^@+/, "").trim() || raw;
-  if (platform === "微信") return "微信速记";
-  if (platform) return `${platform} 信源`;
-  return "未署名信源";
+  if (raw) {
+    const clean = raw.replace(/^@+/, "").trim().toLowerCase();
+    if (clean) return clean;
+  }
+  return PLATFORM_SOURCE_LABELS[platform] || (platform ? `${platform} 采集` : "未署名信源");
+}
+
+/** Format a friendly display name (and full tooltip label) for an author key. */
+export function formatAuthorDisplay(authorKey: string, rawAuthor?: string): { short: string; full: string } {
+  const known = KNOWN_AUTHOR_LABELS[authorKey];
+  if (known) return known;
+  const fallback = rawAuthor ? rawAuthor.trim() : authorKey;
+  return { short: fallback, full: fallback };
 }
 
 /** Aggregate daemon signals and local inbox intelligence notes without duplicates. */
@@ -131,7 +154,13 @@ export function collectIntelligenceItems(plugin: any, localReadIds: ReadonlySet<
       fm.should_notify === true ||
       (fm.should_notify !== false &&
         (fm.status === "candidate" || fm.status === "captured" || fm.review_state === "awaiting_verification" || isWechat));
-    const author = fm.author || (isWechat ? "微信速记" : undefined);
+    const author =
+      fm.author_name ||
+      fm.nickname ||
+      fm.uploader ||
+      fm.up_name ||
+      fm.author ||
+      (isWechat ? "微信速记" : undefined);
 
     inboxItems.push({
       id,
@@ -165,10 +194,11 @@ export function buildAuthorBuckets(items: readonly IntelligenceEntry[]): AuthorB
   const map = new Map<string, AuthorBucket>();
   for (const item of items) {
     const existing = map.get(item.authorKey);
+    const display = formatAuthorDisplay(item.authorKey, item.author);
     if (!existing) {
       map.set(item.authorKey, {
         authorKey: item.authorKey,
-        displayName: item.author ? item.author : item.authorKey,
+        displayName: display.short,
         platform: item.platform,
         total: 1,
         attentionCount: item.shouldNotify ? 1 : 0,
