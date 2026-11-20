@@ -179,10 +179,17 @@ body.aetheric-os-shell-active .aos-shell.aos-hide-context-pane .aos-context-pane
   z-index: 80 !important;
   display: inline-flex !important;
   align-items: center !important;
+  justify-content: center !important;
   gap: 5px !important;
-  padding: 8px 6px 8px 8px !important;
+  width: auto !important;
+  min-width: 0 !important;
+  height: auto !important;
+  min-height: 0 !important;
+  padding: 10px 6px 10px 8px !important;
   writing-mode: vertical-rl !important;
-  text-orientation: mixed !important;
+  text-orientation: upright !important;
+  white-space: nowrap !important;
+  line-height: 1.2 !important;
   border-top-left-radius: 8px !important;
   border-bottom-left-radius: 8px !important;
   border-top-right-radius: 0 !important;
@@ -211,7 +218,7 @@ body.aetheric-os-shell-active .aos-shell.aos-hide-context-pane .aos-context-pane
   display: inline-flex !important;
   align-items: center !important;
   justify-content: center !important;
-  margin-bottom: 4px !important;
+  margin-bottom: 2px !important;
 }
 
 .aos-context-floating-strip .strip-ico svg {

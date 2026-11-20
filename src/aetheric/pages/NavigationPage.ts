@@ -41,6 +41,7 @@ export class NavigationPage {
   private cachedScrollTop = 0;
   private renderToken = 0;
   private docComponent: Component | null = null;
+  private toolbarCollapsed = false;
   private navigationContextToggleBtn: HTMLButtonElement | null = null;
 
   constructor(app: App, plugin: any, context: NavigationPageContext) {
@@ -158,8 +159,9 @@ export class NavigationPage {
       }
     }
 
-    // 1. 顶部面包屑与快捷动作栏
-    this.renderToolbar(this.cachedPageEl, selectedNode, folderPath);
+    // 1. 顶部面包屑与快捷动作栏（独立宿主容器，收起/展开不重绘正文）
+    const toolbarHost = this.cachedPageEl.createDiv({ cls: "aos-doc-toolbar-host" });
+    this.renderToolbar(toolbarHost, selectedNode, folderPath);
 
     // 2. 中央内容区：正文纸张阅读器 vs 未选文件落地引导页
     if (selectedNode) {
@@ -174,8 +176,29 @@ export class NavigationPage {
   /**
    * 渲染顶部工具栏与面包屑
    */
-  private renderToolbar(page: HTMLElement, selectedNode: KnowledgeNodeViewModel | null, folderPath: string): void {
-    const toolbar = page.createDiv({ cls: "aos-file-toolbar aos-doc-toolbar" });
+  private renderToolbar(host: HTMLElement, selectedNode: KnowledgeNodeViewModel | null, folderPath: string): void {
+    host.empty();
+    const toolbar = host.createDiv({
+      cls: `aos-file-toolbar aos-doc-toolbar ${this.toolbarCollapsed ? "is-collapsed" : ""}`,
+    });
+
+    if (this.toolbarCollapsed) {
+      const compactTitle = selectedNode?.title || folderPath.split("/").filter(Boolean).pop() || "林下书卷";
+      toolbar.createSpan({ cls: "aos-doc-toolbar-collapsed-title", text: compactTitle });
+      const expandToolbarBtn = this.createActionButton(
+        toolbar,
+        "展开顶栏",
+        "chevrons-down",
+        "is-quiet",
+        "展开面包屑与笔记操作栏"
+      );
+      expandToolbarBtn.addEventListener("click", () => {
+        this.toolbarCollapsed = false;
+        this.renderToolbar(host, selectedNode, folderPath);
+      });
+      return;
+    }
+
     const breadcrumbContainer = toolbar.createDiv({ cls: "aos-breadcrumb-container" });
     const breadcrumb = breadcrumbContainer.createDiv({ cls: "aos-breadcrumb" });
     const currentPath = selectedNode ? selectedNode.path : folderPath;
@@ -261,6 +284,18 @@ export class NavigationPage {
     toggleInfo.addEventListener("click", () => {
       this.ctx.toggleContextPane();
       this.updateNavigationContextToggleBtn();
+    });
+
+    const collapseToolbarBtn = this.createActionButton(
+      toolbarActions,
+      "收起顶栏",
+      "chevrons-up",
+      "is-quiet",
+      "收起面包屑与笔记操作栏，专注阅读正文"
+    );
+    collapseToolbarBtn.addEventListener("click", () => {
+      this.toolbarCollapsed = true;
+      this.renderToolbar(host, selectedNode, folderPath);
     });
   }
 
