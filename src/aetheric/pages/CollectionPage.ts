@@ -291,7 +291,13 @@ export class CollectionPage {
     }
 
     const controlRow = page.createDiv({ cls: "aos-action-row aos-daemon-controls" });
-    this.context.actionButton(controlRow, "刷新炉火", () => void this.context.plugin.hamasxiangAdapter.refresh(true));
+    this.context.actionButton(controlRow, "刷新炉火", async () => {
+      await Promise.all([
+        this.context.plugin.indexService.build(),
+        this.context.plugin.hamasxiangAdapter.refresh(true),
+      ]);
+      new Notice("Daemon 状态与本地索引已刷新");
+    });
     this.context.actionButton(controlRow, "立即巡逻 X", () => void this.context.runXWatch());
 
     if (!snapshot.online) {

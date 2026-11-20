@@ -1345,11 +1345,14 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
   }
 
   private async refreshIntelligence(): Promise<void> {
-    await this.plugin.hamasxiangAdapter.refresh(true);
+    await Promise.all([
+      this.plugin.indexService.build(),
+      this.plugin.hamasxiangAdapter.refresh(true),
+    ]);
     if (this.plugin.store.getSnapshot().activeModule === "intelligence") {
       this.renderIntelligence();
     }
-    new Notice("情报已刷新");
+    new Notice("情报与本地索引已刷新");
   }
 
   private async openBlankNativePage(): Promise<void> {

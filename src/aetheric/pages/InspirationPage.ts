@@ -343,6 +343,25 @@ export class InspirationPage {
     this.context.renderMain();
   }
 
+  private async refreshWorkbenchIndexAndView(button: HTMLButtonElement, label: string): Promise<void> {
+    if (button.disabled) return;
+    button.disabled = true;
+    button.setAttribute("aria-busy", "true");
+    try {
+      await Promise.all([
+        this.plugin.indexService?.build?.(),
+        Promise.resolve(this.plugin.hamasxiangAdapter?.refresh?.(true)).catch(() => undefined),
+      ]);
+      this.context.renderMain();
+      new Notice(`${label}已刷新（索引 ${this.plugin.indexService?.getFileCount?.() ?? ""} 节点）`);
+    } finally {
+      if (button.isConnected) {
+        button.disabled = false;
+        button.removeAttribute("aria-busy");
+      }
+    }
+  }
+
   async updateInspirationStatus(
     file: KnowledgeNodeViewModel,
     status: "captured" | "candidate" | "refining" | "refined" | "scheduled" | "archived",
@@ -993,8 +1012,8 @@ export class InspirationPage {
     headingText.createDiv({ cls: "aos-page-title", text: "灵感区 Inspiration" });
     headingText.createDiv({ cls: "aos-page-subtitle", text: "微信想法与各平台采集卷宗的统一灵感索引" });
     const actions = heading.createDiv({ cls: "aos-page-heading-actions" });
-    const refresh = this.createWorkbenchActionButton(actions, "刷新", "refresh-cw", "is-quiet", "重新读取灵感轨");
-    refresh.addEventListener("click", () => this.context.renderMain());
+    const refresh = this.createWorkbenchActionButton(actions, "刷新", "refresh-cw", "is-quiet", "重建 Vault 索引并重新读取灵感轨");
+    refresh.addEventListener("click", () => void this.refreshWorkbenchIndexAndView(refresh, "灵感轨"));
     const openInbox = this.createWorkbenchActionButton(actions, "打开收件箱", "inbox", "is-quiet", "打开收件箱目录");
     openInbox.addEventListener("click", () => this.context.selectFolder(this.inboxRoot));
 
@@ -1091,8 +1110,8 @@ export class InspirationPage {
       this.context.renderModeRail();
       this.context.renderMain();
     });
-    const refresh = this.createWorkbenchActionButton(actions, "刷新", "refresh-cw", "is-quiet", "重新读取回收站和归档状态");
-    refresh.addEventListener("click", () => this.context.renderMain());
+    const refresh = this.createWorkbenchActionButton(actions, "刷新", "refresh-cw", "is-quiet", "重建 Vault 索引并重新读取回收站和归档状态");
+    refresh.addEventListener("click", () => void this.refreshWorkbenchIndexAndView(refresh, "回收站"));
 
     const stats = page.createDiv({ cls: "aos-inspiration-stats" });
     this.context.metric(stats, "待恢复 / 待删", `${recycleFiles.length}`, recycleFiles.length ? "已实际移入工作台回收站" : "当前没有待删除笔记");
