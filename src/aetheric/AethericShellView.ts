@@ -237,7 +237,7 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     SchedulePage.clearInteractionOverlays();
     this.overviewPageView?.unmount();
     this.overviewPageView = null;
-    this.navigationPage?.unmount();
+    this.navigationPage?.destroy();
     this.navigationPage = null;
     this.contextPaneView?.unmount();
     this.contextPaneView = null;

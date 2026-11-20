@@ -1,6 +1,8 @@
-import { App, Notice, setIcon, TFile, MarkdownRenderer } from "obsidian";
+import { App, Component, Notice, setIcon, TFile, MarkdownRenderer } from "obsidian";
 import type { KnowledgeNodeViewModel } from "../types";
 import { attachMiddleClickOpen } from "../ui/AosUI";
+import { attachHorizontalDragScroll } from "../ui/DragScrollHelper";
+import { enhanceEmbeddedIframes, resolveRenderedVaultImages } from "../DocMediaResolver";
 
 export interface NavigationPageContext {
   switchModule: (module: string) => void;
@@ -38,6 +40,7 @@ export class NavigationPage {
   private lastRenderedPath: string | null = null;
   private cachedScrollTop = 0;
   private renderToken = 0;
+  private docComponent: Component | null = null;
   private navigationContextToggleBtn: HTMLButtonElement | null = null;
 
   constructor(app: App, plugin: any, context: NavigationPageContext) {
@@ -84,6 +87,22 @@ export class NavigationPage {
     this.container = null;
   }
 
+  /** Full teardown when AethericShellView closes. */
+  public destroy(): void {
+    this.unmount();
+    this.unloadDocComponent();
+    this.cachedPageEl = null;
+    this.readerWrapEl = null;
+    this.lastRenderedPath = null;
+  }
+
+  private unloadDocComponent(): void {
+    if (this.docComponent) {
+      this.docComponent.unload();
+      this.docComponent = null;
+    }
+  }
+
   /**
    * 外部刷新（例如设置变动）
    */
@@ -112,6 +131,7 @@ export class NavigationPage {
    */
   private render(): void {
     if (!this.cachedPageEl) return;
+    this.unloadDocComponent();
     this.cachedPageEl.empty();
     this.navigationContextToggleBtn = null;
 
@@ -294,13 +314,15 @@ export class NavigationPage {
         const switcherRow = paper.createDiv({ cls: "aos-doc-folder-switcher" });
         switcherRow.createSpan({ cls: "switcher-label", text: "本卷册目录：" });
         const switcherList = switcherRow.createDiv({ cls: "switcher-list" });
-        for (const sib of siblingFiles.slice(0, 10)) {
+        let activePill: HTMLElement | null = null;
+        for (const sib of siblingFiles.slice(0, 24)) {
           if (!sib.path.endsWith(".md")) continue;
           const isCurrent = sib.path === node.path;
           const pill = switcherList.createEl("button", {
             cls: `aos-doc-switch-pill ${isCurrent ? "is-active" : ""}`,
             text: sib.name.replace(/\.md$/, ""),
           });
+          if (isCurrent) activePill = pill;
           if (!isCurrent) {
             pill.addEventListener("click", () => {
               const targetNode = this.ctx.toNode(sib.path);
@@ -314,6 +336,10 @@ export class NavigationPage {
             const targetNode = this.ctx.toNode(sib.path);
             if (targetNode) void this.ctx.openNode(targetNode, { newTab: true });
           });
+        }
+        attachHorizontalDragScroll(switcherList);
+        if (activePill) {
+          requestAnimationFrame(() => activePill?.scrollIntoView({ inline: "center", block: "nearest" }));
         }
       }
     }
@@ -331,11 +357,16 @@ export class NavigationPage {
       // 若在异步读取期间又触发了新任务，丢弃过期的渲染，防止竞态冲突
       if (currentToken !== this.renderToken) return;
 
-      await MarkdownRenderer.render(this.app, markdown, bodyEl, file.path, this.plugin);
+      this.unloadDocComponent();
+      const docComponent = new Component();
+      docComponent.load();
+      this.docComponent = docComponent;
+
+      await MarkdownRenderer.render(this.app, markdown, bodyEl, file.path, docComponent);
       if (currentToken !== this.renderToken) return;
 
-      // 双链悬浮预览拦截
-      this.ctx.registerDomEvent(bodyEl, "mouseover", (event: any) => {
+      // 双链悬浮预览拦截（绑定至当次 docComponent，重渲染自动清理）
+      docComponent.registerDomEvent(bodyEl, "mouseover", (event: any) => {
         const target = event.target as HTMLElement;
         if (target.tagName === "A" && target.classList.contains("internal-link")) {
           const linktext = target.getAttribute("data-href") || target.getAttribute("href");
@@ -362,7 +393,7 @@ export class NavigationPage {
         new Notice(`链接目标暂未创建：${linktext}`);
         return null;
       };
-      this.ctx.registerDomEvent(bodyEl, "click", (event: any) => {
+      docComponent.registerDomEvent(bodyEl, "click", (event: any) => {
         const target = (event.target as HTMLElement).closest("a.internal-link");
         if (target) {
           event.preventDefault();
@@ -373,12 +404,12 @@ export class NavigationPage {
           }
         }
       });
-      this.ctx.registerDomEvent(bodyEl, "mousedown", (event: MouseEvent) => {
+      docComponent.registerDomEvent(bodyEl, "mousedown", (event: MouseEvent) => {
         if (event.button !== 1) return;
         const target = (event.target as HTMLElement | null)?.closest("a.internal-link");
         if (target) event.preventDefault();
       });
-      this.ctx.registerDomEvent(bodyEl, "auxclick", (event: MouseEvent) => {
+      docComponent.registerDomEvent(bodyEl, "auxclick", (event: MouseEvent) => {
         if (event.button !== 1) return;
         const target = (event.target as HTMLElement | null)?.closest("a.internal-link");
         if (!target) return;
@@ -388,18 +419,9 @@ export class NavigationPage {
         if (targetNode) void this.ctx.openNode(targetNode, { newTab: true });
       });
 
-      // 图片离线友好降级 (DOM 纯净创建，杜绝注入漏洞)
-      bodyEl.querySelectorAll("img").forEach((img) => {
-        img.addEventListener("error", () => {
-          img.style.display = "none";
-          const fallback = document.createElement("div");
-          fallback.className = "aos-img-fallback";
-          fallback.createSpan({ cls: "fallback-icon", text: "[图片]" });
-          const textSpan = fallback.createSpan();
-          textSpan.setText(` 本地资源离线或尚未下载：${img.getAttribute("alt") || img.getAttribute("src") || "图片"}`);
-          img.parentElement?.appendChild(fallback);
-        });
-      });
+      // 相对路径图片与 .internal-embed 本地资源解析 + iframe 安全比例包装
+      resolveRenderedVaultImages(this.app, bodyEl, file.path);
+      enhanceEmbeddedIframes(bodyEl);
 
       // 异步渲染完全成功后，再更新确认的渲染路径 (解决 P1-06 竞态与虚假缓存)
       if (currentToken === this.renderToken) {
