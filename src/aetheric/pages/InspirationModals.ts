@@ -1,4 +1,4 @@
-import { App, Modal, Notice } from "obsidian";
+import { App, Modal, Notice, setIcon } from "obsidian";
 import type { HamasxiangAssetLinkReceipt } from "../HamasxiangAdapter";
 
 export type RecycleAttachmentCandidate = {
@@ -13,6 +13,124 @@ export type PermanentDeletionPreflight = {
   sharedAttachments: RecycleAttachmentCandidate[];
 };
 
+export type BatchDeleteTargetInfo = {
+  summaryLabel: string;
+  itemTitles: string[];
+  confirmLabel: string;
+};
+
+function renderPermanentDeleteModalBody(
+  modalEl: HTMLElement,
+  contentEl: HTMLElement,
+  headingText: string,
+  warningText: string,
+  confirmLabel: string,
+  preflight: PermanentDeletionPreflight,
+  itemTitles: readonly string[],
+  onClose: () => void,
+  onConfirm: (attachmentPaths: string[]) => Promise<void>,
+): void {
+  modalEl.addClass("aos-parchment-modal", "aos-permanent-delete-modal-shell");
+  contentEl.empty();
+  contentEl.addClass("aos-note-delete-modal", "aos-permanent-delete-modal");
+
+  const header = contentEl.createDiv({ cls: "aos-permanent-delete-header" });
+  const iconWrap = header.createSpan({ cls: "aos-permanent-delete-header-icon" });
+  setIcon(iconWrap, "trash-2");
+  header.createEl("h2", { cls: "aos-permanent-delete-title", text: headingText });
+
+  contentEl.createDiv({ cls: "aos-note-delete-warning", text: warningText });
+
+  if (itemTitles.length > 1) {
+    const targetsCard = contentEl.createDiv({ cls: "aos-permanent-delete-card" });
+    targetsCard.createDiv({
+      cls: "aos-permanent-delete-card-title",
+      text: `待彻底删除列表（共 ${itemTitles.length} 篇）`,
+    });
+    const list = targetsCard.createEl("ul", { cls: "aos-permanent-delete-list" });
+    for (const itemTitle of itemTitles) list.createEl("li", { text: itemTitle });
+  }
+
+  const backlinksCard = contentEl.createDiv({ cls: "aos-permanent-delete-card" });
+  backlinksCard.createDiv({
+    cls: "aos-permanent-delete-card-title",
+    text: preflight.backlinks.length > 0
+      ? `受影响反链（${preflight.backlinks.length} 条）`
+      : "反向链接检查",
+  });
+  if (preflight.backlinks.length) {
+    const list = backlinksCard.createEl("ul", { cls: "aos-permanent-delete-list" });
+    for (const backlink of preflight.backlinks) list.createEl("li", { text: backlink });
+  } else {
+    backlinksCard.createDiv({
+      cls: "aos-permanent-delete-note",
+      text: "未检测到指向待删笔记的已解析反链。",
+    });
+  }
+
+  const selectedAttachments = new Set<string>();
+  const attachmentCard = contentEl.createDiv({ cls: "aos-permanent-delete-card" });
+  attachmentCard.createDiv({ cls: "aos-permanent-delete-card-title", text: "关联附件预检" });
+  if (preflight.exclusiveAttachments.length) {
+    attachmentCard.createDiv({
+      cls: "aos-permanent-delete-note",
+      text: "以下非 Markdown 附件仅由待删笔记引用（默认保留，可按需勾选顺带清理）：",
+    });
+    const exclusiveList = attachmentCard.createDiv({ cls: "aos-permanent-delete-attachments" });
+    for (const attachment of preflight.exclusiveAttachments) {
+      const label = exclusiveList.createEl("label", { cls: "aos-permanent-delete-attachment" });
+      const checkbox = label.createEl("input", { attr: { type: "checkbox" } });
+      checkbox.addEventListener("change", () => {
+        if (checkbox.checked) selectedAttachments.add(attachment.path);
+        else selectedAttachments.delete(attachment.path);
+      });
+      label.createSpan({ text: attachment.path });
+    }
+  } else {
+    attachmentCard.createDiv({
+      cls: "aos-permanent-delete-note",
+      text: "无独占附件需要额外清理。",
+    });
+  }
+  if (preflight.sharedAttachments.length) {
+    attachmentCard.createDiv({
+      cls: "aos-permanent-delete-subheading",
+      text: `共享附件（${preflight.sharedAttachments.length} 项，将自动保留）`,
+    });
+    const sharedList = attachmentCard.createEl("ul", { cls: "aos-permanent-delete-list" });
+    for (const attachment of preflight.sharedAttachments) {
+      sharedList.createEl("li", { text: `${attachment.path}（另有引用）` });
+    }
+  }
+
+  const actions = contentEl.createDiv({ cls: "aos-permanent-delete-actions" });
+  const cancel = actions.createEl("button", {
+    type: "button",
+    cls: "aos-workbench-action is-quiet",
+    text: "取消",
+  });
+  const confirm = actions.createEl("button", {
+    type: "button",
+    cls: "aos-workbench-action is-danger-solid",
+    text: confirmLabel,
+  });
+  cancel.addEventListener("click", onClose);
+  confirm.addEventListener("click", () => {
+    confirm.disabled = true;
+    cancel.disabled = true;
+    confirm.textContent = "删除中…";
+    void onConfirm([...selectedAttachments])
+      .then(onClose)
+      .catch(error => {
+        confirm.disabled = false;
+        cancel.disabled = false;
+        confirm.textContent = confirmLabel;
+        new Notice(`彻底删除失败：${error instanceof Error ? error.message : String(error)}`);
+      });
+  });
+  window.setTimeout(() => confirm.focus(), 0);
+}
+
 export class PermanentNoteDeleteModal extends Modal {
   constructor(
     app: App,
@@ -24,76 +142,42 @@ export class PermanentNoteDeleteModal extends Modal {
   }
 
   onOpen(): void {
-    const { contentEl } = this;
-    contentEl.empty();
-    contentEl.addClass("aos-note-delete-modal", "aos-permanent-delete-modal");
-    contentEl.createEl("h2", { text: "彻底删除笔记" });
-    contentEl.createDiv({
-      cls: "aos-note-delete-warning",
-      text: `「${this.title}」将从 Vault 中不可逆删除，不能恢复。系统不会改写其他笔记；仍指向它的双链会保留为断链。`,
-    });
+    renderPermanentDeleteModalBody(
+      this.modalEl,
+      this.contentEl,
+      "彻底删除笔记",
+      `即将不可逆删除「${this.title}」，删除后无法恢复；其他笔记中指向它的双链会保留原文不改写。`,
+      "确认彻底删除",
+      this.preflight,
+      [this.title],
+      () => this.close(),
+      this.onConfirm,
+    );
+  }
+}
 
-    const backlinks = contentEl.createDiv({ cls: "aos-permanent-delete-section" });
-    backlinks.createEl("h3", { text: `仍有 ${this.preflight.backlinks.length} 条已解析反链` });
-    if (this.preflight.backlinks.length) {
-      const list = backlinks.createEl("ul", { cls: "aos-permanent-delete-list" });
-      for (const backlink of this.preflight.backlinks) list.createEl("li", { text: backlink });
-    } else {
-      backlinks.createDiv({
-        cls: "aos-permanent-delete-note",
-        text: "当前 Metadata Cache 未发现其他笔记指向这篇笔记。未解析或尚未索引的链接无法保证被发现。",
-      });
-    }
+export class BatchPermanentDeleteModal extends Modal {
+  constructor(
+    app: App,
+    private target: BatchDeleteTargetInfo,
+    private preflight: PermanentDeletionPreflight,
+    private onConfirm: (attachmentPaths: string[]) => Promise<void>,
+  ) {
+    super(app);
+  }
 
-    const attachmentSection = contentEl.createDiv({ cls: "aos-permanent-delete-section" });
-    attachmentSection.createEl("h3", { text: "附件预检" });
-    attachmentSection.createDiv({
-      cls: "aos-permanent-delete-note",
-      text: "回收和恢复都不会移动附件。以下仅列出本笔记嵌入或前置属性引用的非 Markdown 文件；默认一律保留。",
-    });
-    const selectedAttachments = new Set<string>();
-    if (this.preflight.exclusiveAttachments.length) {
-      attachmentSection.createDiv({ cls: "aos-permanent-delete-subheading", text: "可选清理：当前只有这篇待删笔记引用" });
-      const exclusiveList = attachmentSection.createDiv({ cls: "aos-permanent-delete-attachments" });
-      for (const attachment of this.preflight.exclusiveAttachments) {
-        const label = exclusiveList.createEl("label", { cls: "aos-permanent-delete-attachment" });
-        const checkbox = label.createEl("input", { attr: { type: "checkbox" } });
-        checkbox.addEventListener("change", () => {
-          if (checkbox.checked) selectedAttachments.add(attachment.path);
-          else selectedAttachments.delete(attachment.path);
-        });
-        label.createSpan({ text: attachment.path });
-      }
-    } else {
-      attachmentSection.createDiv({ cls: "aos-permanent-delete-note", text: "未发现可安全自动判定为独占的附件。" });
-    }
-    if (this.preflight.sharedAttachments.length) {
-      attachmentSection.createDiv({ cls: "aos-permanent-delete-subheading", text: "共享附件：将保留" });
-      const sharedList = attachmentSection.createEl("ul", { cls: "aos-permanent-delete-list" });
-      for (const attachment of this.preflight.sharedAttachments) {
-        sharedList.createEl("li", { text: `${attachment.path}（另有至少 ${Math.max(1, attachment.backlinks.length - 1)} 条已解析引用）` });
-      }
-    }
-
-    const confirmation = contentEl.createEl("label", { cls: "aos-note-editor-field" });
-    confirmation.createSpan({ text: "输入「彻底删除」以确认不可逆操作" });
-    const input = confirmation.createEl("input", { attr: { type: "text", autocomplete: "off" } });
-    const actions = contentEl.createDiv({ cls: "aos-note-editor-actions" });
-    const cancel = actions.createEl("button", { type: "button", text: "取消" });
-    const confirm = actions.createEl("button", { type: "button", cls: "mod-warning", text: "彻底删除" });
-    confirm.disabled = true;
-    input.addEventListener("input", () => { confirm.disabled = input.value.trim() !== "彻底删除"; });
-    cancel.addEventListener("click", () => this.close());
-    confirm.addEventListener("click", () => {
-      confirm.disabled = true;
-      void this.onConfirm([...selectedAttachments])
-        .then(() => this.close())
-        .catch(error => {
-          confirm.disabled = false;
-          new Notice(`彻底删除失败：${error instanceof Error ? error.message : String(error)}`);
-        });
-    });
-    window.setTimeout(() => input.focus(), 0);
+  onOpen(): void {
+    renderPermanentDeleteModalBody(
+      this.modalEl,
+      this.contentEl,
+      this.target.summaryLabel,
+      `即将从 Vault 中不可逆删除这 ${this.target.itemTitles.length} 篇笔记，删除后无法恢复；其他笔记中的双链保持原样不改写。`,
+      this.target.confirmLabel,
+      this.preflight,
+      this.target.itemTitles,
+      () => this.close(),
+      this.onConfirm,
+    );
   }
 }
 

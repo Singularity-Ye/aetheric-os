@@ -1,6 +1,9 @@
 import { App, Notice, TFile, normalizePath } from "obsidian";
 import { getFrontmatterText } from "../InspirationMetadata";
-import type { PermanentDeletionPreflight } from "../pages/InspirationModals";
+import type {
+  PermanentDeletionPreflight,
+  RecycleAttachmentCandidate,
+} from "../pages/InspirationModals";
 import type { KnowledgeNodeViewModel } from "../types";
 import { ensureVaultFolder } from "../VaultFsUtils";
 
@@ -120,7 +123,36 @@ export class InspirationRecycleService {
     return { moved, failed };
   }
 
-  async restoreFromRecycleBin(node: KnowledgeNodeViewModel): Promise<void> {
+  batchDeletionPreflight(nodes: readonly KnowledgeNodeViewModel[]): PermanentDeletionPreflight {
+    const targetPaths = new Set(nodes.map(node => normalizePath(node.path)));
+    const backlinkSet = new Set<string>();
+    const exclusiveMap = new Map<string, RecycleAttachmentCandidate>();
+    const sharedMap = new Map<string, RecycleAttachmentCandidate>();
+    for (const node of nodes) {
+      const file = this.host.app.vault.getAbstractFileByPath(node.path);
+      if (!(file instanceof TFile)) continue;
+      const single = this.permanentDeletionPreflight(file);
+      for (const link of single.backlinks) {
+        if (!targetPaths.has(normalizePath(link))) backlinkSet.add(link);
+      }
+      for (const candidate of [...single.exclusiveAttachments, ...single.sharedAttachments]) {
+        const externalRefs = candidate.backlinks.filter(b => !targetPaths.has(normalizePath(b)));
+        if (externalRefs.length === 0) {
+          exclusiveMap.set(candidate.path, candidate);
+          sharedMap.delete(candidate.path);
+        } else if (!exclusiveMap.has(candidate.path)) {
+          sharedMap.set(candidate.path, candidate);
+        }
+      }
+    }
+    return {
+      backlinks: [...backlinkSet].sort((a, b) => a.localeCompare(b, "zh-CN")),
+      exclusiveAttachments: [...exclusiveMap.values()].sort((a, b) => a.path.localeCompare(b.path, "zh-CN")),
+      sharedAttachments: [...sharedMap.values()].sort((a, b) => a.path.localeCompare(b.path, "zh-CN")),
+    };
+  }
+
+  private async restoreSingleFromRecycleBin(node: KnowledgeNodeViewModel): Promise<string> {
     const file = this.host.app.vault.getAbstractFileByPath(node.path);
     if (!(file instanceof TFile)) throw new Error("回收站笔记已不存在，请刷新后重试");
     const prefix = `${this.host.getRecycleBinRoot()}/`;
@@ -133,20 +165,53 @@ export class InspirationRecycleService {
     if (parent) await ensureVaultFolder(this.host.app, parent);
     await this.host.app.vault.rename(file, destination);
     this.host.plugin.logBus.append("info", "inspiration.recycle", `restored: ${node.path} -> ${destination}`);
+    return destination;
+  }
+
+  async restoreFromRecycleBin(node: KnowledgeNodeViewModel): Promise<void> {
+    await this.restoreSingleFromRecycleBin(node);
     new Notice(`已恢复到原收件箱路径：${node.title}`);
     await new Promise(resolve => window.setTimeout(resolve, 140));
     this.host.refreshAfterChange();
   }
 
-  async permanentlyDelete(node: KnowledgeNodeViewModel, requestedAttachmentPaths: readonly string[]): Promise<void> {
+  async restoreManyFromRecycleBin(nodes: readonly KnowledgeNodeViewModel[]): Promise<{ restored: number; failed: number }> {
+    let restored = 0;
+    let failed = 0;
+    for (const node of nodes) {
+      try {
+        await this.restoreSingleFromRecycleBin(node);
+        restored += 1;
+      } catch (error) {
+        failed += 1;
+        const message = error instanceof Error ? error.message : String(error);
+        this.host.plugin.logBus.append("warn", "inspiration.recycle", `batch restore skip ${node.path}: ${message}`);
+      }
+    }
+    if (restored > 0) {
+      new Notice(failed > 0 ? `已批量恢复 ${restored} 篇（跳过 ${failed} 篇）` : `已批量恢复到原收件箱：${restored} 篇`);
+      await new Promise(resolve => window.setTimeout(resolve, 140));
+      this.host.refreshAfterChange();
+    } else if (failed > 0) {
+      new Notice(`批量恢复失败（${failed} 篇与原位置重名或已不存在）`);
+    }
+    return { restored, failed };
+  }
+
+  private async permanentlyDeleteSingle(
+    node: KnowledgeNodeViewModel,
+    allowedAttachmentPaths: ReadonlySet<string>,
+  ): Promise<number> {
     const file = this.host.app.vault.getAbstractFileByPath(node.path);
     if (!(file instanceof TFile)) throw new Error("回收站笔记已不存在，请刷新后重试");
     if (!this.isRecycleBinPath(file.path)) throw new Error("彻底删除只允许在工作台回收站内进行");
-    const latestPreflight = this.permanentDeletionPreflight(file);
-    const safeAttachmentPaths = new Set(latestPreflight.exclusiveAttachments.map(attachment => attachment.path));
-    const attachmentPaths = [...new Set(requestedAttachmentPaths)].filter(pathValue => safeAttachmentPaths.has(pathValue));
+    const preflight = this.permanentDeletionPreflight(file);
+    const localAttachmentPaths = [...preflight.exclusiveAttachments, ...preflight.sharedAttachments]
+      .map(item => item.path)
+      .filter(pathValue => allowedAttachmentPaths.has(pathValue));
     await this.host.app.vault.delete(file);
-    for (const attachmentPath of attachmentPaths) {
+    let cleanedAttachments = 0;
+    for (const attachmentPath of [...new Set(localAttachmentPaths)]) {
       const attachment = this.host.app.vault.getAbstractFileByPath(attachmentPath);
       if (attachment instanceof TFile) {
         try {
@@ -155,15 +220,61 @@ export class InspirationRecycleService {
         } catch {
           await this.host.app.vault.delete(attachment);
         }
+        cleanedAttachments += 1;
       }
     }
     if (this.host.getSelectedNodePath() === node.path) {
       this.host.clearSelectedNode();
       this.host.plugin.store.patch({ selectedFilePath: null });
     }
-    this.host.plugin.logBus.append("info", "inspiration.recycle", `permanently deleted: ${node.path}; exclusive attachments deleted: ${attachmentPaths.length}`);
-    new Notice(`已彻底删除：${node.title}${attachmentPaths.length ? `；已清理 ${attachmentPaths.length} 个独占附件` : ""}`);
+    this.host.plugin.logBus.append("info", "inspiration.recycle", `permanently deleted: ${node.path}; exclusive attachments deleted: ${cleanedAttachments}`);
+    return cleanedAttachments;
+  }
+
+  async permanentlyDelete(node: KnowledgeNodeViewModel, requestedAttachmentPaths: readonly string[]): Promise<void> {
+    const file = this.host.app.vault.getAbstractFileByPath(node.path);
+    if (!(file instanceof TFile)) throw new Error("回收站笔记已不存在，请刷新后重试");
+    const latestPreflight = this.permanentDeletionPreflight(file);
+    const safeAttachmentPaths = new Set(latestPreflight.exclusiveAttachments.map(attachment => attachment.path));
+    const allowed = new Set(requestedAttachmentPaths.filter(pathValue => safeAttachmentPaths.has(pathValue)));
+    const cleaned = await this.permanentlyDeleteSingle(node, allowed);
+    new Notice(`已彻底删除：${node.title}${cleaned ? `；已清理 ${cleaned} 个独占附件` : ""}`);
     await new Promise(resolve => window.setTimeout(resolve, 140));
     this.host.refreshAfterChange();
+  }
+
+  async permanentlyDeleteMany(
+    nodes: readonly KnowledgeNodeViewModel[],
+    requestedAttachmentPaths: readonly string[],
+  ): Promise<{ deleted: number; failed: number }> {
+    const aggregatePreflight = this.batchDeletionPreflight(nodes);
+    const safeSet = new Set(aggregatePreflight.exclusiveAttachments.map(item => item.path));
+    const allowed = new Set(requestedAttachmentPaths.filter(pathValue => safeSet.has(pathValue)));
+    let deleted = 0;
+    let failed = 0;
+    let totalCleaned = 0;
+    for (const node of nodes) {
+      try {
+        totalCleaned += await this.permanentlyDeleteSingle(node, allowed);
+        deleted += 1;
+      } catch (error) {
+        failed += 1;
+        const message = error instanceof Error ? error.message : String(error);
+        this.host.plugin.logBus.append("warn", "inspiration.recycle", `batch permanent delete skip ${node.path}: ${message}`);
+      }
+    }
+    if (deleted > 0) {
+      const suffix = totalCleaned > 0 ? `（含 ${totalCleaned} 个独占附件）` : "";
+      new Notice(
+        failed > 0
+          ? `已彻底清理 ${deleted} 篇笔记${suffix}（跳过 ${failed} 篇）`
+          : `已彻底删除 ${deleted} 篇笔记${suffix}`,
+      );
+      await new Promise(resolve => window.setTimeout(resolve, 140));
+      this.host.refreshAfterChange();
+    } else if (failed > 0) {
+      new Notice(`批量彻底删除失败（${failed} 篇无法删除）`);
+    }
+    return { deleted, failed };
   }
 }

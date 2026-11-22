@@ -9,8 +9,9 @@ const modals = fs.readFileSync(new URL("../src/aetheric/pages/InspirationModals.
 assert.match(modeRail, /aos-mode-recycle-button/);
 assert.match(inspiration, /renderInspirationRecycleBinPage/);
 assert.match(inspiration, /待恢复 \/ 彻底删除/);
-assert.match(inspiration, /已归档灵感/);
-assert.match(inspiration, /不会自动把归档笔记移进回收站/);
+assert.match(inspiration, /openBatchPermanentDeleteModal/);
+assert.doesNotMatch(inspiration, /"已归档灵感"/);
+assert.doesNotMatch(modals, /输入「彻底删除」以确认不可逆操作/);
 
 assert.match(adapter, /async issueAssetLink\(/);
 assert.match(adapter, /http:\/\/127\.0\.0\.1:8766\/asset-link\/v1/);

@@ -48,6 +48,7 @@ import {
   shouldAutoProjectCaptureToInspiration,
 } from "../InspirationRailPolicy";
 import {
+  BatchPermanentDeleteModal,
   PermanentDeletionPreflight,
   PermanentNoteDeleteModal,
 } from "./InspirationModals";
@@ -98,6 +99,10 @@ export class InspirationPage {
   private selectedPaths = new Set<string>();
   private batchBarCountEl: HTMLElement | null = null;
   private batchBarSubmitEl: HTMLButtonElement | null = null;
+  private recycleSelectedPaths = new Set<string>();
+  private recycleBarCountEl: HTMLElement | null = null;
+  private recycleBatchRestoreEl: HTMLButtonElement | null = null;
+  private recycleBatchDeleteEl: HTMLButtonElement | null = null;
   public readonly attachInFlight = new Set<string>();
   private readonly refinementSyncInFlight = new Set<string>();
   private readonly recycleService: InspirationRecycleService;
@@ -1169,16 +1174,47 @@ export class InspirationPage {
     this.renderInboxCandidatePanel(panel, candidates);
   }
 
+  private openBatchPermanentDeleteModal(
+    targets: KnowledgeNodeViewModel[],
+    summaryLabel: string,
+    confirmLabel: string,
+  ): void {
+    const validTargets = targets.filter(node => this.isInspirationRecycleBinPath(node.path));
+    if (!validTargets.length) {
+      new Notice("当前没有可彻底删除的回收站笔记。");
+      return;
+    }
+    const preflight = this.recycleService.batchDeletionPreflight(validTargets);
+    new BatchPermanentDeleteModal(
+      this.app,
+      {
+        summaryLabel,
+        itemTitles: validTargets.map(node => node.title),
+        confirmLabel,
+      },
+      preflight,
+      async attachmentPaths => {
+        const { deleted } = await this.recycleService.permanentlyDeleteMany(validTargets, attachmentPaths);
+        if (deleted > 0) {
+          for (const node of validTargets) this.recycleSelectedPaths.delete(node.path);
+        }
+      },
+    ).open();
+  }
+
   private renderInspirationRecycleBinPage(page: HTMLDivElement): void {
     const recycleFiles = this.getInspirationRecycleFiles();
-    const archivedFiles = this.getInspirationFiles(true)
-      .filter(file => this.frontmatterText(file, "status") === "archived");
+    const visibleRecycleSet = new Set(recycleFiles.map(file => file.path));
+    for (const pathValue of [...this.recycleSelectedPaths]) {
+      if (!visibleRecycleSet.has(pathValue)) this.recycleSelectedPaths.delete(pathValue);
+    }
+
     const heading = page.createDiv({ cls: "aos-page-heading" });
     const headingText = heading.createDiv();
-    headingText.createDiv({ cls: "aos-page-title", text: "回收站与归档" });
+    headingText.createDiv({ cls: "aos-page-title", text: "工作台回收站" });
     headingText.createDiv({
       cls: "aos-page-subtitle",
-      text: "回收站用于删除前恢复；归档仅隐藏于默认灵感轨，原笔记仍留在原路径。",
+      text: "暂存已移入的收件箱残卷；支持单个或批量恢复，点按确认后直接彻底删除。",
     });
     const actions = heading.createDiv({ cls: "aos-page-heading-actions" });
     const back = this.createWorkbenchActionButton(actions, "返回灵感区", "arrow-left", "is-quiet", "返回默认灵感轨");
@@ -1187,50 +1223,37 @@ export class InspirationPage {
       this.context.renderModeRail();
       this.context.renderMain();
     });
-    const refresh = this.createWorkbenchActionButton(actions, "刷新", "refresh-cw", "is-quiet", "重建 Vault 索引并重新读取回收站和归档状态");
+    const refresh = this.createWorkbenchActionButton(actions, "刷新", "refresh-cw", "is-quiet", "重建 Vault 索引并重新读取回收站列表");
     refresh.addEventListener("click", () => void this.refreshWorkbenchIndexAndView(refresh, "回收站"));
 
     const stats = page.createDiv({ cls: "aos-inspiration-stats" });
-    this.context.metric(stats, "待恢复 / 待删", `${recycleFiles.length}`, recycleFiles.length ? "已实际移入工作台回收站" : "当前没有待删除笔记");
-    this.context.metric(stats, "已归档", `${archivedFiles.length}`, archivedFiles.length ? "保留原文，可恢复到灵感轨" : "当前没有已归档灵感");
+    this.context.metric(stats, "待恢复 / 彻底删除", `${recycleFiles.length}`, recycleFiles.length ? "已移入工作台回收站的残卷" : "当前回收站已清空");
+    this.context.metric(stats, "已勾选待处理", `${this.recycleSelectedPaths.size}`, this.recycleSelectedPaths.size ? "可执行批量恢复或彻底删除" : "点击下方条目即可多选");
 
     const panel = page.createDiv({ cls: "aos-panel aos-inspiration-panel aos-inspiration-recycle-panel" });
-    panel.createDiv({
-      cls: "aos-panel-note",
-      text: "不会自动把归档笔记移进回收站，也不会改写双链。归档和回收站是两条不同、可逆的生命周期。",
-    });
-    this.renderRecycleBinSection(panel, "待恢复 / 彻底删除", "trash-2", recycleFiles, file => {
-      const itemActions = [
-        { label: "打开", icon: "external-link", run: () => void this.context.openNode(file) },
-        { label: "恢复", icon: "rotate-ccw", run: () => void this.restoreInspirationFromRecycleBin(file) },
-        { label: "彻底删除", icon: "trash", danger: true, run: () => this.openPermanentDeleteModal(file) },
-      ];
-      return itemActions;
-    }, "回收站为空：只有点击“回收站”操作后真正移入的灵感笔记会出现在这里。", true);
-    this.renderRecycleBinSection(panel, "已归档灵感", "archive", archivedFiles, file => {
-      const itemActions = [
-        { label: "打开", icon: "external-link", run: () => void this.context.openNode(file) },
-        { label: "恢复灵感", icon: "rotate-ccw", run: () => void this.updateInspirationStatus(file, "candidate") },
-        { label: "移入回收站", icon: "trash-2", run: () => void this.moveInspirationToRecycleBin(file) },
-        { label: "彻底删除", icon: "trash", danger: true, run: () => this.openPermanentDeleteModal(file) },
-      ];
-      return itemActions;
-    }, "暂无已归档灵感。");
+    this.renderRecycleBinSection(panel, "待恢复 / 彻底删除", "trash-2", recycleFiles, file => [
+      { label: "打开", icon: "external-link", run: () => void this.context.openNode(file) },
+      { label: "恢复", icon: "rotate-ccw", run: () => void this.restoreInspirationFromRecycleBin(file) },
+      { label: "彻底删除", icon: "trash", danger: true, run: () => this.openPermanentDeleteModal(file) },
+    ], "回收站为空：收件箱卡片移入回收站后会暂存于此。", true);
   }
 
-  private async emptyRecycleBin(files: KnowledgeNodeViewModel[]): Promise<void> {
-    if (!files.length) return;
-    try {
-      for (const f of files) {
-        const abstractFile = this.app.vault.getAbstractFileByPath(f.path);
-        if (abstractFile) {
-          await this.app.vault.delete(abstractFile, true);
-        }
-      }
-      new Notice(`已彻底清空回收站（已清理 ${files.length} 篇笔记）`);
-      this.context.renderMain();
-    } catch (e) {
-      new Notice(`清空回收站失败：${e instanceof Error ? e.message : String(e)}`);
+  private updateRecycleBatchUI(totalCount: number): void {
+    const selectedCount = this.recycleSelectedPaths.size;
+    if (this.recycleBarCountEl?.isConnected) {
+      this.recycleBarCountEl.textContent = selectedCount > 0
+        ? `已选 ${selectedCount} / ${totalCount} 篇`
+        : `点击条目可多选（共 ${totalCount} 篇）`;
+    }
+    if (this.recycleBatchRestoreEl?.isConnected) {
+      this.recycleBatchRestoreEl.disabled = selectedCount === 0;
+      const label = this.recycleBatchRestoreEl.querySelector<HTMLElement>(".aos-workbench-action-label");
+      if (label) label.textContent = selectedCount > 0 ? `批量恢复 (${selectedCount})` : "批量恢复";
+    }
+    if (this.recycleBatchDeleteEl?.isConnected) {
+      this.recycleBatchDeleteEl.disabled = selectedCount === 0;
+      const label = this.recycleBatchDeleteEl.querySelector<HTMLElement>(".aos-workbench-action-label");
+      if (label) label.textContent = selectedCount > 0 ? `批量彻底删除 (${selectedCount})` : "批量彻底删除";
     }
   }
 
@@ -1245,27 +1268,100 @@ export class InspirationPage {
   ): void {
     const section = parent.createDiv({ cls: "aos-inspiration-recycle-section" });
     const heading = section.createDiv({ cls: "aos-inspiration-recycle-heading" });
-    const titleGroup = heading.createDiv({ cls: "aos-inspiration-recycle-title-group", attr: { style: "display: flex; align-items: center; gap: 8px;" } });
+    const titleGroup = heading.createDiv({ cls: "aos-inspiration-recycle-title-group" });
     const icon = titleGroup.createSpan({ cls: "aos-inspiration-recycle-heading-icon" });
     setIcon(icon, iconName);
     titleGroup.createSpan({ cls: "aos-panel-title", text: title });
     titleGroup.createSpan({ cls: "aos-inspiration-month-count", text: `${files.length} 条` });
 
     if (allowEmptyAll && files.length > 0) {
-      const emptyBtn = heading.createEl("button", {
-        cls: "aos-btn aos-btn-danger aos-btn-compact",
-        text: "一键清空回收站",
-        attr: { style: "margin-left: auto; font-size: 11px; padding: 3px 8px;" },
+      const headingActions = heading.createDiv({ cls: "aos-inspiration-recycle-heading-actions" });
+      const allSelected = files.every(file => this.recycleSelectedPaths.has(file.path));
+      const selectAllBtn = this.createWorkbenchActionButton(
+        headingActions,
+        allSelected ? "取消全选" : "全选",
+        allSelected ? "square" : "check-square",
+        "is-quiet",
+        allSelected ? "取消勾选全部回收站笔记" : "全选当前回收站全部笔记",
+      );
+      selectAllBtn.addEventListener("click", () => {
+        if (allSelected) files.forEach(file => this.recycleSelectedPaths.delete(file.path));
+        else files.forEach(file => this.recycleSelectedPaths.add(file.path));
+        this.context.renderMain();
       });
-      emptyBtn.addEventListener("click", () => void this.emptyRecycleBin(files));
+
+      const emptyBtn = this.createWorkbenchActionButton(
+        headingActions,
+        "一键清空回收站",
+        "flame",
+        "is-danger",
+        "弹出确认后不可逆清空回收站内全部笔记",
+      );
+      emptyBtn.addEventListener("click", () => {
+        this.openBatchPermanentDeleteModal(
+          files,
+          "一键清空工作台回收站",
+          `确认清空全部 (${files.length})`,
+        );
+      });
     }
+
     if (!files.length) {
       section.createDiv({ cls: "aos-empty-state", text: emptyText });
       return;
     }
+
+    this.recycleBarCountEl = null;
+    this.recycleBatchRestoreEl = null;
+    this.recycleBatchDeleteEl = null;
+    const batchBar = section.createDiv({ cls: "aos-inspiration-batch-bar aos-recycle-batch-bar" });
+    this.recycleBarCountEl = batchBar.createSpan({ cls: "aos-inspiration-batch-count" });
+    const batchActions = batchBar.createDiv({ cls: "aos-inspiration-batch-actions" });
+    const restoreSelectedBtn = this.createWorkbenchActionButton(
+      batchActions,
+      "批量恢复",
+      "rotate-ccw",
+      "is-quiet",
+      "将已勾选的笔记恢复回原收件箱目录",
+    );
+    restoreSelectedBtn.addEventListener("click", () => {
+      const targets = files.filter(file => this.recycleSelectedPaths.has(file.path));
+      if (!targets.length) return;
+      void this.recycleService.restoreManyFromRecycleBin(targets).then(({ restored }) => {
+        if (restored > 0) targets.forEach(file => this.recycleSelectedPaths.delete(file.path));
+      });
+    });
+    const deleteSelectedBtn = this.createWorkbenchActionButton(
+      batchActions,
+      "批量彻底删除",
+      "trash",
+      "is-danger",
+      "将已勾选的笔记统一预检并不可逆彻底删除",
+    );
+    deleteSelectedBtn.addEventListener("click", () => {
+      const targets = files.filter(file => this.recycleSelectedPaths.has(file.path));
+      this.openBatchPermanentDeleteModal(
+        targets,
+        `批量彻底删除笔记（${targets.length} 篇）`,
+        `确认彻底删除 (${targets.length})`,
+      );
+    });
+    this.recycleBatchRestoreEl = restoreSelectedBtn;
+    this.recycleBatchDeleteEl = deleteSelectedBtn;
+    this.updateRecycleBatchUI(files.length);
+
     const list = section.createDiv({ cls: "aos-inspiration-list" });
     for (const file of files) {
-      const row = list.createDiv({ cls: "aos-inspiration-row aos-inspiration-recycle-row" });
+      const checked = this.recycleSelectedPaths.has(file.path);
+      const row = list.createDiv({
+        cls: `aos-inspiration-row aos-inspiration-recycle-row ${checked ? "is-selected" : ""}`.trim(),
+      });
+      const checkboxEl = row.createSpan({
+        cls: `aos-inspiration-card-checkbox ${checked ? "is-checked" : ""}`.trim(),
+      });
+      checkboxEl.setAttribute("aria-hidden", "true");
+      if (checked) setIcon(checkboxEl, "check");
+
       const rowIcon = row.createSpan({ cls: "aos-inspiration-row-icon" });
       setIcon(rowIcon, this.inboxSource(file).icon);
       const content = row.createDiv({ cls: "aos-inspiration-row-content" });
@@ -1277,8 +1373,22 @@ export class InspirationPage {
       const actions = row.createDiv({ cls: "aos-inspiration-recycle-actions" });
       for (const action of buildActions(file)) {
         const button = this.createWorkbenchActionButton(actions, action.label, action.icon, action.danger ? "is-danger" : "is-quiet");
-        button.addEventListener("click", action.run);
+        button.addEventListener("click", event => {
+          event.stopPropagation();
+          action.run();
+        });
       }
+      row.addEventListener("click", event => {
+        if ((event.target as Element | null)?.closest("button, a")) return;
+        const nextChecked = !this.recycleSelectedPaths.has(file.path);
+        if (nextChecked) this.recycleSelectedPaths.add(file.path);
+        else this.recycleSelectedPaths.delete(file.path);
+        row.toggleClass("is-selected", nextChecked);
+        checkboxEl.toggleClass("is-checked", nextChecked);
+        checkboxEl.empty();
+        if (nextChecked) setIcon(checkboxEl, "check");
+        this.updateRecycleBatchUI(files.length);
+      });
     }
   }
 
