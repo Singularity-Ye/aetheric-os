@@ -18,8 +18,10 @@ const {
   buildAuthorBuckets,
   collectIntelligenceItems,
   filterIntelligenceItems,
+  formatAuthorDisplay,
   groupItemsByTimeBucket,
   parseIntelligenceBriefing,
+  resolveAuthorKey,
 } = mod.exports;
 
 const now = new Date(2026, 10, 18, 10, 30, 0).getTime();
@@ -88,5 +90,12 @@ const briefing = parseIntelligenceBriefing(items[0].summary);
 assert.equal(briefing.fact, "拆解了语境隔离。");
 assert.equal(briefing.imageRead, "展示了界面截图。");
 assert.equal(briefing.verdict, "很有参考价值。");
+
+const varunKey = resolveAuthorKey("@_mohansolo", "x");
+assert.equal(varunKey, "_mohansolo");
+assert.deepEqual(formatAuthorDisplay(varunKey, "@_mohansolo"), {
+  short: "Varun Mohan",
+  full: "Varun Mohan (Antigravity 负责人 @_mohansolo)",
+});
 
 console.log("IntelligenceData contract tests passed!");

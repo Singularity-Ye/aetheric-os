@@ -42,6 +42,7 @@ const KNOWN_AUTHOR_LABELS: Record<string, { short: string; full: string }> = {
   thsottiaux: { short: "Tibo", full: "Tibo (OpenAI 产品经理 @thsottiaux)" },
   pluvio9yte: { short: "雪踏乌云", full: "雪踏乌云 (@Pluvio9yte)" },
   astronaut_1216: { short: "叫我阿杭", full: "叫我阿杭 (@Astronaut_1216)" },
+  _mohansolo: { short: "Varun Mohan", full: "Varun Mohan (Antigravity 负责人 @_mohansolo)" },
 };
 
 const PLATFORM_SOURCE_LABELS: Record<string, string> = {
