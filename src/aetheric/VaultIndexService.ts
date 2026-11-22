@@ -89,6 +89,7 @@ export class VaultIndexService {
     const startedAt = performance.now();
     this.filesByPath.clear();
     this.foldersByPath.clear();
+    this.invalidateFileCaches();
     const loadedFiles = this.app.vault.getAllLoadedFiles();
     for (const abstractFile of loadedFiles) {
       if (abstractFile instanceof TFolder && isKnowledgeIndexableFolderPath(abstractFile.path)) {
