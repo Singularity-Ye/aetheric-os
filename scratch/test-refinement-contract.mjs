@@ -206,7 +206,10 @@ assert.ok(viewSource.includes('frontmatter.refinement_request_id === receipt.req
 assert.ok(viewSource.includes('["refined", "refining", "failed", "blocked", "interrupted"]'));
 assert.ok(viewSource.includes('refinementFailed ? "重试整理"'));
 assert.ok(viewSource.includes("已进入整理队列"));
-assert.ok(viewSource.includes("只在 Copilot 中讨论，不提交第二个整理任务"));
+assert.ok(!viewSource.includes("只在 Copilot 中讨论，不提交第二个整理任务"));
+assert.ok(!viewSource.includes("aos-inspiration-card-more"));
+assert.ok(viewSource.includes("this.openInspirationRecycleModal(file)"));
+assert.ok(viewSource.includes("moveSelectedToRecycleBin"));
 assert.ok(viewSource.includes("buildInspirationDecision(effectiveFile.frontmatter, passiveRadarSignal"));
 assert.ok(metadataSource.includes('explicit === "expired"'));
 assert.ok(!viewSource.includes('this.appendInspirationActionContent(review, "已整理"'));

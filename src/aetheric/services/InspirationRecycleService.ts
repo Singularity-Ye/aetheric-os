@@ -59,7 +59,7 @@ export class InspirationRecycleService {
     };
   }
 
-  async moveToRecycleBin(node: KnowledgeNodeViewModel): Promise<void> {
+  private async moveSingleToRecycleBin(node: KnowledgeNodeViewModel): Promise<string> {
     const file = this.host.app.vault.getAbstractFileByPath(node.path);
     if (!(file instanceof TFile)) throw new Error("灵感笔记已不存在，请刷新后重试");
     const inboxRoot = this.host.getInboxRoot();
@@ -83,9 +83,41 @@ export class InspirationRecycleService {
       this.host.plugin.store.patch({ selectedFilePath: null });
     }
     this.host.plugin.logBus.append("info", "inspiration.recycle", `moved: ${node.path} -> ${destination}`);
+    return destination;
+  }
+
+  async moveToRecycleBin(node: KnowledgeNodeViewModel): Promise<void> {
+    await this.moveSingleToRecycleBin(node);
     new Notice(`已移入工作台回收站：${node.title}`);
     await new Promise(resolve => window.setTimeout(resolve, 140));
     this.host.refreshAfterChange();
+  }
+
+  async moveManyToRecycleBin(nodes: readonly KnowledgeNodeViewModel[]): Promise<{ moved: number; failed: number }> {
+    let moved = 0;
+    let failed = 0;
+    for (const node of nodes) {
+      try {
+        await this.moveSingleToRecycleBin(node);
+        moved += 1;
+      } catch (error) {
+        failed += 1;
+        const message = error instanceof Error ? error.message : String(error);
+        this.host.plugin.logBus.append("warn", "inspiration.recycle", `batch skip ${node.path}: ${message}`);
+      }
+    }
+    if (moved > 0) {
+      new Notice(
+        failed > 0
+          ? `已批量移入回收站 ${moved} 张（跳过 ${failed} 张）`
+          : `已批量移入工作台回收站：${moved} 张`,
+      );
+      await new Promise(resolve => window.setTimeout(resolve, 140));
+      this.host.refreshAfterChange();
+    } else if (failed > 0) {
+      new Notice(`未能移入回收站（${failed} 张跳过，可能正在整理中或路径冲突）`);
+    }
+    return { moved, failed };
   }
 
   async restoreFromRecycleBin(node: KnowledgeNodeViewModel): Promise<void> {

@@ -94,6 +94,10 @@ export class InspirationPage {
   private containerEl: HTMLElement | null = null;
   public inspirationRecycleOpen = false;
   public radarRailExpanded = false;
+  private batchSelectionMode = false;
+  private selectedPaths = new Set<string>();
+  private batchBarCountEl: HTMLElement | null = null;
+  private batchBarSubmitEl: HTMLButtonElement | null = null;
   public readonly attachInFlight = new Set<string>();
   private readonly refinementSyncInFlight = new Set<string>();
   private readonly recycleService: InspirationRecycleService;
@@ -399,6 +403,45 @@ export class InspirationPage {
     await this.recycleService.moveToRecycleBin(node);
   }
 
+  private updateBatchSelectionUI(): void {
+    const count = this.selectedPaths.size;
+    if (this.batchBarCountEl?.isConnected) {
+      this.batchBarCountEl.textContent = `已选 ${count} 张`;
+    }
+    if (this.batchBarSubmitEl?.isConnected) {
+      this.batchBarSubmitEl.disabled = count === 0;
+      const label = this.batchBarSubmitEl.querySelector<HTMLElement>(".aos-inspiration-button-label");
+      if (label) label.textContent = count > 0 ? `移入回收站 (${count})` : "移入回收站";
+    }
+  }
+
+  private toggleCardSelection(file: KnowledgeNodeViewModel, card: HTMLElement, checkboxEl: HTMLElement | null): void {
+    const nextSelected = !this.selectedPaths.has(file.path);
+    if (nextSelected) this.selectedPaths.add(file.path);
+    else this.selectedPaths.delete(file.path);
+    card.toggleClass("is-selected", nextSelected);
+    card.setAttribute("aria-pressed", nextSelected ? "true" : "false");
+    if (checkboxEl) {
+      checkboxEl.toggleClass("is-checked", nextSelected);
+      checkboxEl.empty();
+      if (nextSelected) setIcon(checkboxEl, "check");
+    }
+    this.updateBatchSelectionUI();
+  }
+
+  async moveSelectedToRecycleBin(railFiles: KnowledgeNodeViewModel[]): Promise<void> {
+    const targets = railFiles.filter(file => this.selectedPaths.has(file.path));
+    if (targets.length === 0) {
+      new Notice("请先勾选要移入回收站的卡片");
+      return;
+    }
+    const { moved } = await this.recycleService.moveManyToRecycleBin(targets);
+    if (moved > 0) {
+      this.selectedPaths.clear();
+      if (railFiles.length === moved) this.batchSelectionMode = false;
+    }
+  }
+
   async restoreInspirationFromRecycleBin(node: KnowledgeNodeViewModel): Promise<void> {
     await this.recycleService.restoreFromRecycleBin(node);
   }
@@ -680,6 +723,15 @@ export class InspirationPage {
     const media = this.inspirationMedia(effectiveFile);
 
     const header = card.createDiv({ cls: "aos-inspiration-card-header" });
+    let checkboxEl: HTMLElement | null = null;
+    if (this.batchSelectionMode) {
+      const checked = this.selectedPaths.has(file.path);
+      card.toggleClass("is-selected", checked);
+      card.setAttribute("aria-pressed", checked ? "true" : "false");
+      checkboxEl = header.createSpan({ cls: `aos-inspiration-card-checkbox ${checked ? "is-checked" : ""}`.trim() });
+      checkboxEl.setAttribute("aria-hidden", "true");
+      if (checked) setIcon(checkboxEl, "check");
+    }
     const icon = header.createSpan({ cls: "aos-inspiration-card-icon" });
     setIcon(icon, area.icon);
     header.createSpan({ cls: "aos-inspiration-card-area", text: area.label });
@@ -753,6 +805,10 @@ export class InspirationPage {
     nextLine.createSpan({ cls: "aos-inspiration-decision-text", text: decision.nextAction });
 
     const openDecisionContext = (): void => {
+      if (this.batchSelectionMode) {
+        this.toggleCardSelection(file, card, checkboxEl);
+        return;
+      }
       void this.context.openGlobalAgentDock(undefined, file).catch(error => {
         new Notice(`打开来源笔记与 Copilot 失败：${error instanceof Error ? error.message : String(error)}`);
       });
@@ -774,84 +830,10 @@ export class InspirationPage {
     meta.createSpan({ text: this.inspirationDate(file) });
 
     const actions = content.createDiv({ cls: "aos-inspiration-card-actions" });
-    const primaryActions = actions.createDiv({ cls: "aos-inspiration-card-primary-actions" });
-    const deepen = primaryActions.createEl("button", {
-      cls: "aos-inspiration-card-action is-primary",
-      attr: {
-        type: "button",
-        title: lifecycleStatus === "refining"
-          ? "整理任务正在执行"
-          : refinementFailed
-          ? `${refinementError || "上一轮整理未完成"}；点击重新提交`
-          : "提交权威整理任务，生成正式笔记草稿、归类建议与下一步",
-        "aria-label": lifecycleStatus === "refining" ? "灵感卡正在整理" : refinementFailed ? "重新整理这张灵感卡" : "整理这张灵感卡",
-      },
-    });
-    this.appendInspirationActionContent(deepen, lifecycleStatus === "refining" ? "整理中" : refinementFailed ? "重试整理" : "整理", "sparkles");
-    deepen.disabled = lifecycleStatus === "refining";
-    if (lifecycleStatus !== "refining") {
-      deepen.addEventListener("click", async event => {
-        event.stopPropagation();
-        deepen.disabled = true;
-        deepen.addClass("is-loading");
-        const label = deepen.querySelector<HTMLElement>(".aos-inspiration-button-label");
-        if (label) label.textContent = "排队中";
-        const submitted = await this.submitInspirationRefinement(file);
-        if (!submitted && deepen.isConnected) {
-          deepen.disabled = false;
-          deepen.removeClass("is-loading");
-          if (label) label.textContent = "整理";
-        }
-      });
-    }
-    const schedule = primaryActions.createEl("button", {
-      cls: "aos-inspiration-card-action",
-      attr: { type: "button", title: "以当前卡片为来源创建日程项", "aria-label": "将灵感卡排入日程" },
-    });
-    this.appendInspirationActionContent(schedule, "排入日程", "calendar-plus");
-    schedule.addEventListener("click", event => {
-      event.stopPropagation();
-      void this.plugin.planLedger.refreshTodaySnapshot()
-        .then((snapshot: any) => this.context.openScheduleCreateModal({ title: displayTitle, date: snapshot.date, scheduled: false, sourceNotePath: file.path }))
-        .catch((error: any) => new Notice(`打开日程失败：${error instanceof Error ? error.message : String(error)}`));
-    });
-    const more = actions.createEl("details", { cls: "aos-inspiration-card-more" });
-    more.setAttribute("aria-label", "灵感卡更多操作");
-    const moreSummary = more.createEl("summary", {
-      cls: "aos-inspiration-card-action aos-inspiration-card-more-toggle",
-      attr: { title: "展开立项、状态和原帖操作", "aria-label": "展开灵感卡更多操作" },
-    });
-    this.appendInspirationActionContent(moreSummary, "更多", "more-horizontal");
-    const secondaryActions = more.createDiv({ cls: "aos-inspiration-card-secondary-actions" });
-    more.addEventListener("click", event => event.stopPropagation());
-
-    const promote = secondaryActions.createEl("button", {
-      cls: "aos-inspiration-card-action is-primary",
-      attr: { type: "button", title: "打开来源笔记，准备进入对应工作台", "aria-label": "从灵感卡立项" },
-    });
-    this.appendInspirationActionContent(promote, "立项", "folder");
-    promote.addEventListener("click", event => {
-      event.stopPropagation();
-      void this.context.openNode(file).then(() => new Notice(`已打开「${displayTitle}」，可以继续说“立项”`));
-    });
-    const discuss = secondaryActions.createEl("button", {
-      cls: "aos-inspiration-card-action",
-      attr: { type: "button", title: "只在 Copilot 中讨论，不提交第二个整理任务", "aria-label": "在 Copilot 中讨论" },
-    });
-    this.appendInspirationActionContent(discuss, "讨论", "message-circle");
-    discuss.addEventListener("click", event => {
-      event.stopPropagation();
-      void this.context.openGlobalAgentDock(this.buildInspirationPrompt(file), file).then(sent => {
-        new Notice(
-          sent
-            ? `已把「${displayTitle}」交给 Copilot 讨论；未重复提交整理任务`
-            : `已打开「${displayTitle}」；请在 Copilot 侧栏继续讨论`,
-          4500,
-        );
-      });
-    });
+    const sourceUrl = this.inspirationSourceUrl(file);
     if (passiveRadarSignal) {
-      const register = secondaryActions.createEl("button", {
+      const primaryActions = actions.createDiv({ cls: "aos-inspiration-card-primary-actions" });
+      const register = primaryActions.createEl("button", {
         cls: "aos-inspiration-card-action is-primary",
         attr: { type: "button", title: "把这条高价值情报正式登记为灵感卡", "aria-label": "登记为灵感卡" },
       });
@@ -860,17 +842,9 @@ export class InspirationPage {
         event.stopPropagation();
         void this.promoteInboxCandidate(file);
       });
-      const dismiss = secondaryActions.createEl("button", {
-        cls: "aos-inspiration-card-action",
-        attr: { type: "button", title: "保留原始情报，但不再显示在高价值雷达轨", "aria-label": "忽略这条雷达信号" },
-      });
-      this.appendInspirationActionContent(dismiss, "忽略", "archive");
-      dismiss.addEventListener("click", event => {
-        event.stopPropagation();
-        void this.updateInspirationStatus(file, "archived");
-      });
     } else if (lifecycleStatus === "archived") {
-      const restore = secondaryActions.createEl("button", {
+      const primaryActions = actions.createDiv({ cls: "aos-inspiration-card-primary-actions" });
+      const restore = primaryActions.createEl("button", {
         cls: "aos-inspiration-card-action",
         attr: { type: "button", title: "将灵感卡恢复到待整理轨", "aria-label": "恢复灵感卡" },
       });
@@ -880,57 +854,94 @@ export class InspirationPage {
         void this.updateInspirationStatus(file, "candidate");
       });
     } else {
+      const primaryActions = actions.createDiv({ cls: "aos-inspiration-card-primary-actions" });
+      const deepen = primaryActions.createEl("button", {
+        cls: "aos-inspiration-card-action is-primary",
+        attr: {
+          type: "button",
+          title: lifecycleStatus === "refining"
+            ? "Hermes 后台整理正在执行"
+            : refinementFailed
+            ? `${refinementError || "上一轮整理未完成"}；点击重新提交`
+            : "交给本机 Hermes 转译并生成正式笔记草稿",
+          "aria-label": lifecycleStatus === "refining" ? "灵感卡正在整理" : refinementFailed ? "重新整理这张灵感卡" : "交给 Hermes 整理这张灵感卡",
+        },
+      });
+      this.appendInspirationActionContent(deepen, lifecycleStatus === "refining" ? "整理中" : refinementFailed ? "重试整理" : "整理", "sparkles");
+      deepen.disabled = lifecycleStatus === "refining";
+      if (lifecycleStatus !== "refining") {
+        deepen.addEventListener("click", async event => {
+          event.stopPropagation();
+          deepen.disabled = true;
+          deepen.addClass("is-loading");
+          const label = deepen.querySelector<HTMLElement>(".aos-inspiration-button-label");
+          if (label) label.textContent = "排队中";
+          const submitted = await this.submitInspirationRefinement(file);
+          if (!submitted && deepen.isConnected) {
+            deepen.disabled = false;
+            deepen.removeClass("is-loading");
+            if (label) label.textContent = "整理";
+          }
+        });
+      }
+      const schedule = primaryActions.createEl("button", {
+        cls: "aos-inspiration-card-action",
+        attr: { type: "button", title: "以当前卡片为来源创建日程项", "aria-label": "将灵感卡排入日程" },
+      });
+      this.appendInspirationActionContent(schedule, "排入日程", "calendar-plus");
+      schedule.addEventListener("click", event => {
+        event.stopPropagation();
+        void this.plugin.planLedger.refreshTodaySnapshot()
+          .then((snapshot: any) => this.context.openScheduleCreateModal({ title: displayTitle, date: snapshot.date, scheduled: false, sourceNotePath: file.path }))
+          .catch((error: any) => new Notice(`打开日程失败：${error instanceof Error ? error.message : String(error)}`));
+      });
       const derivedNotePath = this.frontmatterText(effectiveFile, "derived_note_path").trim();
       if (derivedNotePath) {
-        const openDraft = secondaryActions.createEl("button", {
-          cls: "aos-inspiration-card-action is-primary",
-          attr: { type: "button", title: "打开整理任务产出的正式笔记草稿", "aria-label": "查看整理成稿" },
+        const openDraft = actions.createEl("button", {
+          cls: "aos-inspiration-card-action is-primary is-icon-only",
+          attr: { type: "button", title: "查看整理成稿", "aria-label": "查看整理成稿" },
         });
-        this.appendInspirationActionContent(openDraft, "查看成稿", "file-check");
+        this.appendInspirationActionContent(openDraft, "", "file-check");
         openDraft.addEventListener("click", event => {
           event.stopPropagation();
           this.context.openFileByPath(derivedNotePath);
         });
         attachMiddleClickOpen(openDraft, () => this.context.openFileByPath(derivedNotePath, { newTab: true }));
       }
-      const archive = secondaryActions.createEl("button", {
-        cls: "aos-inspiration-card-action",
-        attr: { type: "button", title: "保留原笔记，但从默认灵感轨和日程候选池移除", "aria-label": "归档灵感卡" },
-      });
-      this.appendInspirationActionContent(archive, "归档", "archive");
-      archive.addEventListener("click", event => {
-        event.stopPropagation();
-        void this.updateInspirationStatus(file, "archived");
-      });
     }
-    const recycle = secondaryActions.createEl("button", {
-      cls: "aos-inspiration-card-action is-danger",
-      attr: {
-        type: "button",
-        title: "移入工作台回收站；保留双链与附件，可在回收站恢复",
-        "aria-label": "将灵感卡移入工作台回收站",
-      },
-    });
-    this.appendInspirationActionContent(recycle, "回收站", "trash-2");
-    recycle.addEventListener("click", event => {
-      event.stopPropagation();
-      this.openInspirationRecycleModal(file);
-    });
-    const sourceUrl = this.inspirationSourceUrl(file);
     if (sourceUrl) {
-      const sourceLink = secondaryActions.createEl("a", {
-        cls: "aos-inspiration-card-action",
-        attr: { title: "打开已记录的来源链接；不会触发新的采集任务", "aria-label": "打开原帖" },
+      const sourceLink = actions.createEl("a", {
+        cls: "aos-inspiration-card-action is-icon-only",
+        attr: { title: "打开原帖链接", "aria-label": "打开原帖" },
       });
-      this.appendInspirationActionContent(sourceLink, "原帖", "external-link");
+      this.appendInspirationActionContent(sourceLink, "", "external-link");
       sourceLink.href = sourceUrl;
       sourceLink.target = "_blank";
       sourceLink.rel = "noopener noreferrer";
       sourceLink.addEventListener("click", event => event.stopPropagation());
       sourceLink.addEventListener("keydown", event => event.stopPropagation());
     }
+    const recycle = actions.createEl("button", {
+      cls: "aos-inspiration-card-action is-icon-only is-danger",
+      attr: {
+        type: "button",
+        title: "直接移入工作台回收站（可恢复 / 可批量清空）",
+        "aria-label": "将灵感卡移入工作台回收站",
+      },
+    });
+    this.appendInspirationActionContent(recycle, "", "trash-2");
+    recycle.addEventListener("click", event => {
+      event.stopPropagation();
+      this.openInspirationRecycleModal(file);
+    });
 
-    const open = (): void => void this.context.openNode(file);
+    const open = (): void => {
+      if (this.batchSelectionMode) {
+        this.toggleCardSelection(file, card, checkboxEl);
+        return;
+      }
+      void this.context.openNode(file);
+    };
     card.addEventListener("click", event => {
       if ((event.target as Element | null)?.closest("button, a")) return;
       open();
@@ -969,11 +980,31 @@ export class InspirationPage {
       const headingIcon = heading.createSpan({ cls: "aos-inspiration-rail-icon" });
       setIcon(headingIcon, bucket.icon);
       heading.createSpan({ cls: "aos-inspiration-rail-title", text: bucket.label });
-      if (bucket.id === "radar" && allRadarTotal > 12) {
-        heading.createSpan({
-          cls: "aos-inspiration-rail-count",
-          text: this.radarRailExpanded ? `${bucketFiles.length} 张 (全展开)` : `${bucketFiles.length} / ${allRadarTotal} 张`,
+      const showRadarExpand = bucket.id === "radar" && allRadarTotal > 12;
+      heading.createSpan({
+        cls: "aos-inspiration-rail-count",
+        text: showRadarExpand
+          ? (this.radarRailExpanded ? `${bucketFiles.length} 张 (全展开)` : `${bucketFiles.length} / ${allRadarTotal} 张`)
+          : `${bucketFiles.length} 张`,
+      });
+      if (this.batchSelectionMode && bucketFiles.length > 0) {
+        const allRailSelected = bucketFiles.every(file => this.selectedPaths.has(file.path));
+        const railSelectBtn = heading.createEl("button", {
+          cls: "aos-rail-expand-btn aos-rail-batch-btn",
+          text: allRailSelected ? `取消本轨 (${bucketFiles.length})` : `全选本轨 (${bucketFiles.length})`,
+          attr: { type: "button", title: allRailSelected ? "取消勾选当前轨道全部卡片" : "一键勾选当前轨道全部卡片" },
         });
+        railSelectBtn.addEventListener("click", e => {
+          e.stopPropagation();
+          if (allRailSelected) {
+            bucketFiles.forEach(file => this.selectedPaths.delete(file.path));
+          } else {
+            bucketFiles.forEach(file => this.selectedPaths.add(file.path));
+          }
+          this.context.renderMain();
+        });
+      }
+      if (showRadarExpand) {
         const toggleBtn = heading.createEl("button", {
           cls: "aos-rail-expand-btn",
           text: this.radarRailExpanded ? "收起至 12 条" : `展开全部 (${allRadarTotal} 条)`,
@@ -987,8 +1018,6 @@ export class InspirationPage {
           this.radarRailExpanded = !this.radarRailExpanded;
           this.context.renderMain();
         });
-      } else {
-        heading.createSpan({ cls: "aos-inspiration-rail-count", text: `${bucketFiles.length} 张` });
       }
       const scroller = rail.createDiv({ cls: "aos-inspiration-rail-scroller" });
       const track = scroller.createDiv({ cls: "aos-inspiration-rail-track" });
@@ -1019,6 +1048,25 @@ export class InspirationPage {
 
     const files = this.getInspirationFiles(true);
     const recycleFiles = this.getInspirationRecycleFiles();
+    const candidates = this.getInboxCaptureCandidates();
+    const railFiles = this.getRailFiles();
+    const visiblePathSet = new Set(railFiles.map(file => file.path));
+    for (const selected of [...this.selectedPaths]) {
+      if (!visiblePathSet.has(selected)) this.selectedPaths.delete(selected);
+    }
+
+    const batchToggle = this.createWorkbenchActionButton(
+      actions,
+      this.batchSelectionMode ? "退出批量" : "批量清理",
+      "check-square",
+      this.batchSelectionMode ? "is-primary" : "is-quiet",
+      this.batchSelectionMode ? "退出多选批量清理模式" : "开启多选模式，批量移入回收站",
+    );
+    batchToggle.addEventListener("click", () => {
+      this.batchSelectionMode = !this.batchSelectionMode;
+      if (!this.batchSelectionMode) this.selectedPaths.clear();
+      this.context.renderMain();
+    });
     const openRecycleBin = this.createWorkbenchActionButton(
       actions,
       `回收站 (${recycleFiles.length})`,
@@ -1027,8 +1075,6 @@ export class InspirationPage {
       "查看、恢复或彻底删除已回收的灵感笔记",
     );
     openRecycleBin.addEventListener("click", () => this.openRecycleBin());
-    const candidates = this.getInboxCaptureCandidates();
-    const railFiles = this.getRailFiles();
     const activeFiles = this.dedupeInspirationFiles(this.getInspirationFiles());
     const pending = activeFiles.filter(file => this.inspirationStatus(file).className === "is-pending").length;
     const archived = files.filter(file => this.frontmatterText(file, "status") === "archived"
@@ -1044,6 +1090,37 @@ export class InspirationPage {
 
     const panel = page.createDiv({ cls: "aos-panel aos-inspiration-panel" });
     panel.createDiv({ cls: "aos-panel-note", text: `数据源：${this.inboxRoot}/ · 内容归属由 area/分流建议决定，平台只表示来源；后台定时监控仅在评为高价值后显示于信息雷达轨，明确挂卡后才进入灵感生命周期。` });
+    this.batchBarCountEl = null;
+    this.batchBarSubmitEl = null;
+    if (this.batchSelectionMode) {
+      const batchBar = panel.createDiv({ cls: "aos-inspiration-batch-bar" });
+      this.batchBarCountEl = batchBar.createSpan({
+        cls: "aos-inspiration-batch-count",
+        text: `已选 ${this.selectedPaths.size} 张`,
+      });
+      batchBar.createSpan({ cls: "aos-panel-note", text: "点击任意卡片勾选或取消勾选" });
+      const batchActions = batchBar.createDiv({ cls: "aos-inspiration-batch-actions" });
+      const selectAllBtn = this.createWorkbenchActionButton(batchActions, "全选可见", "check-circle-2", "is-quiet", "勾选当前灵感轨可见的全部卡片");
+      selectAllBtn.addEventListener("click", () => {
+        railFiles.forEach(file => this.selectedPaths.add(file.path));
+        this.context.renderMain();
+      });
+      const clearBtn = this.createWorkbenchActionButton(batchActions, "清空勾选", "x-circle", "is-quiet", "取消当前所有勾选");
+      clearBtn.addEventListener("click", () => {
+        this.selectedPaths.clear();
+        this.context.renderMain();
+      });
+      const batchTrashBtn = this.createWorkbenchActionButton(
+        batchActions,
+        this.selectedPaths.size > 0 ? `移入回收站 (${this.selectedPaths.size})` : "移入回收站",
+        "trash-2",
+        "is-danger",
+        "将勾选项批量移入工作台回收站",
+      );
+      batchTrashBtn.disabled = this.selectedPaths.size === 0;
+      batchTrashBtn.addEventListener("click", () => void this.moveSelectedToRecycleBin(railFiles));
+      this.batchBarSubmitEl = batchTrashBtn;
+    }
     if (railFiles.length === 0) {
       panel.createDiv({ cls: "aos-empty-state", text: "灵感轨暂无内容；发送链接、微信想法或手动采集后会出现待整理卡片。" });
     } else {
