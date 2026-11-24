@@ -220,6 +220,147 @@ export interface ErrorReviewProgression {
 
 const ERROR_REVIEW_INTERVALS_DAYS = [2, 5, 12] as const;
 
+export type ErrorReviewDecision = "again" | "normal" | "mastered";
+
+export interface ErrorCardRecallSections {
+  promptMarkdown: string;
+  maskedPromptMarkdown: string;
+  mistakeHintsMarkdown: string;
+  answerMarkdown: string;
+  hasExplicitAnswerSection: boolean;
+  hasMistakeHints: boolean;
+}
+
+const ANSWER_H2_PATTERN = /^(?:[二三四五六七八九2-9][、.\s]|核心解析|解析|参考答案|标准答案|答案|正确推导|一题通法|避坑|复盘|总结|拓展)/;
+const PROMPT_MISTAKE_LINE_PATTERN = /^(\s*[-*+]\s+\*\*(?:当时直觉|当时卡点|当时错解|我的错解|当时思路|错因记录)\*\*[：:].*)$/;
+
+function stripOptionalHeaderAndCallout(lines: string[]): string[] {
+  let cursor = 0;
+  while (cursor < lines.length && !lines[cursor].trim()) cursor += 1;
+  if (cursor < lines.length && /^#\s+/.test(lines[cursor])) {
+    cursor += 1;
+    while (cursor < lines.length && !lines[cursor].trim()) cursor += 1;
+  }
+  if (cursor < lines.length && /^>\s*\[![^\]]+\]/.test(lines[cursor])) {
+    cursor += 1;
+    while (cursor < lines.length && /^>/.test(lines[cursor].trimStart())) {
+      cursor += 1;
+    }
+    while (cursor < lines.length && !lines[cursor].trim()) cursor += 1;
+  }
+  return lines.slice(cursor);
+}
+
+function splitMistakeHintsFromPrompt(promptMarkdown: string): {
+  maskedPromptMarkdown: string;
+  mistakeHintsMarkdown: string;
+  hasMistakeHints: boolean;
+} {
+  const lines = promptMarkdown.split("\n");
+  const cleanLines: string[] = [];
+  const hintLines: string[] = [];
+  let inCodeFence = false;
+  let capturingIndentedChildren = false;
+  let parentIndent = 0;
+
+  for (const line of lines) {
+    if (/^\s*```/.test(line)) {
+      inCodeFence = !inCodeFence;
+      capturingIndentedChildren = false;
+      cleanLines.push(line);
+      continue;
+    }
+    if (!inCodeFence) {
+      if (capturingIndentedChildren) {
+        const trimmed = line.trim();
+        const leadingSpaces = line.length - line.trimStart().length;
+        if (trimmed && leadingSpaces > parentIndent) {
+          hintLines.push(line.trimStart());
+          continue;
+        }
+        capturingIndentedChildren = false;
+      }
+      const match = line.match(PROMPT_MISTAKE_LINE_PATTERN);
+      if (match) {
+        parentIndent = line.length - line.trimStart().length;
+        hintLines.push(line.trimStart());
+        capturingIndentedChildren = true;
+        continue;
+      }
+    }
+    cleanLines.push(line);
+  }
+
+  const maskedPromptMarkdown = cleanLines.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+  const mistakeHintsMarkdown = hintLines.join("\n").trim();
+  if (!mistakeHintsMarkdown || !maskedPromptMarkdown) {
+    return {
+      maskedPromptMarkdown: promptMarkdown.trim(),
+      mistakeHintsMarkdown: "",
+      hasMistakeHints: false,
+    };
+  }
+  return {
+    maskedPromptMarkdown,
+    mistakeHintsMarkdown,
+    hasMistakeHints: true,
+  };
+}
+
+/**
+ * Split an error-card note into blind-recall prompt vs. hidden answer/takeaway sections.
+ */
+export function splitErrorCardRecallSections(rawMarkdown: string): ErrorCardRecallSections {
+  const normalized = rawMarkdown.replace(/\r\n/g, "\n");
+  const withoutFrontmatter = normalized.replace(/^---\n[\s\S]*?\n---\n?/, "");
+  const allLines = withoutFrontmatter.split("\n");
+
+  const h2Entries: Array<{ lineIndex: number; title: string }> = [];
+  let inCodeFence = false;
+  for (let i = 0; i < allLines.length; i += 1) {
+    const line = allLines[i];
+    if (/^\s*```/.test(line)) {
+      inCodeFence = !inCodeFence;
+      continue;
+    }
+    if (inCodeFence) continue;
+    const match = line.match(/^##\s+(.+)$/);
+    if (match) {
+      h2Entries.push({ lineIndex: i, title: match[1].trim() });
+    }
+  }
+
+  if (!h2Entries.length) {
+    const body = stripOptionalHeaderAndCallout(allLines).join("\n").trim();
+    const { maskedPromptMarkdown, mistakeHintsMarkdown, hasMistakeHints } = splitMistakeHintsFromPrompt(body);
+    return {
+      promptMarkdown: body,
+      maskedPromptMarkdown,
+      mistakeHintsMarkdown,
+      answerMarkdown: "",
+      hasExplicitAnswerSection: false,
+      hasMistakeHints,
+    };
+  }
+
+  const matchedAnswer = h2Entries.find(entry => ANSWER_H2_PATTERN.test(entry.title));
+  const answerEntry = matchedAnswer ?? (h2Entries.length >= 2 ? h2Entries[1] : undefined);
+  const promptEndIndex = answerEntry ? answerEntry.lineIndex : allLines.length;
+  const promptLines = stripOptionalHeaderAndCallout(allLines.slice(0, promptEndIndex));
+  const promptMarkdown = promptLines.join("\n").trim();
+  const answerMarkdown = answerEntry ? allLines.slice(answerEntry.lineIndex).join("\n").trim() : "";
+  const { maskedPromptMarkdown, mistakeHintsMarkdown, hasMistakeHints } = splitMistakeHintsFromPrompt(promptMarkdown);
+
+  return {
+    promptMarkdown,
+    maskedPromptMarkdown,
+    mistakeHintsMarkdown,
+    answerMarkdown,
+    hasExplicitAnswerSection: Boolean(answerMarkdown),
+    hasMistakeHints,
+  };
+}
+
 /**
  * Advance error card review state along `+2d -> +5d -> +12d -> 已掌握`.
  */
@@ -249,4 +390,35 @@ export function computeNextErrorReviewState(
     last_reviewed: todayDateStr,
     interval_days: null,
   };
+}
+
+/**
+ * Compute next review state for blind-recall grading (`again` / `normal` / `mastered`).
+ */
+export function computeErrorReviewDecision(
+  frontmatter: Record<string, unknown> | undefined,
+  todayDateStr: string,
+  decision: ErrorReviewDecision,
+): ErrorReviewProgression {
+  if (decision === "again") {
+    return {
+      review_count: 0,
+      mastery_status: "待二刷",
+      next_review: addDaysToIsoDate(todayDateStr, 1),
+      last_reviewed: todayDateStr,
+      interval_days: 1,
+    };
+  }
+  if (decision === "mastered") {
+    const countRaw = Number(frontmatter?.review_count);
+    const currentCount = Number.isFinite(countRaw) && countRaw >= 0 ? Math.floor(countRaw) : 0;
+    return {
+      review_count: currentCount + 1,
+      mastery_status: "已掌握",
+      next_review: null,
+      last_reviewed: todayDateStr,
+      interval_days: null,
+    };
+  }
+  return computeNextErrorReviewState(frontmatter, todayDateStr);
 }

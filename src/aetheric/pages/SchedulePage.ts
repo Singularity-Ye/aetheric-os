@@ -5,7 +5,7 @@ import { DEFAULT_SCHEDULE_SHORTCUTS } from "../../settings";
 import { formatShortcut, shortcutMatches } from "../WorkspaceKeymap";
 import { attachMiddleClickOpen } from "../ui/AosUI";
 import type { StudyProgressService } from "../services/StudyProgressService";
-import { addDaysToIsoDate, isErrorCardFrontmatter, type ErrorCardSummary } from "../StudyProgressPolicy";
+import { addDaysToIsoDate, isErrorCardFrontmatter, toErrorCardSummary, type ErrorCardSummary } from "../StudyProgressPolicy";
 import { computeOverlapColumnLayout } from "../ScheduleLayoutPolicy";
 import {
   SCHEDULE_DAY_START,
@@ -19,6 +19,7 @@ import {
   getWeekDates,
   ScheduleCreateModal,
   ScheduleShortcutModal,
+  ErrorCardRecallModal,
 } from "./ScheduleModals";
 
 export interface SchedulePageContext {
@@ -530,12 +531,24 @@ export class SchedulePage {
         });
         errorDetails.createDiv({
           cls: "aos-panel-note",
-          text: "扫描格物院 next_review <= 今天 的错题卡；点「完成复习」按 +2 → +5 → +12 天 → 已掌握 推进。",
+          text: "扫描格物院 next_review <= 今天 的错题卡；推荐先点「盲刷」回忆题干，再按 +2 → +5 → +12 天或直接已掌握推进。",
         });
         if (!dueErrorCards.length) {
           errorDetails.createDiv({ cls: "aos-empty-state", text: "今天没有到期的待刷错题，继续按节奏推进正课或刷题吧。" });
         } else {
-          for (const card of dueErrorCards.slice(0, 6)) {
+          const recallBatchRow = errorDetails.createDiv({ cls: "aos-schedule-error-batch-bar" });
+          const startBatchRecallBtn = this.createScheduleButton(
+            recallBatchRow,
+            `开始盲刷队列 (${dueErrorCards.length} 道)`,
+            "brain",
+            "aos-schedule-inline-action is-primary is-batch-recall",
+            "隐藏解析先做回忆，再分级推进复盘间隔",
+          );
+          startBatchRecallBtn.addEventListener("click", () => {
+            this.openErrorCardRecall(dueErrorCards, 0, snapshot.date, () => { void render(); });
+          });
+
+          for (const [cardIndex, card] of dueErrorCards.slice(0, 6).entries()) {
             const errRow = errorDetails.createDiv({ cls: "aos-schedule-error-card" });
             const errContent = errRow.createDiv({ cls: "aos-schedule-error-card-content" });
             errContent.createDiv({ cls: "aos-schedule-candidate-title", text: card.title });
@@ -548,6 +561,12 @@ export class SchedulePage {
             ].filter(Boolean);
             errContent.createDiv({ cls: "aos-schedule-candidate-meta", text: parts.join(" · ") });
             const errActions = errRow.createDiv({ cls: "aos-schedule-error-card-actions" });
+
+            const blindRecallBtn = this.createScheduleButton(errActions, "盲刷", "brain", "aos-schedule-inline-action is-primary", "开启盲刷回忆：先看题面再翻解析");
+            blindRecallBtn.addEventListener("click", event => {
+              event.stopPropagation();
+              this.openErrorCardRecall(dueErrorCards, cardIndex, snapshot.date, () => { void render(); });
+            });
 
             const openErr = this.createScheduleButton(errActions, "查看", "eye", "aos-schedule-inline-action", "打开错题原文");
             openErr.addEventListener("click", event => {
@@ -571,7 +590,7 @@ export class SchedulePage {
               });
             }
 
-            const reviewDone = this.createScheduleButton(errActions, "完成复习", "check-check", "aos-schedule-inline-action is-primary", "推进 review_count 与 next_review 间隔");
+            const reviewDone = this.createScheduleButton(errActions, "完成复习", "check-check", "aos-schedule-inline-action", "直接按 +2/+5/+12 天推进");
             reviewDone.addEventListener("click", event => {
               event.stopPropagation();
               reviewDone.disabled = true;
@@ -1099,8 +1118,20 @@ export class SchedulePage {
           const node = this.context.toNode(selectedItem.source_note?.path ?? "");
           if (node) void this.context.openNode(node, { newTab: true });
         });
+        if (isErrNote && this.context.studyProgressService && sourceNode) {
+          const todayIso = formatLocalDate(new Date());
+          const blindBtn = this.createScheduleButton(sourceBtnRow, "盲刷回忆", "brain", "aos-inspiration-card-action is-primary");
+          blindBtn.addEventListener("click", () => {
+            const cardSummary = toErrorCardSummary({
+              path: sourceNode.path,
+              title: sourceNode.title,
+              frontmatter: liveFm,
+            }, todayIso);
+            this.openErrorCardRecall([cardSummary], 0, todayIso, () => { void this.renderSchedule(); });
+          });
+        }
         if (isErrNote && this.context.studyProgressService && String(liveFm?.mastery_status ?? "") !== "已掌握") {
-          const advanceBtn = this.createScheduleButton(sourceBtnRow, "完成复习 (+间隔)", "check-check", "aos-inspiration-card-action is-primary");
+          const advanceBtn = this.createScheduleButton(sourceBtnRow, "完成复习 (+间隔)", "check-check", "aos-inspiration-card-action");
           advanceBtn.addEventListener("click", () => {
             advanceBtn.disabled = true;
             void this.context.studyProgressService!
@@ -1120,6 +1151,25 @@ export class SchedulePage {
     eventHint.createDiv({ cls: "aos-schedule-event-title", text: "当前快照" });
     eventHint.createDiv({ text: `事项总数 ${itemCount}` });
     eventHint.createDiv({ text: `生成时间 ${new Date(generatedAt).toLocaleTimeString()}` });
+  }
+
+  private openErrorCardRecall(
+    cards: ErrorCardSummary[],
+    startIndex: number,
+    todayDateStr: string,
+    onChanged: () => void,
+  ): void {
+    const studyService = this.context.studyProgressService;
+    if (!studyService) return;
+    new ErrorCardRecallModal(this.context.app, cards, studyService, todayDateStr, {
+      startIndex,
+      onOpenNote: (path: string) => {
+        const node = this.context.toNode(path);
+        if (node) void this.context.openNode(node);
+        else this.context.openFileByPath(path);
+      },
+      onChanged,
+    }).open();
   }
 
   private async nudgeScheduleItemByKeyboard(

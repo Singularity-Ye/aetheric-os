@@ -66,6 +66,7 @@ assert.equal(s4.mastery_status, "已掌握");
 // 4. Transpile & UI integration contract check
 for (const rel of [
   "../src/aetheric/services/StudyProgressService.ts",
+  "../src/aetheric/pages/ScheduleModals.ts",
   "../src/aetheric/pages/SchedulePage.ts",
   "../src/aetheric/pages/NavigationPage.ts",
   "../src/aetheric/ui/ContextPaneView.ts",
@@ -83,6 +84,7 @@ const navSrc = fs.readFileSync(new URL("../src/aetheric/pages/NavigationPage.ts"
 const contextSrc = fs.readFileSync(new URL("../src/aetheric/ui/ContextPaneView.ts", import.meta.url), "utf8");
 assert.ok(scheduleSrc.includes("错题回炉 · 今日到期"));
 assert.ok(scheduleSrc.includes("advanceErrorCardReview"));
+assert.ok(scheduleSrc.includes("ErrorCardRecallModal"));
 assert.ok(scheduleSrc.includes("sourceStudyStageLabel"));
 assert.ok(scheduleSrc.includes("errorDetails.open = shouldOpenErrorPanel"));
 assert.ok(scheduleSrc.includes("聚焦单日"));
@@ -103,4 +105,51 @@ assert.deepEqual(placements.get("b"), { colIndex: 1, colCount: 2 });
 assert.deepEqual(placements.get("c"), { colIndex: 0, colCount: 2 });
 assert.deepEqual(placements.get("d"), { colIndex: 0, colCount: 1 });
 
-console.log("Study progress & schedule layout contract: 34/34 passed");
+// 6. Blind-recall section splitter & grading decisions
+const sampleErrorMd = [
+  "---",
+  'type: "error_card"',
+  "---",
+  "",
+  "# 错题｜CIDR子网前缀与LPM",
+  "",
+  "> [!info] 题源与错因锚点",
+  "> - 计网",
+  "",
+  "## 一、原题与当时错解",
+  "",
+  "1. 划分至少容纳 28 台主机的首个子网。",
+  "   - **当时直觉**：算对需要 5 位，但前缀仍写成 /24。",
+  "2. 路由表命中三条表项。",
+  "   - **当时卡点**：不清楚 LPM。",
+  "",
+  "## 二、核心解析与正确推导",
+  "",
+  "- 前缀为 `198.51.123.0/27`。",
+  "",
+  "## 三、一题通法",
+  "",
+  "- 选最长前缀。",
+].join("\n");
+
+const parsedRecall = policy.splitErrorCardRecallSections(sampleErrorMd);
+assert.equal(parsedRecall.hasExplicitAnswerSection, true);
+assert.equal(parsedRecall.hasMistakeHints, true);
+assert.ok(parsedRecall.maskedPromptMarkdown.includes("划分至少容纳 28 台主机"));
+assert.ok(!parsedRecall.maskedPromptMarkdown.includes("前缀仍写成 /24"));
+assert.ok(parsedRecall.mistakeHintsMarkdown.includes("当时直觉"));
+assert.ok(parsedRecall.mistakeHintsMarkdown.includes("当时卡点"));
+assert.ok(parsedRecall.answerMarkdown.includes("198.51.123.0/27"));
+assert.ok(parsedRecall.answerMarkdown.includes("一题通法"));
+
+const againNext = policy.computeErrorReviewDecision({ review_count: 2, mastery_status: "待三刷" }, "2026-11-24", "again");
+assert.equal(againNext.review_count, 0);
+assert.equal(againNext.mastery_status, "待二刷");
+assert.equal(againNext.next_review, "2026-11-25");
+
+const masteredNext = policy.computeErrorReviewDecision({ review_count: 1, mastery_status: "待二刷" }, "2026-11-24", "mastered");
+assert.equal(masteredNext.review_count, 2);
+assert.equal(masteredNext.mastery_status, "已掌握");
+assert.equal(masteredNext.next_review, null);
+
+console.log("Study progress & schedule layout contract: all assertions passed");

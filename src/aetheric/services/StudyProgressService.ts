@@ -3,12 +3,14 @@ import type { KnowledgeNodeViewModel } from "../types";
 import {
   GEWUYUAN_ROOT_PATH,
   STUDY_STAGES,
-  computeNextErrorReviewState,
+  computeErrorReviewDecision,
   getStudyStageSpec,
   isStudyTrackableNote,
   parseStudyStage,
   selectDueErrorCards,
   type ErrorCardSummary,
+  type ErrorReviewDecision,
+  type ErrorReviewProgression,
   type StudyStageNumber,
 } from "../StudyProgressPolicy";
 
@@ -176,13 +178,21 @@ export class StudyProgressService {
   }
 
   async advanceErrorCardReview(path: string, todayDateStr: string): Promise<void> {
+    await this.applyErrorCardReviewDecision(path, todayDateStr, "normal");
+  }
+
+  async applyErrorCardReviewDecision(
+    path: string,
+    todayDateStr: string,
+    decision: ErrorReviewDecision,
+  ): Promise<ErrorReviewProgression | null> {
     const file = this.app.vault.getAbstractFileByPath(path);
     if (!(file instanceof TFile)) {
       new Notice(`错题笔记不存在：${path}`);
-      return;
+      return null;
     }
     const cacheFm = (this.app.metadataCache.getFileCache(file)?.frontmatter ?? {}) as Record<string, unknown>;
-    const progression = computeNextErrorReviewState(cacheFm, todayDateStr);
+    const progression = computeErrorReviewDecision(cacheFm, todayDateStr, decision);
     await this.app.fileManager.processFrontMatter(file, frontmatter => {
       frontmatter.review_count = progression.review_count;
       frontmatter.mastery_status = progression.mastery_status;
@@ -194,11 +204,16 @@ export class StudyProgressService {
       }
       frontmatter.updated_at = new Date().toISOString();
     });
-    if (progression.next_review) {
+    if (decision === "again") {
+      new Notice(`已记为「再卡一次」：阶段已重置，排期明天 (${progression.next_review}) 再刷`);
+    } else if (decision === "mastered") {
+      new Notice(`已秒杀！错题标为「已掌握」（累计复盘 ${progression.review_count} 次）`);
+    } else if (progression.next_review) {
       new Notice(`已完成本轮复盘：下次复习 ${progression.next_review} (+${progression.interval_days}天 · ${progression.mastery_status})`);
     } else {
       new Notice(`错题已标记为「已掌握」（累计复盘 ${progression.review_count} 次）`);
     }
     await new Promise(resolve => window.setTimeout(resolve, 110));
+    return progression;
   }
 }

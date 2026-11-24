@@ -1,8 +1,16 @@
-import { App, Modal, Notice } from "obsidian";
+import { App, Component, MarkdownRenderer, Modal, Notice, TFile, setIcon } from "obsidian";
 import type ScriptoriumPlugin from "../../main";
 import type { CreatePlanItemInput, PlanItemKind } from "../PlanLedgerService";
 import { DEFAULT_SCHEDULE_SHORTCUTS, ScheduleShortcutSettings } from "../../settings";
 import { formatShortcut, serializeShortcutEvent } from "../WorkspaceKeymap";
+import { resolveRenderedVaultImages } from "../DocMediaResolver";
+import {
+  computeNextErrorReviewState,
+  splitErrorCardRecallSections,
+  type ErrorCardSummary,
+  type ErrorReviewDecision,
+} from "../StudyProgressPolicy";
+import type { StudyProgressService } from "../services/StudyProgressService";
 
 export const SCHEDULE_DAY_START = 6 * 60;
 export const SCHEDULE_DAY_END = 24 * 60 - 15;
@@ -278,5 +286,307 @@ export class ScheduleShortcutModal extends Modal {
         this.close();
       });
     });
+  }
+}
+
+export interface ErrorCardRecallModalOptions {
+  startIndex?: number;
+  onOpenNote?: (path: string) => void;
+  onChanged?: () => void | Promise<void>;
+}
+
+/**
+ * Blind-recall (Active Recall) modal for due error cards: shows question stem first,
+ * keeps derivation/takeaway hidden until revealed, then grades via spaced repetition.
+ */
+export class ErrorCardRecallModal extends Modal {
+  private queue: ErrorCardSummary[];
+  private currentIndex: number;
+  private answerRevealed = false;
+  private hintRevealed = false;
+  private completedCount = 0;
+  private renderComponent: Component | null = null;
+  private renderSeq = 0;
+  private busy = false;
+  private keydownHandler: ((event: KeyboardEvent) => void) | null = null;
+
+  constructor(
+    app: App,
+    cards: ErrorCardSummary[],
+    private studyService: StudyProgressService,
+    private todayDateStr: string,
+    private options: ErrorCardRecallModalOptions = {},
+  ) {
+    super(app);
+    this.queue = [...cards];
+    const requested = options.startIndex ?? 0;
+    this.currentIndex = this.queue.length
+      ? Math.max(0, Math.min(this.queue.length - 1, requested))
+      : 0;
+  }
+
+  onOpen(): void {
+    this.contentEl.addClass("aos-error-recall-modal");
+    this.modalEl.addClass("aos-error-recall-dialog");
+    this.keydownHandler = (event: KeyboardEvent) => {
+      if (this.busy || !this.queue.length) return;
+      const target = event.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) {
+        return;
+      }
+      if (!this.answerRevealed && (event.code === "Space" || event.key === "Enter")) {
+        event.preventDefault();
+        this.answerRevealed = true;
+        void this.renderCurrentCard();
+        return;
+      }
+      if (this.answerRevealed) {
+        if (event.key === "1") {
+          event.preventDefault();
+          void this.submitGrade("again");
+        } else if (event.key === "2") {
+          event.preventDefault();
+          void this.submitGrade("normal");
+        } else if (event.key === "3") {
+          event.preventDefault();
+          void this.submitGrade("mastered");
+        }
+      }
+    };
+    this.contentEl.ownerDocument.addEventListener("keydown", this.keydownHandler);
+    void this.renderCurrentCard();
+  }
+
+  onClose(): void {
+    this.renderSeq += 1;
+    this.unloadRenderComponent();
+    if (this.keydownHandler) {
+      this.contentEl.ownerDocument.removeEventListener("keydown", this.keydownHandler);
+      this.keydownHandler = null;
+    }
+    this.contentEl.empty();
+  }
+
+  private unloadRenderComponent(): void {
+    if (this.renderComponent) {
+      this.renderComponent.unload();
+      this.renderComponent = null;
+    }
+  }
+
+  private async submitGrade(decision: ErrorReviewDecision): Promise<void> {
+    if (this.busy || !this.queue.length) return;
+    const card = this.queue[this.currentIndex];
+    if (!card) return;
+    this.busy = true;
+    try {
+      await this.studyService.applyErrorCardReviewDecision(card.path, this.todayDateStr, decision);
+      this.completedCount += 1;
+      this.queue.splice(this.currentIndex, 1);
+      if (this.currentIndex >= this.queue.length) {
+        this.currentIndex = Math.max(0, this.queue.length - 1);
+      }
+      this.answerRevealed = false;
+      this.hintRevealed = false;
+      await this.options.onChanged?.();
+      await this.renderCurrentCard();
+    } catch (error) {
+      new Notice(`推进错题失败：${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  private async renderMarkdownBlock(targetEl: HTMLElement, markdown: string, sourcePath: string): Promise<void> {
+    if (!this.renderComponent) return;
+    await MarkdownRenderer.render(this.app, markdown, targetEl, sourcePath, this.renderComponent);
+    resolveRenderedVaultImages(this.app, targetEl, sourcePath);
+  }
+
+  private async renderCurrentCard(): Promise<void> {
+    const seq = ++this.renderSeq;
+    this.unloadRenderComponent();
+    const { contentEl } = this;
+    contentEl.empty();
+
+    if (!this.queue.length) {
+      const emptyBox = contentEl.createDiv({ cls: "aos-recall-complete" });
+      const iconWrap = emptyBox.createDiv({ cls: "aos-recall-complete-icon" });
+      setIcon(iconWrap, "check-circle-2");
+      emptyBox.createEl("h2", {
+        text: this.completedCount > 0 ? "本轮盲刷已完成" : "当前没有到期错题",
+      });
+      emptyBox.createDiv({
+        cls: "aos-recall-complete-desc",
+        text: this.completedCount > 0
+          ? `刚刚完成 ${this.completedCount} 道错题回忆与间隔推进，保持节奏！`
+          : "今日到期错题队列已清空，可以专心推进主线学习或刷题。",
+      });
+      const closeBtn = emptyBox.createEl("button", {
+        type: "button",
+        cls: "mod-cta",
+        text: "返回日程工作台",
+      });
+      closeBtn.addEventListener("click", () => this.close());
+      return;
+    }
+
+    const card = this.queue[this.currentIndex];
+    const header = contentEl.createDiv({ cls: "aos-recall-header" });
+    const titleWrap = header.createDiv({ cls: "aos-recall-title-wrap" });
+    const topBadges = titleWrap.createDiv({ cls: "aos-recall-badges" });
+    topBadges.createSpan({
+      cls: "aos-recall-progress-pill",
+      text: `盲刷 ${this.currentIndex + 1} / ${this.queue.length}`,
+    });
+    if (this.completedCount > 0) {
+      topBadges.createSpan({ cls: "aos-recall-done-pill", text: `本轮已完成 ${this.completedCount}` });
+    }
+    topBadges.createSpan({ cls: "aos-recall-meta-pill", text: card.subject });
+    if (card.chapter) topBadges.createSpan({ cls: "aos-recall-meta-pill", text: card.chapter });
+    topBadges.createSpan({
+      cls: `aos-recall-meta-pill ${card.overdueDays > 0 ? "is-overdue" : ""}`.trim(),
+      text: card.overdueDays > 0 ? `逾期 ${card.overdueDays} 天` : card.masteryStatus,
+    });
+    titleWrap.createEl("h2", { cls: "aos-recall-card-title", text: card.title });
+
+    const navActions = header.createDiv({ cls: "aos-recall-nav-actions" });
+    if (this.queue.length > 1) {
+      const prevBtn = navActions.createEl("button", { type: "button", cls: "aos-recall-ghost-btn", attr: { title: "上一题" } });
+      setIcon(prevBtn.createSpan({ cls: "aos-recall-btn-ico" }), "chevron-left");
+      prevBtn.addEventListener("click", () => {
+        this.currentIndex = (this.currentIndex - 1 + this.queue.length) % this.queue.length;
+        this.answerRevealed = false;
+        this.hintRevealed = false;
+        void this.renderCurrentCard();
+      });
+
+      const nextBtn = navActions.createEl("button", { type: "button", cls: "aos-recall-ghost-btn", attr: { title: "跳过下一题" } });
+      setIcon(nextBtn.createSpan({ cls: "aos-recall-btn-ico" }), "chevron-right");
+      nextBtn.addEventListener("click", () => {
+        this.currentIndex = (this.currentIndex + 1) % this.queue.length;
+        this.answerRevealed = false;
+        this.hintRevealed = false;
+        void this.renderCurrentCard();
+      });
+    }
+    if (this.options.onOpenNote) {
+      const openBtn = navActions.createEl("button", { type: "button", cls: "aos-recall-ghost-btn", text: "打开原文" });
+      openBtn.addEventListener("click", () => {
+        this.close();
+        this.options.onOpenNote?.(card.path);
+      });
+    }
+
+    const file = this.app.vault.getAbstractFileByPath(card.path);
+    if (!(file instanceof TFile)) {
+      contentEl.createDiv({ cls: "aos-empty-state", text: `未找到错题文件：${card.path}` });
+      return;
+    }
+
+    const rawMarkdown = await this.app.vault.cachedRead(file);
+    if (seq !== this.renderSeq || !this.contentEl.isConnected) return;
+
+    const sections = splitErrorCardRecallSections(rawMarkdown);
+    this.renderComponent = new Component();
+    this.renderComponent.load();
+
+    const body = contentEl.createDiv({ cls: "aos-recall-body" });
+
+    // Stage 1: Question prompt (blind recall front)
+    const promptSection = body.createDiv({ cls: "aos-recall-section is-prompt" });
+    const promptHeader = promptSection.createDiv({ cls: "aos-recall-section-head" });
+    promptHeader.createSpan({ cls: "aos-recall-section-label", text: "题面回忆 · Blind Prompt" });
+    if (card.source) {
+      promptHeader.createSpan({ cls: "aos-recall-source-tag", text: card.source });
+    }
+    const promptMarkdown = sections.maskedPromptMarkdown || sections.promptMarkdown || "（该卡暂无正文题干，请打开原文补充）";
+    const promptRenderEl = promptSection.createDiv({ cls: "aos-recall-markdown markdown-rendered" });
+    await this.renderMarkdownBlock(promptRenderEl, promptMarkdown, card.path);
+    if (seq !== this.renderSeq) return;
+
+    if (sections.hasMistakeHints) {
+      const hintBar = promptSection.createDiv({ cls: "aos-recall-hint-bar" });
+      const hintToggle = hintBar.createEl("button", {
+        type: "button",
+        cls: "aos-recall-hint-toggle",
+        text: this.hintRevealed ? "收起当时错因提示" : "偷看当时错因 / 卡点提示",
+      });
+      hintToggle.addEventListener("click", () => {
+        this.hintRevealed = !this.hintRevealed;
+        void this.renderCurrentCard();
+      });
+      if (this.hintRevealed || this.answerRevealed) {
+        const hintRenderEl = promptSection.createDiv({ cls: "aos-recall-hint-box markdown-rendered" });
+        await this.renderMarkdownBlock(hintRenderEl, sections.mistakeHintsMarkdown, card.path);
+        if (seq !== this.renderSeq) return;
+      }
+    }
+
+    // Stage 2: Answer gate or revealed derivation
+    if (!this.answerRevealed) {
+      const gate = body.createDiv({ cls: "aos-recall-reveal-gate" });
+      gate.createDiv({
+        cls: "aos-recall-gate-tip",
+        text: "先独立梳理公式、边界条件与第一步判断，确认思路后再翻开解析。",
+      });
+      const revealBtn = gate.createEl("button", {
+        type: "button",
+        cls: "mod-cta aos-recall-reveal-btn",
+        text: "显示核心解析与避坑清单（空格 / Enter）",
+      });
+      revealBtn.addEventListener("click", () => {
+        this.answerRevealed = true;
+        void this.renderCurrentCard();
+      });
+    } else {
+      const answerSection = body.createDiv({ cls: "aos-recall-section is-answer" });
+      const answerHead = answerSection.createDiv({ cls: "aos-recall-section-head" });
+      answerHead.createSpan({ cls: "aos-recall-section-label", text: "解析与避坑核对" });
+      if (card.errorType) {
+        answerHead.createSpan({ cls: "aos-recall-error-type-tag", text: `错因：${card.errorType}` });
+      }
+      if (sections.hasExplicitAnswerSection) {
+        const answerRenderEl = answerSection.createDiv({ cls: "aos-recall-markdown markdown-rendered" });
+        await this.renderMarkdownBlock(answerRenderEl, sections.answerMarkdown, card.path);
+        if (seq !== this.renderSeq) return;
+      } else {
+        answerSection.createDiv({
+          cls: "aos-recall-no-split-note",
+          text: "该错题未使用「## 二、…」分节，上方已完整显示正文；可直接按实际掌握程度评级。",
+        });
+      }
+    }
+
+    // Stage 3: Grading actions
+    const footer = contentEl.createDiv({ cls: "aos-recall-footer" });
+    const normalPreview = computeNextErrorReviewState({ review_count: card.reviewCount }, this.todayDateStr);
+    const normalSub = normalPreview.interval_days ? `+${normalPreview.interval_days} 天再刷` : "推进为已掌握";
+
+    const createGradeBtn = (
+      decision: ErrorReviewDecision,
+      cls: string,
+      title: string,
+      sub: string,
+      shortcutKey: string,
+    ): HTMLButtonElement => {
+      const btn = footer.createEl("button", {
+        type: "button",
+        cls: `aos-recall-grade-btn ${cls}`,
+        attr: { title: `${title}（快捷键 ${shortcutKey}）` },
+      });
+      const mainRow = btn.createDiv({ cls: "aos-recall-grade-main" });
+      mainRow.createSpan({ text: title });
+      mainRow.createSpan({ cls: "aos-recall-grade-key", text: shortcutKey });
+      btn.createDiv({ cls: "aos-recall-grade-sub", text: sub });
+      btn.addEventListener("click", () => {
+        void this.submitGrade(decision);
+      });
+      return btn;
+    };
+
+    createGradeBtn("again", "is-again", "再卡一次", "重置进度 · 明天再来", "1");
+    createGradeBtn("normal", "is-normal", "有点印象 / 过关", normalSub, "2");
+    createGradeBtn("mastered", "is-mastered", "彻底秒杀", "直接标为已掌握", "3");
   }
 }
