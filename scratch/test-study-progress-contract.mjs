@@ -84,7 +84,23 @@ const contextSrc = fs.readFileSync(new URL("../src/aetheric/ui/ContextPaneView.t
 assert.ok(scheduleSrc.includes("错题回炉 · 今日到期"));
 assert.ok(scheduleSrc.includes("advanceErrorCardReview"));
 assert.ok(scheduleSrc.includes("sourceStudyStageLabel"));
+assert.ok(scheduleSrc.includes("errorDetails.open = shouldOpenErrorPanel"));
+assert.ok(scheduleSrc.includes("聚焦单日"));
+assert.ok(scheduleSrc.includes("computeOverlapColumnLayout"));
 assert.ok(navSrc.includes("renderStudyStageStepper"));
 assert.ok(contextSrc.includes("renderStudyStageStepper"));
 
-console.log("Study progress & error review contract: 28/28 passed");
+// 5. Overlap column layout for parallel & crossing cards
+const { mod: layoutPolicy } = loadTsModule("../src/aetheric/ScheduleLayoutPolicy.ts");
+const placements = layoutPolicy.computeOverlapColumnLayout([
+  { id: "a", startMin: 540, endMin: 660 }, // 09:00-11:00
+  { id: "b", startMin: 600, endMin: 690 }, // 10:00-11:30 (overlaps a)
+  { id: "c", startMin: 660, endMin: 720 }, // 11:00-12:00 (reuses lane 0 after a ends, overlaps b!)
+  { id: "d", startMin: 840, endMin: 900 }, // 14:00-15:00 (separate cluster -> full width)
+]);
+assert.deepEqual(placements.get("a"), { colIndex: 0, colCount: 2 });
+assert.deepEqual(placements.get("b"), { colIndex: 1, colCount: 2 });
+assert.deepEqual(placements.get("c"), { colIndex: 0, colCount: 2 });
+assert.deepEqual(placements.get("d"), { colIndex: 0, colCount: 1 });
+
+console.log("Study progress & schedule layout contract: 34/34 passed");
