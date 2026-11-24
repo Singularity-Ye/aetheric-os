@@ -3,6 +3,7 @@ import type { KnowledgeNodeViewModel } from "../types";
 import { attachMiddleClickOpen } from "../ui/AosUI";
 import { attachHorizontalDragScroll } from "../ui/DragScrollHelper";
 import { enhanceEmbeddedIframes, resolveRenderedVaultImages } from "../DocMediaResolver";
+import type { StudyProgressService } from "../services/StudyProgressService";
 
 export interface NavigationPageContext {
   switchModule: (module: string) => void;
@@ -18,6 +19,7 @@ export interface NavigationPageContext {
   setSelectedNode: (node: KnowledgeNodeViewModel | null) => void;
   renderContext: () => void;
   registerDomEvent: (el: HTMLElement, type: string, handler: (event: any) => void) => void;
+  studyProgressService?: StudyProgressService;
 }
 
 /**
@@ -341,6 +343,12 @@ export class NavigationPage {
       const sizeChip = metaBar.createSpan({ cls: "aos-doc-chip is-size" });
       sizeChip.setText(`${(file.stat.size / 1024).toFixed(1)} KB`);
     }
+
+    this.ctx.studyProgressService?.renderStudyStageStepper(docHeader, node, {
+      onChanged: () => {
+        this.ctx.renderContext();
+      },
+    });
 
     // 同卷目录快速水平切换胶囊
     if (node.parentPath) {

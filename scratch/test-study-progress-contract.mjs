@@ -1,0 +1,90 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import ts from "typescript";
+
+function loadTsModule(relativePath) {
+  const source = fs.readFileSync(new URL(relativePath, import.meta.url), "utf8");
+  const transpiled = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, esModuleInterop: true },
+    reportDiagnostics: true,
+  });
+  assert.equal((transpiled.diagnostics ?? []).filter(d => d.category === ts.DiagnosticCategory.Error).length, 0, `${relativePath} must transpile cleanly`);
+  const mod = { exports: {} };
+  const fn = new Function("exports", "module", "require", transpiled.outputText);
+  fn(mod.exports, mod, () => ({}));
+  return { mod: mod.exports, source };
+}
+
+const { mod: policy } = loadTsModule("../src/aetheric/StudyProgressPolicy.ts");
+
+// 1. Study stage parsing & trackability
+assert.equal(policy.parseStudyStage({ study_stage: 2 }), 2);
+assert.equal(policy.parseStudyStage({ study_stage: "3-二刷错题" }), 3);
+assert.equal(policy.parseStudyStage({ study_stage: 9 }), null);
+assert.equal(policy.getStudyStageSpec(4)?.label, "真题母题过关");
+
+assert.equal(policy.isStudyTrackableNote("01_藏经阁（知识库）/格物院（课程与学科）/数据结构/树.md", {}), true);
+assert.equal(policy.isStudyTrackableNote("01_藏经阁（知识库）/格物院（课程与学科）/2028考研/模板/模板_考研错题卡.md", { type: "error_card" }), false);
+assert.equal(policy.isStudyTrackableNote("00_松果池（收件箱）/B站/CIDR子网划分.md", { tags: ["2028考研"] }, ["2028考研"]), true);
+assert.equal(policy.isStudyTrackableNote("03_生活簿（生活区）/游艺录（游戏与娱乐）/喵喵的结合/装备01.md", {}), false);
+
+// 2. Error card due filtering & ordering
+const cards = [
+  { path: "01_藏经阁（知识库）/格物院（课程与学科）/2028考研/模板/模板_考研错题卡.md", title: "模板", frontmatter: { type: "error_card", mastery_status: "待二刷", next_review: "2026-11-20" } },
+  { path: "01_藏经阁（知识库）/格物院（课程与学科）/2028考研/错题库/T1.md", title: "未来题", frontmatter: { type: "error_card", mastery_status: "待二刷", next_review: "2026-11-28", review_count: 1 } },
+  { path: "01_藏经阁（知识库）/格物院（课程与学科）/2028考研/错题库/T2.md", title: "已掌握题", frontmatter: { type: "error_card", mastery_status: "已掌握", next_review: "2026-11-20", review_count: 4 } },
+  { path: "01_藏经阁（知识库）/格物院（课程与学科）/2028考研/错题库/T3.md", title: "今日题", frontmatter: { type: "error_card", subject: "408-数据结构", mastery_status: "待二刷", next_review: "2026-11-24", review_count: 1 } },
+  { path: "01_藏经阁（知识库）/格物院（课程与学科）/2028考研/错题库/T4.md", title: "逾期题", frontmatter: { type: "error_card", subject: "数学一", mastery_status: "待二刷", next_review: "2026-11-21", review_count: 0 } },
+];
+
+const due = policy.selectDueErrorCards(cards, "2026-11-24");
+assert.deepEqual(due.map(d => d.title), ["逾期题", "今日题"]);
+assert.equal(due[0].overdueDays, 3);
+assert.equal(due[1].overdueDays, 0);
+
+// 3. Spaced repetition cadence: +2d -> +5d -> +12d -> 已掌握
+const s1 = policy.computeNextErrorReviewState({ review_count: 0, mastery_status: "待二刷" }, "2026-11-24");
+assert.equal(s1.review_count, 1);
+assert.equal(s1.next_review, "2026-11-26");
+assert.equal(s1.mastery_status, "待二刷");
+
+const s2 = policy.computeNextErrorReviewState({ review_count: 1, mastery_status: "待二刷" }, "2026-11-26");
+assert.equal(s2.review_count, 2);
+assert.equal(s2.next_review, "2026-12-01");
+assert.equal(s2.mastery_status, "待三刷");
+
+const s3 = policy.computeNextErrorReviewState({ review_count: 2, mastery_status: "待三刷" }, "2026-12-01");
+assert.equal(s3.review_count, 3);
+assert.equal(s3.next_review, "2026-12-13");
+assert.equal(s3.mastery_status, "待三刷");
+
+const s4 = policy.computeNextErrorReviewState({ review_count: 3, mastery_status: "待三刷" }, "2026-12-13");
+assert.equal(s4.review_count, 4);
+assert.equal(s4.next_review, null);
+assert.equal(s4.mastery_status, "已掌握");
+
+// 4. Transpile & UI integration contract check
+for (const rel of [
+  "../src/aetheric/services/StudyProgressService.ts",
+  "../src/aetheric/pages/SchedulePage.ts",
+  "../src/aetheric/pages/NavigationPage.ts",
+  "../src/aetheric/ui/ContextPaneView.ts",
+]) {
+  const src = fs.readFileSync(new URL(rel, import.meta.url), "utf8");
+  const diags = ts.transpileModule(src, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+    reportDiagnostics: true,
+  }).diagnostics ?? [];
+  assert.equal(diags.filter(d => d.category === ts.DiagnosticCategory.Error).length, 0, `${rel} compile check`);
+}
+
+const scheduleSrc = fs.readFileSync(new URL("../src/aetheric/pages/SchedulePage.ts", import.meta.url), "utf8");
+const navSrc = fs.readFileSync(new URL("../src/aetheric/pages/NavigationPage.ts", import.meta.url), "utf8");
+const contextSrc = fs.readFileSync(new URL("../src/aetheric/ui/ContextPaneView.ts", import.meta.url), "utf8");
+assert.ok(scheduleSrc.includes("错题回炉 · 今日到期"));
+assert.ok(scheduleSrc.includes("advanceErrorCardReview"));
+assert.ok(scheduleSrc.includes("sourceStudyStageLabel"));
+assert.ok(navSrc.includes("renderStudyStageStepper"));
+assert.ok(contextSrc.includes("renderStudyStageStepper"));
+
+console.log("Study progress & error review contract: 28/28 passed");

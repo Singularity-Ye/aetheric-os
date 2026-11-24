@@ -179,6 +179,10 @@ export class VaultIndexService {
     return [...this.filesByPath.values()].filter(file => roots.some(root => this.isWithin(file.path, root)));
   }
 
+  listAllIndexedFiles(): KnowledgeNodeViewModel[] {
+    return this.getFilteredFiles(null).map(file => this.toKnowledgeNode(file));
+  }
+
   search(
     query: string,
     workspace: AethericWorkspace | null,

@@ -29,6 +29,7 @@ import { NavigatorView } from "./ui/NavigatorView";
 import { TopBarView } from "./ui/TopBarView";
 import { MODULES, ModeRailView } from "./ui/ModeRailView";
 import { NoteVaultActions } from "./ui/NoteVaultActions";
+import { StudyProgressService } from "./services/StudyProgressService";
 import { moduleUsesContextPane } from "./ModuleSurfacePolicy";
 import {
   MODULE_SHORTCUT_IDS,
@@ -102,6 +103,7 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
   private imageGovernancePanel: ImageGovernancePanel | null = null;
   private navigationPage: NavigationPage | null = null;
   private inspirationPage: InspirationPage | null = null;
+  private studyProgressService: StudyProgressService | null = null;
   private get inspirationRecycleOpen(): boolean {
     return this.getInspirationPage().isRecycleOpen;
   }
@@ -764,6 +766,13 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     this.atlasPage.mount(this.mainPane, folderPath);
   }
 
+  private getStudyProgressService(): StudyProgressService {
+    if (!this.studyProgressService) {
+      this.studyProgressService = new StudyProgressService(this.app, this.plugin);
+    }
+    return this.studyProgressService;
+  }
+
   private renderNavigation(): void {
     if (!this.navigationPage) {
       this.navigationPage = new NavigationPage(this.app, this.plugin, {
@@ -780,6 +789,7 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
         setSelectedNode: (node) => { this.selectedNode = node; },
         renderContext: () => this.renderContext(),
         registerDomEvent: (el, type, handler) => this.registerDomEvent(el, type as any, handler),
+        studyProgressService: this.getStudyProgressService(),
       });
     }
     this.navigationPage.mount(this.mainPane);
@@ -847,6 +857,8 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
         toNode: (path) => this.toNode(path),
         recordHistoryState: (push) => this.recordHistoryState(push),
         applyModuleSurfacePolicy: (module) => this.applyModuleSurfacePolicy(module),
+        studyProgressService: this.getStudyProgressService(),
+        onStudyStageChanged: () => { this.navigationPage?.refresh(); },
       });
     }
     return this.contextPaneView;
@@ -1386,6 +1398,7 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
         inspirationValue: (file) => this.inspirationValue(file),
         frontmatterText: (file, key) => this.frontmatterText(file, key),
         toNode: (path) => this.toNode(path),
+        studyProgressService: this.getStudyProgressService(),
       });
     }
     return this.schedulePage;

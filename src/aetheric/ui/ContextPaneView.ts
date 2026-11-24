@@ -2,6 +2,7 @@ import { App, Notice, TFile, normalizePath, setIcon } from "obsidian";
 import type { KnowledgeNodeViewModel, ContextTab, AethericModule } from "../types";
 import { moduleUsesContextPane } from "../ModuleSurfacePolicy";
 import { attachMiddleClickOpen } from "./AosUI";
+import type { StudyProgressService } from "../services/StudyProgressService";
 
 export interface ContextPaneViewContext {
   app: App;
@@ -35,6 +36,8 @@ export interface ContextPaneViewContext {
   toNode: (path: string) => KnowledgeNodeViewModel | null;
   recordHistoryState: (push?: boolean) => void;
   applyModuleSurfacePolicy: (module: AethericModule) => void;
+  studyProgressService?: StudyProgressService;
+  onStudyStageChanged?: () => void;
 }
 
 export class ContextPaneView {
@@ -170,6 +173,13 @@ export class ContextPaneView {
     this.context.contextField(card, "创建", new Date(node.ctime).toLocaleString("zh-CN"));
     this.context.contextField(card, "修改", new Date(node.mtime).toLocaleString("zh-CN"));
     if (node.tags.length) this.context.contextField(card, "标签", node.tags.join(" "));
+    this.context.studyProgressService?.renderStudyStageStepper(parent, node, {
+      compact: true,
+      allowOptIn: true,
+      onChanged: () => {
+        this.context.onStudyStageChanged?.();
+      },
+    });
   }
 
   private renderContextRelations(parent: HTMLElement, node: KnowledgeNodeViewModel): void {

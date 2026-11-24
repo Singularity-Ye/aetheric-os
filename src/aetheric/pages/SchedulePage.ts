@@ -4,6 +4,8 @@ import type { KnowledgeNodeViewModel } from "../types";
 import { DEFAULT_SCHEDULE_SHORTCUTS } from "../../settings";
 import { formatShortcut, shortcutMatches } from "../WorkspaceKeymap";
 import { attachMiddleClickOpen } from "../ui/AosUI";
+import type { StudyProgressService } from "../services/StudyProgressService";
+import { isErrorCardFrontmatter, type ErrorCardSummary } from "../StudyProgressPolicy";
 import {
   SCHEDULE_DAY_START,
   SCHEDULE_DAY_END,
@@ -35,6 +37,7 @@ export interface SchedulePageContext {
   agentPlanAction?: (item: PlanItem) => { label: string; title: string; icon: string } | null;
   runAgentPlanAction?: (item: PlanItem) => Promise<void>;
   toNode: (path: string) => any;
+  studyProgressService?: StudyProgressService;
 }
 
 /**
@@ -284,6 +287,46 @@ export class SchedulePage {
     menu.showAtMouseEvent(event);
   }
 
+  private sourceStudyStageLabel(item: PlanItem): string | null {
+    const sourcePath = item.source_note?.path;
+    if (!sourcePath || !this.context.studyProgressService) return null;
+    const node = this.context.toNode(sourcePath);
+    if (!node) return null;
+    return this.context.studyProgressService.getStudyStageBadge(node);
+  }
+
+  private async attachErrorCardToCandidate(card: ErrorCardSummary, date: string, render: () => Promise<void>): Promise<void> {
+    if (this.context.inspirationAttachInFlight.has(card.path)) return;
+    this.context.inspirationAttachInFlight.add(card.path);
+    try {
+      const existing = await this.context.plugin.planLedger.findPlanItemBySource(card.path);
+      if (existing) {
+        this.selectedScheduleItemId = existing.item_id;
+        this.scheduleDetailOpen = true;
+        new Notice(existing.status === "done" ? "该错题已对应一条完成计划，已打开详情" : "该错题已挂接到候选任务，已打开详情");
+        await render();
+        return;
+      }
+      const item = await this.context.plugin.planLedger.createPlanItem({
+        title: `错题复盘｜${card.title}`,
+        kind: "micro_task",
+        date,
+        scheduled: false,
+        start: "09:00",
+        end: "10:00",
+        sourceNotePath: card.path,
+      });
+      this.selectedScheduleItemId = item.item_id;
+      this.scheduleDetailOpen = true;
+      await render();
+      new Notice("已将到期错题加入候选任务；可拖入时间轴安排复盘");
+    } catch (error: any) {
+      new Notice("加入错题复盘失败：" + (error instanceof Error ? error.message : String(error)));
+    } finally {
+      this.context.inspirationAttachInFlight.delete(card.path);
+    }
+  }
+
   private async attachInspirationToCandidate(file: KnowledgeNodeViewModel, date: string): Promise<void> {
     if (this.context.inspirationAttachInFlight.has(file.path)) return;
     this.context.inspirationAttachInFlight.add(file.path);
@@ -407,7 +450,8 @@ export class SchedulePage {
         const body = row.createDiv({ cls: "aos-schedule-candidate-body" });
         body.createDiv({ cls: "aos-schedule-candidate-title", text: item.title || "未命名事项" });
         const schedule = item.schedule && !item.schedule.preview ? `${item.schedule.date.slice(5)} ${item.schedule.start}-${item.schedule.end}` : "未排期";
-        body.createDiv({ cls: "aos-schedule-candidate-meta", text: `${schedule} · ${item.kind === "focus" ? "今日要事" : "小目标"} · ${this.planExecutionMeta(item)}` });
+        const stageBadge = this.sourceStudyStageLabel(item);
+        body.createDiv({ cls: "aos-schedule-candidate-meta", text: `${schedule} · ${item.kind === "focus" ? "今日要事" : "小目标"} · ${this.planExecutionMeta(item)}${stageBadge ? ` · ${stageBadge}` : ""}` });
         const rowActions = row.createDiv({ cls: "aos-schedule-candidate-actions" });
         const select = (label: string, title: string, handler: () => void | Promise<void>, primary = false, icon = "circle-dot"): void => {
           const button = this.createScheduleButton(rowActions, label, icon, `aos-schedule-inline-action ${primary ? "is-primary" : ""}`, title);
@@ -447,6 +491,83 @@ export class SchedulePage {
         const completedSummary = completedDetails.createEl("summary");
         completedSummary.createSpan({ text: `已完成 / 历史 · ${completedItems.length}` });
         completedItems.slice(0, 8).forEach(item => renderPlanRow(item, "completed"));
+      }
+
+      if (this.context.studyProgressService) {
+        const studyService = this.context.studyProgressService;
+        const dueErrorCards = studyService.getDueErrorCards(snapshot.date);
+        const errorDetails = inbox.createEl("details", {
+          cls: "aos-schedule-error-review",
+          ...(dueErrorCards.length > 0 ? { open: "" } : {}),
+        });
+        const errorSummary = errorDetails.createEl("summary", { cls: "aos-schedule-error-review-summary" });
+        errorSummary.createSpan({ cls: "aos-schedule-error-review-title", text: "错题回炉 · 今日到期" });
+        errorSummary.createSpan({
+          cls: `aos-schedule-error-review-badge ${dueErrorCards.length > 0 ? "is-due" : "is-clear"}`,
+          text: dueErrorCards.length > 0 ? `${dueErrorCards.length} 道待刷` : "今日已清",
+        });
+        errorDetails.createDiv({
+          cls: "aos-panel-note",
+          text: "扫描格物院 next_review <= 今天 的错题卡；点「完成复习」按 +2 → +5 → +12 天 → 已掌握 推进。",
+        });
+        if (!dueErrorCards.length) {
+          errorDetails.createDiv({ cls: "aos-empty-state", text: "今天没有到期的待刷错题，继续按节奏推进正课或刷题吧。" });
+        } else {
+          for (const card of dueErrorCards.slice(0, 6)) {
+            const errRow = errorDetails.createDiv({ cls: "aos-schedule-error-card" });
+            const errContent = errRow.createDiv({ cls: "aos-schedule-error-card-content" });
+            errContent.createDiv({ cls: "aos-schedule-candidate-title", text: card.title });
+            const parts = [
+              card.subject,
+              card.chapter,
+              card.source,
+              card.masteryStatus,
+              card.overdueDays > 0 ? `逾期 ${card.overdueDays} 天` : card.nextReview ? "今日到期" : "待安排首轮",
+            ].filter(Boolean);
+            errContent.createDiv({ cls: "aos-schedule-candidate-meta", text: parts.join(" · ") });
+            const errActions = errRow.createDiv({ cls: "aos-schedule-error-card-actions" });
+
+            const openErr = this.createScheduleButton(errActions, "查看", "eye", "aos-schedule-inline-action", "打开错题原文");
+            openErr.addEventListener("click", event => {
+              event.stopPropagation();
+              const node = this.context.toNode(card.path);
+              if (node) void this.context.openNode(node);
+            });
+            attachMiddleClickOpen(openErr, () => {
+              const node = this.context.toNode(card.path);
+              if (node) void this.context.openNode(node, { newTab: true });
+            });
+
+            if (!linkedSourcePaths.has(card.path)) {
+              const queueErr = this.createScheduleButton(errActions, "加入候选", "calendar-plus", "aos-schedule-inline-action", "加入候选任务，可拖入今日时间轴复盘块");
+              queueErr.addEventListener("click", event => {
+                event.stopPropagation();
+                queueErr.disabled = true;
+                void this.attachErrorCardToCandidate(card, snapshot.date, () => render()).finally(() => {
+                  if (queueErr.isConnected) queueErr.disabled = false;
+                });
+              });
+            }
+
+            const reviewDone = this.createScheduleButton(errActions, "完成复习", "check-check", "aos-schedule-inline-action is-primary", "推进 review_count 与 next_review 间隔");
+            reviewDone.addEventListener("click", event => {
+              event.stopPropagation();
+              reviewDone.disabled = true;
+              void studyService.advanceErrorCardReview(card.path, snapshot.date)
+                .then(() => render())
+                .catch((error: any) => new Notice(`推进错题失败：${error instanceof Error ? error.message : String(error)}`))
+                .finally(() => {
+                  if (reviewDone.isConnected) reviewDone.disabled = false;
+                });
+            });
+          }
+          if (dueErrorCards.length > 6) {
+            errorDetails.createDiv({
+              cls: "aos-panel-note",
+              text: `还有 ${dueErrorCards.length - 6} 道到期错题，可在「2028考研总控台」.base 看板查看全表。`,
+            });
+          }
+        }
       }
 
       const inspirationCandidates = inbox.createDiv({ cls: "aos-schedule-inspiration-candidates" });
@@ -576,7 +697,8 @@ export class SchedulePage {
         setIcon(dragHandle, "grip-horizontal");
         dragHandle.createSpan({ cls: "aos-schedule-drag-label", text: "移动时间块" });
         card.createDiv({ cls: "aos-schedule-time-card-title", text: item.title || "未命名事项" });
-        const meta = card.createDiv({ cls: "aos-schedule-time-card-meta", text: `${schedule.start}-${schedule.end}${item.source_note ? " · 灵感挂接" : ""} · ${this.planExecutionMeta(item)}` });
+        const timeStageBadge = this.sourceStudyStageLabel(item);
+        const meta = card.createDiv({ cls: "aos-schedule-time-card-meta", text: `${schedule.start}-${schedule.end}${item.source_note ? " · 灵感挂接" : ""} · ${this.planExecutionMeta(item)}${timeStageBadge ? ` · ${timeStageBadge}` : ""}` });
         const cardActions = card.createDiv({ cls: "aos-schedule-time-card-actions" });
         if (item.execution.mode === "manual") {
           const doneButton = this.createScheduleButton(cardActions, item.status === "done" ? "恢复" : "完成", item.status === "done" ? "rotate-ccw" : "check", "aos-schedule-time-card-action", item.status === "done" ? "恢复计划" : "完成任务");
@@ -805,19 +927,44 @@ export class SchedulePage {
         }
       }
       if (selectedItem.source_note) {
+        const sourceNode = this.context.toNode(selectedItem.source_note.path);
+        const liveFm = sourceNode && this.context.studyProgressService
+          ? this.context.studyProgressService.getNoteFrontmatter(sourceNode)
+          : sourceNode?.frontmatter;
+        const isErrNote = Boolean(sourceNode && isErrorCardFrontmatter(liveFm, sourceNode.path));
         const source = detail.createDiv({ cls: "aos-schedule-source-note" });
-        source.createDiv({ cls: "aos-schedule-event-title", text: "来源灵感" });
+        source.createDiv({ cls: "aos-schedule-event-title", text: isErrNote ? "关联错题卡片" : "来源笔记 / 灵感" });
         source.createDiv({ cls: "aos-panel-note", text: selectedItem.source_note.path });
-        const openSource = this.createScheduleButton(source, "打开灵感卡", "lightbulb", "aos-inspiration-card-action is-primary");
+        if (sourceNode && this.context.studyProgressService) {
+          this.context.studyProgressService.renderStudyStageStepper(source, sourceNode, {
+            compact: true,
+            allowOptIn: true,
+            onChanged: () => { void this.renderSchedule(); },
+          });
+        }
+        const sourceBtnRow = source.createDiv({ cls: "aos-schedule-detail-actions" });
+        const openSource = this.createScheduleButton(sourceBtnRow, isErrNote ? "打开错题" : "打开灵感卡", isErrNote ? "book-open" : "lightbulb", "aos-inspiration-card-action is-primary");
         openSource.addEventListener("click", () => {
           const node = this.context.toNode(selectedItem.source_note?.path ?? "");
           if (node) void this.context.openNode(node);
-          else new Notice(`灵感笔记不存在：${selectedItem.source_note?.path ?? ""}`);
+          else new Notice(`笔记不存在：${selectedItem.source_note?.path ?? ""}`);
         });
         attachMiddleClickOpen(openSource, () => {
           const node = this.context.toNode(selectedItem.source_note?.path ?? "");
           if (node) void this.context.openNode(node, { newTab: true });
         });
+        if (isErrNote && this.context.studyProgressService && String(liveFm?.mastery_status ?? "") !== "已掌握") {
+          const advanceBtn = this.createScheduleButton(sourceBtnRow, "完成复习 (+间隔)", "check-check", "aos-inspiration-card-action is-primary");
+          advanceBtn.addEventListener("click", () => {
+            advanceBtn.disabled = true;
+            void this.context.studyProgressService!
+              .advanceErrorCardReview(selectedItem.source_note!.path, formatLocalDate(new Date()))
+              .then(() => this.renderSchedule())
+              .finally(() => {
+                if (advanceBtn.isConnected) advanceBtn.disabled = false;
+              });
+          });
+        }
       }
     } else {
       detail.createDiv({ cls: "aos-panel-note", text: "点击周历卡片后，这里显示标题、时间与当前状态。未排期卡片会留在左侧候选池。" });

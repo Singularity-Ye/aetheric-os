@@ -1,0 +1,204 @@
+import { App, Notice, TFile, setIcon } from "obsidian";
+import type { KnowledgeNodeViewModel } from "../types";
+import {
+  GEWUYUAN_ROOT_PATH,
+  STUDY_STAGES,
+  computeNextErrorReviewState,
+  getStudyStageSpec,
+  isStudyTrackableNote,
+  parseStudyStage,
+  selectDueErrorCards,
+  type ErrorCardSummary,
+  type StudyStageNumber,
+} from "../StudyProgressPolicy";
+
+export interface StudyStageStepperOptions {
+  compact?: boolean;
+  allowOptIn?: boolean;
+  onChanged?: (stage: StudyStageNumber) => void;
+}
+
+/**
+ * StudyProgressService encapsulates frontmatter reads/writes and shared UI controls
+ * for 2028考研 4-stage mastery tracking and due error-card spaced repetition.
+ */
+export class StudyProgressService {
+  constructor(private app: App, private plugin: any) {}
+
+  getNoteFrontmatter(node: Pick<KnowledgeNodeViewModel, "path" | "frontmatter">): Record<string, unknown> {
+    const abstract = this.app.vault.getAbstractFileByPath(node.path);
+    if (abstract instanceof TFile) {
+      const liveFm = this.app.metadataCache.getFileCache(abstract)?.frontmatter;
+      if (liveFm && typeof liveFm === "object") return liveFm as Record<string, unknown>;
+    }
+    return node.frontmatter ?? {};
+  }
+
+  getStudyStageBadge(node: Pick<KnowledgeNodeViewModel, "path" | "frontmatter"> | null | undefined): string | null {
+    if (!node) return null;
+    const stage = parseStudyStage(this.getNoteFrontmatter(node));
+    return getStudyStageSpec(stage)?.badge ?? null;
+  }
+
+  async setNoteStudyStage(path: string, stage: StudyStageNumber): Promise<void> {
+    const file = this.app.vault.getAbstractFileByPath(path);
+    if (!(file instanceof TFile)) {
+      new Notice(`笔记不存在：${path}`);
+      return;
+    }
+    await this.app.fileManager.processFrontMatter(file, frontmatter => {
+      frontmatter.study_stage = stage;
+      frontmatter.updated_at = new Date().toISOString();
+    });
+    const spec = getStudyStageSpec(stage);
+    new Notice(`已更新通关进度：${spec?.badge ?? `阶段 ${stage}`}`);
+    await new Promise(resolve => window.setTimeout(resolve, 90));
+  }
+
+  renderStudyStageStepper(
+    parent: HTMLElement,
+    node: KnowledgeNodeViewModel,
+    options: StudyStageStepperOptions = {},
+  ): HTMLElement | null {
+    const frontmatter = this.getNoteFrontmatter(node);
+    const currentStage = parseStudyStage(frontmatter);
+    const trackable = isStudyTrackableNote(node.path, frontmatter, node.tags);
+
+    if (!trackable && !options.allowOptIn) return null;
+
+    const wrap = parent.createDiv({
+      cls: `aos-study-stage-stepper ${options.compact ? "is-compact" : ""}`.trim(),
+    });
+
+    if (!trackable && options.allowOptIn) {
+      const optIn = wrap.createEl("button", {
+        cls: "aos-study-stage-optin",
+        attr: {
+          type: "button",
+          title: "为当前笔记启用「听课 → 基础题 → 二刷 → 真题」四阶通关追踪",
+        },
+      });
+      const iconSpan = optIn.createSpan({ cls: "aos-study-stage-icon" });
+      setIcon(iconSpan, "graduation-cap");
+      optIn.createSpan({ text: "启用四阶通关追踪" });
+      optIn.addEventListener("click", () => {
+        optIn.disabled = true;
+        void this.setNoteStudyStage(node.path, 1)
+          .then(() => {
+            node.frontmatter = { ...node.frontmatter, study_stage: 1 };
+            wrap.remove();
+            this.renderStudyStageStepper(parent, node, { ...options, allowOptIn: false });
+            options.onChanged?.(1);
+          })
+          .catch(error => {
+            optIn.disabled = false;
+            new Notice(`更新失败：${error instanceof Error ? error.message : String(error)}`);
+          });
+      });
+      return wrap;
+    }
+
+    const header = wrap.createDiv({ cls: "aos-study-stage-header" });
+    const titleSpan = header.createSpan({ cls: "aos-study-stage-title" });
+    const ico = titleSpan.createSpan({ cls: "aos-study-stage-icon" });
+    setIcon(ico, "graduation-cap");
+    titleSpan.createSpan({ text: "四阶通关" });
+
+    const activeSpec = getStudyStageSpec(currentStage);
+    const statusLabel = header.createSpan({
+      cls: `aos-study-stage-status ${currentStage ? `is-stage-${currentStage}` : "is-unset"}`,
+      text: activeSpec ? activeSpec.badge : "待标定阶段",
+    });
+
+    const pills = wrap.createDiv({ cls: "aos-study-stage-pills", attr: { role: "group", "aria-label": "知识点四阶通关进度" } });
+    const buttons: Array<{ stage: StudyStageNumber; el: HTMLButtonElement }> = [];
+    let busy = false;
+
+    const applyVisualState = (stage: StudyStageNumber | null): void => {
+      const spec = getStudyStageSpec(stage);
+      statusLabel.className = `aos-study-stage-status ${stage ? `is-stage-${stage}` : "is-unset"}`;
+      statusLabel.textContent = spec ? spec.badge : "待标定阶段";
+      for (const item of buttons) {
+        const isCurrent = stage === item.stage;
+        const isReached = stage !== null && item.stage <= stage;
+        item.el.classList.toggle("is-current", isCurrent);
+        item.el.classList.toggle("is-reached", isReached);
+        item.el.setAttribute("aria-pressed", isCurrent ? "true" : "false");
+      }
+    };
+
+    for (const spec of STUDY_STAGES) {
+      const btn = pills.createEl("button", {
+        cls: "aos-study-stage-pill",
+        attr: {
+          type: "button",
+          title: `设为「阶段 ${spec.stage}/4 · ${spec.label}」`,
+          "aria-label": `阶段 ${spec.stage}：${spec.label}`,
+        },
+      });
+      btn.createSpan({ text: options.compact ? spec.shortLabel : `${spec.stage} ${spec.label}` });
+      buttons.push({ stage: spec.stage, el: btn });
+
+      btn.addEventListener("click", () => {
+        if (busy) return;
+        busy = true;
+        applyVisualState(spec.stage);
+        void this.setNoteStudyStage(node.path, spec.stage)
+          .then(() => {
+            node.frontmatter = { ...node.frontmatter, study_stage: spec.stage };
+            options.onChanged?.(spec.stage);
+          })
+          .catch(error => {
+            applyVisualState(currentStage);
+            new Notice(`更新阶段失败：${error instanceof Error ? error.message : String(error)}`);
+          })
+          .finally(() => {
+            busy = false;
+          });
+      });
+    }
+
+    applyVisualState(currentStage);
+    return wrap;
+  }
+
+  getDueErrorCards(todayDateStr: string): ErrorCardSummary[] {
+    const index = this.plugin.indexService;
+    if (!index) return [];
+    const nodes: KnowledgeNodeViewModel[] = typeof index.listAllIndexedFiles === "function"
+      ? index.listAllIndexedFiles()
+      : index.listFilesRecursive([GEWUYUAN_ROOT_PATH]).map((file: any) => ({
+          path: file.path,
+          title: file.basename,
+          frontmatter: file.frontmatter,
+        }));
+    return selectDueErrorCards(nodes, todayDateStr);
+  }
+
+  async advanceErrorCardReview(path: string, todayDateStr: string): Promise<void> {
+    const file = this.app.vault.getAbstractFileByPath(path);
+    if (!(file instanceof TFile)) {
+      new Notice(`错题笔记不存在：${path}`);
+      return;
+    }
+    const cacheFm = (this.app.metadataCache.getFileCache(file)?.frontmatter ?? {}) as Record<string, unknown>;
+    const progression = computeNextErrorReviewState(cacheFm, todayDateStr);
+    await this.app.fileManager.processFrontMatter(file, frontmatter => {
+      frontmatter.review_count = progression.review_count;
+      frontmatter.mastery_status = progression.mastery_status;
+      frontmatter.last_reviewed = progression.last_reviewed;
+      if (progression.next_review) {
+        frontmatter.next_review = progression.next_review;
+      } else {
+        delete frontmatter.next_review;
+      }
+      frontmatter.updated_at = new Date().toISOString();
+    });
+    if (progression.next_review) {
+      new Notice(`已完成本轮复盘：下次复习 ${progression.next_review} (+${progression.interval_days}天 · ${progression.mastery_status})`);
+    } else {
+      new Notice(`错题已标记为「已掌握」（累计复盘 ${progression.review_count} 次）`);
+    }
+    await new Promise(resolve => window.setTimeout(resolve, 110));
+  }
+}

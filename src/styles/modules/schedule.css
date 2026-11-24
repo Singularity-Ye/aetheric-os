@@ -206,6 +206,55 @@
 .aos-schedule-inspiration-candidate-content { min-width: 0; flex: 1; }
 .aos-schedule-inspiration-candidate-actions { display: flex; gap: 3px; }
 
+/* 错题回炉 · 今日到期队列 */
+.aos-schedule-error-review {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--aos-border);
+}
+.aos-schedule-error-review-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--aos-ink);
+  list-style: none;
+}
+.aos-schedule-error-review-summary::-webkit-details-marker { display: none; }
+.aos-schedule-error-review-badge {
+  border-radius: 999px;
+  padding: 2px 7px;
+  font-size: 10px;
+  font-weight: 700;
+}
+.aos-schedule-error-review-badge.is-due {
+  background: rgba(178, 69, 44, .12);
+  color: #9b3622;
+}
+.aos-schedule-error-review-badge.is-clear {
+  background: rgba(56, 109, 85, .12);
+  color: #32644c;
+}
+.aos-schedule-error-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 7px;
+  padding: 8px 9px;
+  border: 1px solid rgba(178, 69, 44, .2);
+  border-radius: 8px;
+  background: rgba(255, 249, 246, .75);
+}
+.aos-schedule-error-card-content { min-width: 0; }
+.aos-schedule-error-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
 .aos-schedule-candidate-title,
 .aos-schedule-card-title {
   font-size: 12px;
