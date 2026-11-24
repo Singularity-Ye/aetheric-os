@@ -556,6 +556,27 @@ export class ErrorCardRecallModal extends Modal {
           text: "该错题未使用「## 二、…」分节，上方已完整显示正文；可直接按实际掌握程度评级。",
         });
       }
+
+      const conceptTargets = this.studyService.getAtomicConceptTargetsForCard(card.path);
+      if (conceptTargets.length > 0) {
+        const conceptWrap = answerSection.createDiv({ cls: "aos-recall-concept-links" });
+        conceptWrap.createSpan({ cls: "aos-recall-concept-label", text: "关联原子考点：" });
+        for (const target of conceptTargets) {
+          const btn = conceptWrap.createEl("button", {
+            type: "button",
+            cls: `aos-schedule-concept-chip ${target.path ? "is-resolved" : "is-unresolved"}`,
+            text: target.path ? target.title : `${target.title}（待补全）`,
+          });
+          btn.addEventListener("click", () => {
+            if (target.path && this.options.onOpenNote) {
+              this.close();
+              this.options.onOpenNote(target.path);
+            } else {
+              new Notice(`「${target.title}」当前为待新建原子笔记，可点「打开原文」从红链创建`);
+            }
+          });
+        }
+      }
     }
 
     // Stage 3: Grading actions

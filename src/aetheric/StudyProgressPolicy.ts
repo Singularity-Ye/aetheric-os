@@ -422,3 +422,151 @@ export function computeErrorReviewDecision(
   }
   return computeNextErrorReviewState(frontmatter, todayDateStr);
 }
+
+const HUB_EXCLUDED_EXACT_NAMES = new Set([
+  "2028考研总控台",
+  "格物院_索引",
+  "格物院总览",
+  "丹炉间总览",
+  "00_松果池（收件箱）",
+  "01_藏经阁（知识库）",
+  "02_丹炉间（项目区）",
+  "03_生活簿（生活区）",
+]);
+
+const HUB_EXCLUDED_BASENAME_PATTERN = /^(?:00_|模板_)|(?:总控台|总览|主导图|路线图|快速通关地图|_索引|随堂测验|全真精解|摸底测验|模考复盘)$/i;
+const HUB_EXCLUDED_ROLES = new Set(["hub", "moc", "index", "roadmap", "quiz", "error_card", "mock_exam"]);
+const MARKDOWN_EXT_PATTERN = /\.(?:md|markdown)$/i;
+const HAS_EXTENSION_PATTERN = /\.[a-z0-9]{1,8}$/i;
+
+function extractTargetBasename(target: string): string {
+  const cleaned = target.trim().replace(/\\/g, "/").split("#")[0].split("|")[0].trim();
+  const tail = cleaned.includes("/") ? cleaned.slice(cleaned.lastIndexOf("/") + 1) : cleaned;
+  return tail.replace(MARKDOWN_EXT_PATTERN, "").trim();
+}
+
+/**
+ * Hub/MOC/index/quiz/asset whitelist filter for concept hotspot aggregation.
+ * Hub notes (like [[2028考研总控台]]) stay visible in Obsidian & graph lenses,
+ * and are excluded only when ranking pure atomic weak-concept hotspots.
+ */
+export function isStudyConceptHubExcluded(
+  targetPathOrTitle: string,
+  targetFrontmatter?: Record<string, unknown>,
+): boolean {
+  const raw = targetPathOrTitle.trim().replace(/\\/g, "/");
+  if (!raw) return true;
+  if (isTemplatePath(raw)) return true;
+
+  const cleanNoAnchor = raw.split("#")[0].split("|")[0].trim();
+  if (HAS_EXTENSION_PATTERN.test(cleanNoAnchor) && !MARKDOWN_EXT_PATTERN.test(cleanNoAnchor)) {
+    return true;
+  }
+
+  const basename = extractTargetBasename(cleanNoAnchor);
+  if (!basename) return true;
+  if (HUB_EXCLUDED_EXACT_NAMES.has(basename)) return true;
+  if (HUB_EXCLUDED_BASENAME_PATTERN.test(basename)) return true;
+
+  const fmType = normalizeText(targetFrontmatter?.type).toLowerCase();
+  const fmRole = normalizeText(targetFrontmatter?.role).toLowerCase();
+  if (HUB_EXCLUDED_ROLES.has(fmType) || HUB_EXCLUDED_ROLES.has(fmRole)) return true;
+
+  return false;
+}
+
+export interface ConceptTargetRef {
+  title: string;
+  path: string | null;
+  frontmatter?: Record<string, unknown>;
+}
+
+export interface ErrorCardConceptLinkInput {
+  cardPath: string;
+  subject: string;
+  masteryStatus: string;
+  isDue: boolean;
+  targets: ConceptTargetRef[];
+}
+
+export interface WeakConceptHotspot {
+  key: string;
+  title: string;
+  path: string | null;
+  resolved: boolean;
+  errorCount: number;
+  dueCount: number;
+  subjects: string[];
+  errorCardPaths: string[];
+}
+
+/**
+ * Aggregate atomic weak-concept hotspots from active error cards while filtering
+ * out MOC hubs, index pages, quiz papers, and binary attachments.
+ */
+export function aggregateWeakConceptHotspots(
+  records: readonly ErrorCardConceptLinkInput[],
+  limit = 10,
+): WeakConceptHotspot[] {
+  const buckets = new Map<string, {
+    key: string;
+    title: string;
+    path: string | null;
+    resolved: boolean;
+    cardPaths: Set<string>;
+    dueCardPaths: Set<string>;
+    subjects: Set<string>;
+  }>();
+
+  for (const record of records) {
+    if (normalizeText(record.masteryStatus) === "已掌握") continue;
+    const seenKeysInCard = new Set<string>();
+
+    for (const target of record.targets) {
+      const targetId = target.path || target.title;
+      if (isStudyConceptHubExcluded(targetId, target.frontmatter)) continue;
+
+      const title = extractTargetBasename(target.title || targetId);
+      if (!title) continue;
+      const key = target.path ? `path:${target.path}` : `title:${title.toLowerCase()}`;
+      if (seenKeysInCard.has(key)) continue;
+      seenKeysInCard.add(key);
+
+      let bucket = buckets.get(key);
+      if (!bucket) {
+        bucket = {
+          key,
+          title,
+          path: target.path,
+          resolved: Boolean(target.path),
+          cardPaths: new Set<string>(),
+          dueCardPaths: new Set<string>(),
+          subjects: new Set<string>(),
+        };
+        buckets.set(key, bucket);
+      }
+      bucket.cardPaths.add(record.cardPath);
+      if (record.isDue) bucket.dueCardPaths.add(record.cardPath);
+      if (record.subject) bucket.subjects.add(record.subject);
+    }
+  }
+
+  return [...buckets.values()]
+    .map(bucket => ({
+      key: bucket.key,
+      title: bucket.title,
+      path: bucket.path,
+      resolved: bucket.resolved,
+      errorCount: bucket.cardPaths.size,
+      dueCount: bucket.dueCardPaths.size,
+      subjects: [...bucket.subjects],
+      errorCardPaths: [...bucket.cardPaths],
+    }))
+    .sort((left, right) => {
+      if (left.errorCount !== right.errorCount) return right.errorCount - left.errorCount;
+      if (left.dueCount !== right.dueCount) return right.dueCount - left.dueCount;
+      if (left.resolved !== right.resolved) return left.resolved ? -1 : 1;
+      return left.title.localeCompare(right.title, "zh-CN");
+    })
+    .slice(0, Math.max(0, limit));
+}

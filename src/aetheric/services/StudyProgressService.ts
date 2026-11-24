@@ -3,15 +3,22 @@ import type { KnowledgeNodeViewModel } from "../types";
 import {
   GEWUYUAN_ROOT_PATH,
   STUDY_STAGES,
+  aggregateWeakConceptHotspots,
   computeErrorReviewDecision,
   getStudyStageSpec,
+  isErrorCardDue,
+  isErrorCardFrontmatter,
+  isStudyConceptHubExcluded,
   isStudyTrackableNote,
   parseStudyStage,
   selectDueErrorCards,
+  type ConceptTargetRef,
+  type ErrorCardConceptLinkInput,
   type ErrorCardSummary,
   type ErrorReviewDecision,
   type ErrorReviewProgression,
   type StudyStageNumber,
+  type WeakConceptHotspot,
 } from "../StudyProgressPolicy";
 
 export interface StudyStageStepperOptions {
@@ -162,6 +169,58 @@ export class StudyProgressService {
 
     applyVisualState(currentStage);
     return wrap;
+  }
+
+  private collectConceptTargetRefs(cardPath: string): ConceptTargetRef[] {
+    const refs: ConceptTargetRef[] = [];
+    const resolvedMap = this.app.metadataCache.resolvedLinks?.[cardPath] ?? {};
+    for (const targetPath of Object.keys(resolvedMap)) {
+      const targetFile = this.app.vault.getAbstractFileByPath(targetPath);
+      const fm = targetFile instanceof TFile
+        ? (this.app.metadataCache.getFileCache(targetFile)?.frontmatter as Record<string, unknown> | undefined)
+        : undefined;
+      const title = targetFile instanceof TFile
+        ? targetFile.basename
+        : targetPath.split("/").pop()?.replace(/\.md$/i, "") ?? targetPath;
+      refs.push({ title, path: targetPath, frontmatter: fm });
+    }
+    const unresolvedMap = this.app.metadataCache.unresolvedLinks?.[cardPath] ?? {};
+    for (const unresolvedName of Object.keys(unresolvedMap)) {
+      refs.push({ title: unresolvedName, path: null });
+    }
+    return refs;
+  }
+
+  getAtomicConceptTargetsForCard(cardPath: string): ConceptTargetRef[] {
+    return this.collectConceptTargetRefs(cardPath).filter(
+      target => !isStudyConceptHubExcluded(target.path || target.title, target.frontmatter),
+    );
+  }
+
+  getWeakConceptHotspots(todayDateStr: string, limit = 8): WeakConceptHotspot[] {
+    const index = this.plugin.indexService;
+    if (!index) return [];
+    const nodes: KnowledgeNodeViewModel[] = typeof index.listAllIndexedFiles === "function"
+      ? index.listAllIndexedFiles()
+      : index.listFilesRecursive([GEWUYUAN_ROOT_PATH]).map((file: any) => ({
+          path: file.path,
+          title: file.basename,
+          frontmatter: file.frontmatter,
+        }));
+
+    const records: ErrorCardConceptLinkInput[] = [];
+    for (const node of nodes) {
+      const fm = this.getNoteFrontmatter(node);
+      if (!isErrorCardFrontmatter(fm, node.path)) continue;
+      records.push({
+        cardPath: node.path,
+        subject: typeof fm.subject === "string" && fm.subject.trim() ? fm.subject.trim() : "未分科",
+        masteryStatus: typeof fm.mastery_status === "string" && fm.mastery_status.trim() ? fm.mastery_status.trim() : "待二刷",
+        isDue: isErrorCardDue(fm, todayDateStr, node.path),
+        targets: this.collectConceptTargetRefs(node.path),
+      });
+    }
+    return aggregateWeakConceptHotspots(records, limit);
   }
 
   getDueErrorCards(todayDateStr: string): ErrorCardSummary[] {

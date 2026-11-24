@@ -1530,4 +1530,80 @@
   margin-bottom: 6px;
 }
 
+.aos-schedule-weak-concepts {
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px dashed var(--aos-border);
+}
+
+.aos-schedule-weak-concepts-head {
+  font-size: 10px;
+  font-weight: 800;
+  color: var(--aos-ink-muted);
+  margin-bottom: 6px;
+}
+
+.aos-schedule-weak-concept-chips,
+.aos-recall-concept-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.aos-recall-concept-links {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed rgba(47, 142, 166, 0.25);
+}
+
+.aos-recall-concept-label {
+  font-size: 10px;
+  font-weight: 800;
+  color: var(--aos-ink-muted);
+}
+
+.aos-schedule-concept-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--aos-border-strong);
+  background: var(--aos-paper);
+  color: var(--aos-ink);
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.aos-schedule-concept-chip.is-resolved:hover {
+  border-color: rgba(47, 142, 166, 0.55);
+  background: rgba(47, 142, 166, 0.08);
+}
+
+.aos-schedule-concept-chip.is-unresolved {
+  border-style: dashed;
+  color: var(--aos-ink-muted);
+  background: var(--aos-surface-muted);
+}
+
+.aos-schedule-concept-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 170px;
+}
+
+.aos-schedule-concept-count {
+  padding: 0 4px;
+  border-radius: 999px;
+  background: rgba(182, 128, 39, 0.14);
+  color: #8c5f15;
+  font-size: 9px;
+  font-weight: 800;
+}
+
+
 

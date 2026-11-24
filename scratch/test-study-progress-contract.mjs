@@ -152,4 +152,65 @@ assert.equal(masteredNext.review_count, 2);
 assert.equal(masteredNext.mastery_status, "已掌握");
 assert.equal(masteredNext.next_review, null);
 
+// 7. Hub whitelist filtering & weak-concept hotspot aggregation
+const { mod: graphVisibility } = loadTsModule("../src/aetheric/GraphVisibilityPolicy.ts");
+assert.equal(
+  graphVisibility.isGraphVisiblePath("01_藏经阁（知识库）/格物院（课程与学科）/2028考研/2028考研总控台.md"),
+  true,
+  "Hub notes must remain visible in semantic graph lenses",
+);
+
+assert.equal(policy.isStudyConceptHubExcluded("01_藏经阁（知识库）/格物院（课程与学科）/2028考研/2028考研总控台.md"), true);
+assert.equal(policy.isStudyConceptHubExcluded("格物院_索引"), true);
+assert.equal(policy.isStudyConceptHubExcluded("00_计算机网络_课程主导图"), true);
+assert.equal(policy.isStudyConceptHubExcluded("03_随堂测验_Ch4_5_网络层全真精解"), true);
+assert.equal(policy.isStudyConceptHubExcluded("04_图库/cidr.webp"), true);
+assert.equal(policy.isStudyConceptHubExcluded("CIDR子网划分与地址计算"), false);
+assert.equal(policy.isStudyConceptHubExcluded("01_藏经阁（知识库）/格物院（课程与学科）/计算机网络/04_网络层_数据平面（Data_Plane）/最长前缀匹配与路由聚合.md"), false);
+
+const hotspots = policy.aggregateWeakConceptHotspots([
+  {
+    cardPath: "err/c1.md",
+    subject: "408-计网",
+    masteryStatus: "待二刷",
+    isDue: true,
+    targets: [
+      { title: "2028考研总控台", path: "01_藏经阁（知识库）/格物院（课程与学科）/2028考研/2028考研总控台.md" },
+      { title: "03_随堂测验_Ch4_5_网络层全真精解", path: "01_藏经阁（知识库）/格物院（课程与学科）/计算机网络/80_解题套路与随堂测验/03_随堂测验_Ch4_5_网络层全真精解.md" },
+      { title: "最长前缀匹配与路由聚合", path: "01_藏经阁（知识库）/格物院（课程与学科）/计算机网络/04_网络层_数据平面（Data_Plane）/最长前缀匹配与路由聚合.md" },
+      { title: "CIDR子网划分与地址计算", path: null },
+      { title: "CIDR子网划分与地址计算", path: null }, // duplicate link in same card must only count once
+    ],
+  },
+  {
+    cardPath: "err/c2.md",
+    subject: "408-计网",
+    masteryStatus: "待三刷",
+    isDue: true,
+    targets: [
+      { title: "2028考研总控台", path: "01_藏经阁（知识库）/格物院（课程与学科）/2028考研/2028考研总控台.md" },
+      { title: "CIDR子网划分与地址计算", path: null },
+      { title: "DNS层次架构与解析流程", path: "01_藏经阁（知识库）/格物院（课程与学科）/计算机网络/02_应用层（Application_Layer）/DNS层次架构与解析流程.md" },
+    ],
+  },
+  {
+    cardPath: "err/c3-mastered.md",
+    subject: "408-计网",
+    masteryStatus: "已掌握",
+    isDue: false,
+    targets: [
+      { title: "DNS层次架构与解析流程", path: "01_藏经阁（知识库）/格物院（课程与学科）/计算机网络/02_应用层（Application_Layer）/DNS层次架构与解析流程.md" },
+    ],
+  },
+]);
+
+assert.ok(!hotspots.some(h => h.title.includes("总控台") || h.title.includes("随堂测验")));
+assert.equal(hotspots.length, 3);
+assert.equal(hotspots[0].title, "CIDR子网划分与地址计算");
+assert.equal(hotspots[0].errorCount, 2);
+assert.equal(hotspots[0].resolved, false);
+const singleCountTitles = hotspots.slice(1).map(h => h.title).sort();
+assert.deepEqual(singleCountTitles, ["DNS层次架构与解析流程", "最长前缀匹配与路由聚合"]);
+assert.ok(hotspots.slice(1).every(h => h.errorCount === 1 && h.resolved === true));
+
 console.log("Study progress & schedule layout contract: all assertions passed");

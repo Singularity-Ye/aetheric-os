@@ -609,6 +609,45 @@ export class SchedulePage {
             });
           }
         }
+
+        const weakHotspots = studyService.getWeakConceptHotspots(snapshot.date, 8);
+        if (weakHotspots.length > 0) {
+          const hotspotBlock = errorDetails.createDiv({ cls: "aos-schedule-weak-concepts" });
+          hotspotBlock.createDiv({
+            cls: "aos-schedule-weak-concepts-head",
+            text: "关联薄弱考点（已过滤总控台/索引枢纽）",
+            attr: { title: "保留 [[2028考研总控台]] 与索引页导航，但在聚合高频踩坑考点时通过白名单过滤，避免污染排名" },
+          });
+          const chipWrap = hotspotBlock.createDiv({ cls: "aos-schedule-weak-concept-chips" });
+          for (const hotspot of weakHotspots) {
+            const chip = chipWrap.createEl("button", {
+              type: "button",
+              cls: `aos-schedule-concept-chip ${hotspot.resolved ? "is-resolved" : "is-unresolved"}`,
+              attr: {
+                title: hotspot.resolved
+                  ? `打开原子考点「${hotspot.title}」（关联 ${hotspot.errorCount} 道未掌握错题）`
+                  : `「${hotspot.title}」为待沉淀原子笔记（已有 ${hotspot.errorCount} 道错题指向此空链）`,
+              },
+            });
+            chip.createSpan({ cls: "aos-schedule-concept-name", text: hotspot.title });
+            chip.createSpan({ cls: "aos-schedule-concept-count", text: `${hotspot.errorCount}题` });
+            chip.addEventListener("click", () => {
+              if (hotspot.path) {
+                const node = this.context.toNode(hotspot.path);
+                if (node) void this.context.openNode(node);
+                else this.context.openFileByPath(hotspot.path);
+              } else {
+                new Notice(`「${hotspot.title}」尚未创建笔记，可从对应错题正文的红链点击新建`);
+              }
+            });
+            if (hotspot.path) {
+              attachMiddleClickOpen(chip, () => {
+                const node = this.context.toNode(hotspot.path!);
+                if (node) void this.context.openNode(node, { newTab: true });
+              });
+            }
+          }
+        }
       }
 
       const inspirationCandidates = inbox.createDiv({ cls: "aos-schedule-inspiration-candidates" });
