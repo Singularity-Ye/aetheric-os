@@ -1408,6 +1408,12 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     this.getSchedulePage().openScheduleCreateModal(defaults);
   }
 
+  public refreshScheduleIfActive(): void {
+    if (this.plugin.store.getSnapshot().activeModule === "schedule") {
+      void this.renderSchedule();
+    }
+  }
+
   private async renderSchedule(): Promise<void> {
     if (this.plugin.store.getSnapshot().activeModule !== "schedule") return;
     // Plan ledger execution contract hooks (routed to SchedulePage):

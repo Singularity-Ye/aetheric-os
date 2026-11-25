@@ -218,6 +218,7 @@ const FOCUS_PATH = "08_密室/林下工作台.md";
 export class PlanLedgerService {
   private mutationTail: Promise<void> = Promise.resolve();
   private itemSequence = 0;
+  public lastLocalLedgerWriteAt = 0;
 
   constructor(private app: App) {}
 
@@ -992,6 +993,7 @@ export class PlanLedgerService {
       }
     }
     const prefix = content.length > 0 && !content.endsWith("\n") ? "\n" : "";
+    this.lastLocalLedgerWriteAt = Date.now();
     await this.app.vault.append(file, `${prefix}${JSON.stringify(event)}\n`);
   }
 

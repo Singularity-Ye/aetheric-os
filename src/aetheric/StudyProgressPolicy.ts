@@ -222,17 +222,81 @@ const ERROR_REVIEW_INTERVALS_DAYS = [2, 5, 12] as const;
 
 export type ErrorReviewDecision = "again" | "normal" | "mastered";
 
+export type ErrorSubjectTone = "net" | "arch" | "os" | "ds" | "math" | "general";
+
 export interface ErrorCardRecallSections {
   promptMarkdown: string;
   maskedPromptMarkdown: string;
   mistakeHintsMarkdown: string;
   answerMarkdown: string;
+  derivationMarkdown: string;
+  takeawayItems: Array<{ text: string; checked: boolean; lineIndexInFile?: number }>;
   hasExplicitAnswerSection: boolean;
   hasMistakeHints: boolean;
 }
 
+export interface TodayErrorProgress {
+  clearedCount: number;
+  dueCount: number;
+  totalCount: number;
+}
+
+/**
+ * Strip `错题｜`, `YYYY-MM-DD_`, and redundant `408-计网_` filename prefixes for compact UI cards.
+ */
+export function formatCompactErrorCardTitle(rawTitle: string, subject = ""): string {
+  let text = rawTitle.trim().replace(/^错题[｜|]\s*/, "");
+  text = text.replace(/^\d{4}-\d{2}-\d{2}[_-]+/, "");
+  const cleanSubject = subject.trim();
+  if (cleanSubject) {
+    const escaped = cleanSubject.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    text = text.replace(new RegExp(`^${escaped}[_-]+`), "");
+  }
+  text = text.replace(/^(?:408[-_][^\s_]+|数学[一二三]?|高数|线代|概率论)[_-]+/, "");
+  return text.trim() || rawTitle.trim();
+}
+
+export function getErrorSubjectTone(subject: string): ErrorSubjectTone {
+  const s = subject.trim();
+  if (/计网|网络/.test(s)) return "net";
+  if (/计组|组成/.test(s)) return "arch";
+  if (/操作|OS/i.test(s)) return "os";
+  if (/数据|结构|算法/.test(s)) return "ds";
+  if (/数|高数|线代|概率/.test(s)) return "math";
+  return "general";
+}
+
+export function computeTodayErrorProgress(
+  nodes: readonly Pick<KnowledgeNodeViewModel, "path" | "frontmatter">[],
+  todayDateStr: string,
+): TodayErrorProgress {
+  let clearedCount = 0;
+  let dueCount = 0;
+  for (const node of nodes) {
+    const fm = node.frontmatter;
+    if (!isErrorCardFrontmatter(fm, node.path)) continue;
+    if (isErrorCardDue(fm, todayDateStr, node.path)) {
+      dueCount += 1;
+      continue;
+    }
+    const lastReviewed = normalizeText(fm?.last_reviewed);
+    if (lastReviewed === todayDateStr) {
+      clearedCount += 1;
+    }
+  }
+  return {
+    clearedCount,
+    dueCount,
+    totalCount: clearedCount + dueCount,
+  };
+}
+
 const ANSWER_H2_PATTERN = /^(?:[二三四五六七八九2-9][、.\s]|核心解析|解析|参考答案|标准答案|答案|正确推导|一题通法|避坑|复盘|总结|拓展)/;
-const PROMPT_MISTAKE_LINE_PATTERN = /^(\s*[-*+]\s+\*\*(?:当时直觉|当时卡点|当时错解|我的错解|当时思路|错因记录)\*\*[：:].*)$/;
+const TAKEAWAY_H2_PATTERN = /^(?:[三3][、.\s]|一题通法|避坑|通法|复盘检查)/;
+const PROMPT_MISTAKE_LINE_PATTERN = /^(\s*[-*+]\s+\*\*(?:当时直觉|当时卡点|当时错解|我的错解|当时思路|错因记录|当时失误|正确部分|错解复盘|错误原因|错误写法|误区记录|避坑)\*\*[：:].*)$/;
+const INLINE_SPOILER_ITEM_PATTERN = /^(\s*(?:\d+[.)]|[-*+])\s+\*\*[^*]+\*\*[：:])\s*(.+)$/;
+const INLINE_SPOILER_KEYWORD_PATTERN = /(?:误把|误以为|误写|错写|错把|猜成|误算|以为是|没想到|混淆了|分不清|误导|不清楚)/;
+const LINK_COLLECTION_LINE_PATTERN = /^\s*[-*+]\s+(?:\[[ xX]\]\s+)?\*\*关联(?:母题|考点|知识点|双链)[^：:]*\*\*[：:]/;
 
 function stripOptionalHeaderAndCallout(lines: string[]): string[] {
   let cursor = 0;
@@ -287,6 +351,12 @@ function splitMistakeHintsFromPrompt(promptMarkdown: string): {
         capturingIndentedChildren = true;
         continue;
       }
+      const inlineMatch = line.match(INLINE_SPOILER_ITEM_PATTERN);
+      if (inlineMatch && INLINE_SPOILER_KEYWORD_PATTERN.test(inlineMatch[2])) {
+        hintLines.push(line.trimStart());
+        cleanLines.push(`${inlineMatch[1]} 请独立复述或推演该考点核心结论`);
+        continue;
+      }
     }
     cleanLines.push(line);
   }
@@ -304,6 +374,67 @@ function splitMistakeHintsFromPrompt(promptMarkdown: string): {
     maskedPromptMarkdown,
     mistakeHintsMarkdown,
     hasMistakeHints: true,
+  };
+}
+
+function splitAnswerAndTakeaways(answerMarkdown: string): {
+  derivationMarkdown: string;
+  takeawayItems: Array<{ text: string; checked: boolean }>;
+} {
+  if (!answerMarkdown.trim()) {
+    return { derivationMarkdown: "", takeawayItems: [] };
+  }
+  const lines = answerMarkdown.split("\n");
+  let takeawayStart = -1;
+  let inCodeFence = false;
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    if (/^\s*```/.test(line)) {
+      inCodeFence = !inCodeFence;
+      continue;
+    }
+    if (inCodeFence) continue;
+    const match = line.match(/^##\s+(.+)$/);
+    if (match && TAKEAWAY_H2_PATTERN.test(match[1].trim())) {
+      takeawayStart = i;
+      break;
+    }
+  }
+
+  if (takeawayStart === -1) {
+    return { derivationMarkdown: answerMarkdown.trim(), takeawayItems: [] };
+  }
+
+  const derivationMarkdown = lines.slice(0, takeawayStart).join("\n").trim();
+  const takeawayLines = lines.slice(takeawayStart + 1);
+  const takeawayItems: Array<{ text: string; checked: boolean }> = [];
+  const leftoverTakeawayLines: string[] = [];
+
+  for (const line of takeawayLines) {
+    if (LINK_COLLECTION_LINE_PATTERN.test(line)) continue;
+    const taskMatch = line.match(/^\s*[-*+]\s+\[([ xX])\]\s+(.+)$/);
+    if (taskMatch) {
+      const text = taskMatch[2].trim();
+      if (!LINK_COLLECTION_LINE_PATTERN.test(`- ${text}`) && !/^关联(?:母题|考点|知识点)/.test(text)) {
+        takeawayItems.push({
+          text,
+          checked: taskMatch[1].toLowerCase() === "x",
+        });
+      }
+      continue;
+    }
+    if (line.trim() && !/^##\s+/.test(line)) {
+      leftoverTakeawayLines.push(line);
+    }
+  }
+
+  const combinedDerivation = leftoverTakeawayLines.length && !takeawayItems.length
+    ? answerMarkdown.trim()
+    : derivationMarkdown;
+
+  return {
+    derivationMarkdown: combinedDerivation,
+    takeawayItems,
   };
 }
 
@@ -338,6 +469,8 @@ export function splitErrorCardRecallSections(rawMarkdown: string): ErrorCardReca
       maskedPromptMarkdown,
       mistakeHintsMarkdown,
       answerMarkdown: "",
+      derivationMarkdown: "",
+      takeawayItems: [],
       hasExplicitAnswerSection: false,
       hasMistakeHints,
     };
@@ -350,12 +483,15 @@ export function splitErrorCardRecallSections(rawMarkdown: string): ErrorCardReca
   const promptMarkdown = promptLines.join("\n").trim();
   const answerMarkdown = answerEntry ? allLines.slice(answerEntry.lineIndex).join("\n").trim() : "";
   const { maskedPromptMarkdown, mistakeHintsMarkdown, hasMistakeHints } = splitMistakeHintsFromPrompt(promptMarkdown);
+  const { derivationMarkdown, takeawayItems } = splitAnswerAndTakeaways(answerMarkdown);
 
   return {
     promptMarkdown,
     maskedPromptMarkdown,
     mistakeHintsMarkdown,
     answerMarkdown,
+    derivationMarkdown,
+    takeawayItems,
     hasExplicitAnswerSection: Boolean(answerMarkdown),
     hasMistakeHints,
   };

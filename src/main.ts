@@ -100,6 +100,7 @@ export default class ScriptoriumPlugin extends Plugin {
 
   private saveTimer: number | null = null;
   private pollTimeout: number | null = null;
+  private scheduleLedgerRefreshTimer: number | null = null;
 
   async onload(): Promise<void> {
     window.addEventListener("error", this.handleGlobalError);
@@ -336,6 +337,23 @@ export default class ScriptoriumPlugin extends Plugin {
       void this.initializeShell();
     });
 
+    const triggerExternalLedgerRefresh = (file: unknown): void => {
+      if (!(file instanceof TFile)) return;
+      if (!file.path.startsWith("08_密室/生活计划/_events/") || file.extension !== "jsonl") return;
+      if (Date.now() - this.planLedger.lastLocalLedgerWriteAt < 400) return;
+      if (this.scheduleLedgerRefreshTimer !== null) window.clearTimeout(this.scheduleLedgerRefreshTimer);
+      this.scheduleLedgerRefreshTimer = window.setTimeout(() => {
+        this.scheduleLedgerRefreshTimer = null;
+        const leaves = this.app.workspace.getLeavesOfType(AETHERIC_SHELL_VIEW);
+        for (const leaf of leaves) {
+          if (leaf.view instanceof AethericShellView) {
+            leaf.view.refreshScheduleIfActive();
+          }
+        }
+      }, 240);
+    };
+
+    this.registerEvent(this.app.vault.on("create", file => triggerExternalLedgerRefresh(file)));
     this.registerEvent(this.app.vault.on("modify", file => {
       if (file instanceof TFile && file.path === ".agents/chat/dialog.md") {
         const leaves = this.app.workspace.getLeavesOfType(AETHERIC_SHELL_VIEW);
@@ -345,6 +363,7 @@ export default class ScriptoriumPlugin extends Plugin {
           }
         }
       }
+      triggerExternalLedgerRefresh(file);
     }));
   }
 
@@ -353,6 +372,7 @@ export default class ScriptoriumPlugin extends Plugin {
     window.removeEventListener("unhandledrejection", this.handleUnhandledRejection);
     if (this.saveTimer !== null) window.clearTimeout(this.saveTimer);
     if (this.pollTimeout !== null) window.clearTimeout(this.pollTimeout);
+    if (this.scheduleLedgerRefreshTimer !== null) window.clearTimeout(this.scheduleLedgerRefreshTimer);
     this.hamasxiangAdapter?.dispose();
     this.navigationHistory?.destroy();
     this.imageGovernance?.stop();

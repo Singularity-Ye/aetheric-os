@@ -213,4 +213,60 @@ const singleCountTitles = hotspots.slice(1).map(h => h.title).sort();
 assert.deepEqual(singleCountTitles, ["DNS层次架构与解析流程", "最长前缀匹配与路由聚合"]);
 assert.ok(hotspots.slice(1).every(h => h.errorCount === 1 && h.resolved === true));
 
+// 8. Compact card titles, daily progress, zero-spoiler leak & checklist extraction
+assert.equal(
+  policy.formatCompactErrorCardTitle("2026-11-24_408-计网_三层设备隔离与LS_DV路由算法", "408-计网"),
+  "三层设备隔离与LS_DV路由算法",
+);
+assert.equal(
+  policy.formatCompactErrorCardTitle("错题｜2026-11-24_408-计组_十进制转补码误写", "408-计组"),
+  "十进制转补码误写",
+);
+assert.equal(policy.getErrorSubjectTone("408-计网"), "net");
+assert.equal(policy.getErrorSubjectTone("408-计组"), "arch");
+
+const dailyProgress = policy.computeTodayErrorProgress([
+  { path: "err/due.md", frontmatter: { type: "error_card", mastery_status: "待二刷", next_review: "2026-11-25" } },
+  { path: "err/cleared1.md", frontmatter: { type: "error_card", mastery_status: "待二刷", next_review: "2026-11-27", last_reviewed: "2026-11-25" } },
+  { path: "err/cleared2.md", frontmatter: { type: "error_card", mastery_status: "已掌握", last_reviewed: "2026-11-25" } },
+  { path: "err/otherday.md", frontmatter: { type: "error_card", mastery_status: "待三刷", next_review: "2026-11-30", last_reviewed: "2026-11-20" } },
+], "2026-11-25");
+assert.deepEqual(dailyProgress, { clearedCount: 2, dueCount: 1, totalCount: 3 });
+
+const coaSpoilerMd = [
+  "---",
+  'type: "error_card"',
+  "---",
+  "## 一、原题与当时错解",
+  "采用双符号位变形补码，x=+70，y=+60，求 [x-y]补。",
+  "- **正确部分**：[y]补 = 00 0111100",
+  "- **当时失误**：把 +70 误写成了 00 0111001。",
+  "## 二、核心解析",
+  "70 = 64 + 4 + 2",
+  "## 三、一题通法与避坑检查单",
+  "- [ ] 牢记按 2^n 权重拆解十进制",
+  "- [x] 丢弃双符号位自然进位",
+  "- [ ] 关联母题/考点双链：[[2028考研总控台]]",
+].join("\n");
+const parsedCoa = policy.splitErrorCardRecallSections(coaSpoilerMd);
+assert.ok(parsedCoa.maskedPromptMarkdown.includes("求 [x-y]补"));
+assert.ok(!parsedCoa.maskedPromptMarkdown.includes("正确部分"));
+assert.ok(!parsedCoa.maskedPromptMarkdown.includes("00 0111001"));
+assert.ok(parsedCoa.mistakeHintsMarkdown.includes("正确部分"));
+assert.ok(parsedCoa.mistakeHintsMarkdown.includes("当时失误"));
+assert.equal(parsedCoa.takeawayItems.length, 2);
+assert.equal(parsedCoa.takeawayItems[0].checked, false);
+assert.equal(parsedCoa.takeawayItems[1].checked, true);
+
+const inlineSpoilerMd = [
+  "## 一、原题与当时错解",
+  "1. **三类设备分层与隔离**：误把 Hub 猜成应用层、Switch 猜成运输层，且不清楚“帧”与“冲突域”。",
+  "## 二、核心解析",
+  "Hub 物理层，Switch 链路层，Router 网络层。",
+].join("\n");
+const parsedInline = policy.splitErrorCardRecallSections(inlineSpoilerMd);
+assert.ok(!parsedInline.maskedPromptMarkdown.includes("误把 Hub 猜成应用层"));
+assert.ok(parsedInline.maskedPromptMarkdown.includes("三类设备分层与隔离"));
+assert.ok(parsedInline.mistakeHintsMarkdown.includes("误把 Hub 猜成应用层"));
+
 console.log("Study progress & schedule layout contract: all assertions passed");

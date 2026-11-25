@@ -5,6 +5,7 @@ import {
   STUDY_STAGES,
   aggregateWeakConceptHotspots,
   computeErrorReviewDecision,
+  computeTodayErrorProgress,
   getStudyStageSpec,
   isErrorCardDue,
   isErrorCardFrontmatter,
@@ -18,6 +19,7 @@ import {
   type ErrorReviewDecision,
   type ErrorReviewProgression,
   type StudyStageNumber,
+  type TodayErrorProgress,
   type WeakConceptHotspot,
 } from "../StudyProgressPolicy";
 
@@ -234,6 +236,44 @@ export class StudyProgressService {
           frontmatter: file.frontmatter,
         }));
     return selectDueErrorCards(nodes, todayDateStr);
+  }
+
+  getTodayErrorProgress(todayDateStr: string): TodayErrorProgress {
+    const index = this.plugin.indexService;
+    if (!index) return { clearedCount: 0, dueCount: 0, totalCount: 0 };
+    const nodes: KnowledgeNodeViewModel[] = typeof index.listAllIndexedFiles === "function"
+      ? index.listAllIndexedFiles()
+      : index.listFilesRecursive([GEWUYUAN_ROOT_PATH]).map((file: any) => ({
+          path: file.path,
+          title: file.basename,
+          frontmatter: file.frontmatter,
+        }));
+    const enriched = nodes.map(node => ({
+      path: node.path,
+      frontmatter: this.getNoteFrontmatter(node),
+    }));
+    return computeTodayErrorProgress(enriched, todayDateStr);
+  }
+
+  async toggleErrorCardChecklistItem(path: string, itemText: string, checked: boolean): Promise<boolean> {
+    const file = this.app.vault.getAbstractFileByPath(path);
+    if (!(file instanceof TFile)) return false;
+    let updated = false;
+    await this.app.vault.process(file, content => {
+      const lines = content.split(/\r?\n/);
+      const eol = content.includes("\r\n") ? "\r\n" : "\n";
+      const nextLines = lines.map(line => {
+        if (updated) return line;
+        const m = line.match(/^(\s*[-*+]\s+\[)([ xX])(\]\s+)(.+)$/);
+        if (m && m[4].trim() === itemText.trim()) {
+          updated = true;
+          return `${m[1]}${checked ? "x" : " "}${m[3]}${m[4]}`;
+        }
+        return line;
+      });
+      return updated ? nextLines.join(eol) : content;
+    });
+    return updated;
   }
 
   async advanceErrorCardReview(path: string, todayDateStr: string): Promise<void> {
