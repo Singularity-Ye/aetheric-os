@@ -12,6 +12,7 @@ import type { CreatePlanItemInput } from "./PlanLedgerService";
 import { formatLocalDate } from "./pages/ScheduleModals";
 import { SchedulePage } from "./pages/SchedulePage";
 import { StudyPage } from "./pages/StudyPage";
+import { QuestionBankService } from "./services/QuestionBankService";
 import { StudyProgressService } from "./services/StudyProgressService";
 import { TasksPage } from "./pages/TasksPage";
 import { ContextPaneView } from "./ui/ContextPaneView";
@@ -104,6 +105,7 @@ export class ShellPageRegistry {
   public intelligencePage: IntelligencePage | null = null;
   public contextPaneView: ContextPaneView | null = null;
   public studyProgressService: StudyProgressService | null = null;
+  public questionBankService: QuestionBankService | null = null;
 
   constructor(private host: ShellPageHost) {}
 
@@ -148,6 +150,13 @@ export class ShellPageRegistry {
       this.studyProgressService = new StudyProgressService(this.host.app, this.host.plugin);
     }
     return this.studyProgressService;
+  }
+
+  getQuestionBankService(): QuestionBankService {
+    if (!this.questionBankService) {
+      this.questionBankService = new QuestionBankService(this.host.app, this.host.plugin);
+    }
+    return this.questionBankService;
   }
 
   getOverviewPage(): OverviewPage {
@@ -253,6 +262,7 @@ export class ShellPageRegistry {
       this.studyPage = new StudyPage({
         app: this.host.app,
         studyProgressService: this.getStudyProgressService(),
+        questionBankService: this.getQuestionBankService(),
         openFileByPath: (path, options) => this.host.openFileByPath(path, options),
         selectFolderAndNavigate: folderPath => {
           this.host.selectFolder(folderPath);

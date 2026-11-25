@@ -1,0 +1,622 @@
+import { App, Component, MarkdownRenderer, Notice } from "obsidian";
+import {
+  collectQuestionBankFacets,
+  computeQuestionBankStats,
+  filterQuestionBankItems,
+  getQuestionStatus,
+  type QuestionBankFilter,
+  type QuestionBankManifest,
+  type QuestionItem,
+  type QuestionProgressLedger,
+  type QuestionStatus,
+} from "../QuestionBankPolicy";
+import type { QuestionBankService } from "../services/QuestionBankService";
+import { AosUI } from "../ui/AosUI";
+
+const PAGE_BATCH_SIZE = 60;
+
+export interface QuestionBankViewOptions {
+  todayIso: string;
+  onOpenNote?: (path: string, newTab?: boolean) => void;
+  onStudyChanged?: () => void;
+}
+
+/**
+ * Cold-storage Question Bank Practice View ("真题刷题").
+ * Strictly consumes AosUI primitives and lazy-loads per-subject JSON shards.
+ */
+export class QuestionBankView {
+  private host: HTMLElement | null = null;
+  private options: QuestionBankViewOptions | null = null;
+  private manifest: QuestionBankManifest | null = null;
+  private unavailabilityReason = "";
+  private activeSubjectFile = "";
+  private subjectQuestions: QuestionItem[] = [];
+  private progress: QuestionProgressLedger = { schema_version: "1.0", records: {} };
+  private filter: QuestionBankFilter = { status: "all", year: "all", chapter: "全部", knowledgeTag: "全部", query: "" };
+  private selectedQuestionId = "";
+  private listLimit = PAGE_BATCH_SIZE;
+  private revealedQuestionIds = new Set<string>();
+  private loading = false;
+  private loadSeq = 0;
+  private renderComponent: Component | null = null;
+  private searchInputEl: HTMLInputElement | null = null;
+  private listHostEl: HTMLElement | null = null;
+  private detailHostEl: HTMLElement | null = null;
+
+  constructor(private app: App, private bankService: QuestionBankService) {}
+
+  mount(host: HTMLElement, options: QuestionBankViewOptions): void {
+    this.unmount();
+    this.host = host;
+    this.options = options;
+    void this.loadInitial(false);
+  }
+
+  unmount(): void {
+    this.loadSeq += 1;
+    this.unloadRenderComponent();
+    this.searchInputEl = null;
+    this.listHostEl = null;
+    this.detailHostEl = null;
+    this.host = null;
+  }
+
+  refresh(): void {
+    if (!this.host?.isConnected) return;
+    void this.loadInitial(true);
+  }
+
+  private unloadRenderComponent(): void {
+    if (this.renderComponent) {
+      this.renderComponent.unload();
+      this.renderComponent = null;
+    }
+  }
+
+  private async loadInitial(forceReload: boolean): Promise<void> {
+    const seq = ++this.loadSeq;
+    this.loading = true;
+    this.renderShell();
+
+    if (forceReload) {
+      this.bankService.clearCache();
+    }
+    const [avail, ledger] = await Promise.all([
+      this.bankService.loadManifest(forceReload),
+      this.bankService.loadProgress(forceReload),
+    ]);
+    if (seq !== this.loadSeq || !this.host?.isConnected) return;
+
+    this.progress = ledger;
+    if (!avail.available || !avail.manifest) {
+      this.manifest = null;
+      this.unavailabilityReason = avail.reason || "题库不可用";
+      this.subjectQuestions = [];
+      this.loading = false;
+      this.renderShell();
+      return;
+    }
+
+    this.manifest = avail.manifest;
+    this.unavailabilityReason = "";
+    const entries = avail.manifest.banks;
+    const picked = entries.find(e => e.file === this.activeSubjectFile)
+      ?? entries.find(e => e.count > 0)
+      ?? entries[0];
+
+    if (!picked) {
+      this.subjectQuestions = [];
+      this.loading = false;
+      this.renderShell();
+      return;
+    }
+
+    this.activeSubjectFile = picked.file;
+    this.subjectQuestions = await this.bankService.loadSubjectQuestions(picked, forceReload);
+    if (seq !== this.loadSeq || !this.host?.isConnected) return;
+
+    this.loading = false;
+    this.renderShell();
+  }
+
+  private async selectSubjectBank(file: string): Promise<void> {
+    if (!this.manifest || file === this.activeSubjectFile) return;
+    const entry = this.manifest.banks.find(b => b.file === file);
+    if (!entry) return;
+    const seq = ++this.loadSeq;
+    this.activeSubjectFile = file;
+    this.filter = { status: "all", year: "all", chapter: "全部", knowledgeTag: "全部", query: "" };
+    this.selectedQuestionId = "";
+    this.listLimit = PAGE_BATCH_SIZE;
+    this.loading = true;
+    this.renderShell();
+
+    this.subjectQuestions = await this.bankService.loadSubjectQuestions(entry, false);
+    if (seq !== this.loadSeq || !this.host?.isConnected) return;
+    this.loading = false;
+    this.renderShell();
+  }
+
+  private renderShell(): void {
+    const host = this.host;
+    if (!host) return;
+    this.unloadRenderComponent();
+    host.empty();
+
+    if (this.loading && !this.manifest) {
+      const panel = AosUI.panel(host, { title: "冷仓真题库 · 加载中" }).panelEl;
+      AosUI.emptyState(panel, "正在读取 `.scriptorium-bank` 题库清单与作答进度…");
+      return;
+    }
+
+    if (!this.manifest) {
+      const panel = AosUI.panel(host, {
+        title: "冷仓真题库尚未就绪",
+        note: "分科 JSON 冷仓位于 Vault 点号隐藏目录下，不参与笔记索引与关系图谱构建。",
+      }).panelEl;
+      AosUI.emptyState(panel, this.unavailabilityReason || "未找到 `manifest.json` 题库清单。");
+      const actions = panel.createDiv({ cls: "aos-study-config-actions" });
+      AosUI.workbenchButton(actions, {
+        label: "重新检测",
+        icon: "refresh-cw",
+        tone: "primary",
+        onClick: () => void this.loadInitial(true),
+      });
+      return;
+    }
+
+    // Subject selector strip + reload button
+    const bankBar = AosUI.panel(host, { className: "aos-qbank-topbar" }).panelEl;
+    const subjectRow = bankBar.createDiv({ cls: "aos-qbank-subjects" });
+    for (const entry of this.manifest.banks) {
+      const active = entry.file === this.activeSubjectFile;
+      const loadedCount = active && this.subjectQuestions.length > 0 ? this.subjectQuestions.length : entry.count;
+      AosUI.chip(subjectRow, {
+        label: `${entry.subject} (${loadedCount})`,
+        active,
+        onClick: () => void this.selectSubjectBank(entry.file),
+      });
+    }
+    AosUI.workbenchButton(bankBar, {
+      label: "重载题库",
+      icon: "refresh-cw",
+      tone: "quiet",
+      title: "重新读取冷仓 JSON 与最新切图",
+      onClick: () => void this.loadInitial(true),
+    });
+
+    if (this.loading) {
+      const loadPanel = AosUI.panel(host).panelEl;
+      AosUI.emptyState(loadPanel, "正在按需加载该学科题库 JSON…");
+      return;
+    }
+
+    // KPI & Progress panel
+    const stats = computeQuestionBankStats(this.subjectQuestions, this.progress.records);
+    const kpiRow = host.createDiv({ cls: "aos-study-kpi-grid" });
+    AosUI.metric(kpiRow, "本科学题量", String(stats.total), `未刷 ${stats.unseen} 题`);
+    AosUI.metric(kpiRow, "已刷过关", String(stats.done));
+    AosUI.metric(kpiRow, "错题记录", String(stats.errored));
+    AosUI.metric(kpiRow, "作答正确率", stats.done + stats.errored > 0 ? `${stats.accuracyPct}%` : "—");
+
+    if (stats.total > 0) {
+      const progWrap = AosUI.panel(host, { className: "aos-qbank-progress-panel" }).panelEl;
+      AosUI.progressBar(progWrap, {
+        height: "md",
+        segments: [
+          { ratio: stats.done / stats.total, tone: "green", title: `已过关: ${stats.done} 题` },
+          { ratio: stats.errored / stats.total, tone: "gold", title: `错题待消化: ${stats.errored} 题` },
+          { ratio: stats.unseen / stats.total, tone: "muted", title: `未刷: ${stats.unseen} 题` },
+        ],
+      });
+    }
+
+    // Search & Facet filters
+    const filterPanel = AosUI.panel(host, { className: "aos-qbank-filter-panel" }).panelEl;
+    const filterTop = filterPanel.createDiv({ cls: "aos-qbank-filter-top" });
+    const searchCap = AosUI.searchCapsule(filterTop, {
+      placeholder: "搜考点 / 题号 / 关键词（例：DHCP、红黑树、2025-T36）…",
+      value: this.filter.query ?? "",
+      onInput: val => {
+        this.filter.query = val;
+        this.listLimit = PAGE_BATCH_SIZE;
+        void this.renderFilteredSplit();
+      },
+    });
+    this.searchInputEl = searchCap.inputEl;
+
+    const statusGroup = filterTop.createDiv({ cls: "aos-qbank-status-chips" });
+    const statuses: Array<{ id: QuestionStatus | "all"; label: string }> = [
+      { id: "all", label: "全部" },
+      { id: "unseen", label: "未刷" },
+      { id: "done", label: "已过关" },
+      { id: "errored", label: "错题" },
+    ];
+    for (const item of statuses) {
+      AosUI.chip(statusGroup, {
+        label: item.label,
+        active: (this.filter.status ?? "all") === item.id,
+        onClick: () => {
+          this.filter.status = item.id;
+          this.listLimit = PAGE_BATCH_SIZE;
+          this.renderShell();
+        },
+      });
+    }
+
+    const facets = collectQuestionBankFacets(this.subjectQuestions);
+    if (facets.years.length > 0 || facets.chapters.length > 0) {
+      const selectsRow = filterPanel.createDiv({ cls: "aos-qbank-select-row" });
+      if (facets.years.length > 0) {
+        const yearSel = selectsRow.createEl("select", { cls: "aos-qbank-select" });
+        yearSel.createEl("option", { value: "all", text: "全部年份" });
+        for (const y of facets.years) {
+          yearSel.createEl("option", { value: String(y), text: `${y} 年` });
+        }
+        yearSel.value = this.filter.year === "all" || !this.filter.year ? "all" : String(this.filter.year);
+        yearSel.addEventListener("change", () => {
+          this.filter.year = yearSel.value === "all" ? "all" : Number(yearSel.value);
+          this.listLimit = PAGE_BATCH_SIZE;
+          void this.renderFilteredSplit();
+        });
+      }
+      if (facets.chapters.length > 0) {
+        const chapSel = selectsRow.createEl("select", { cls: "aos-qbank-select" });
+        chapSel.createEl("option", { value: "全部", text: "全部章节" });
+        for (const c of facets.chapters) {
+          chapSel.createEl("option", { value: c.name, text: `${c.name} (${c.count})` });
+        }
+        chapSel.value = this.filter.chapter || "全部";
+        chapSel.addEventListener("change", () => {
+          this.filter.chapter = chapSel.value;
+          this.listLimit = PAGE_BATCH_SIZE;
+          void this.renderFilteredSplit();
+        });
+      }
+      if (this.filter.knowledgeTag && this.filter.knowledgeTag !== "全部") {
+        AosUI.workbenchButton(selectsRow, {
+          label: `清除考点「${this.filter.knowledgeTag}」`,
+          icon: "x",
+          tone: "quiet",
+          onClick: () => {
+            this.filter.knowledgeTag = "全部";
+            this.renderShell();
+          },
+        });
+      }
+    }
+
+    if (facets.knowledgeTags.length > 0) {
+      const tagBar = filterPanel.createDiv({ cls: "aos-qbank-tag-bar" });
+      for (const tag of facets.knowledgeTags.slice(0, 14)) {
+        AosUI.chip(tagBar, {
+          label: `${tag.name} · ${tag.count}`,
+          active: this.filter.knowledgeTag === tag.name,
+          onClick: () => {
+            this.filter.knowledgeTag = this.filter.knowledgeTag === tag.name ? "全部" : tag.name;
+            this.listLimit = PAGE_BATCH_SIZE;
+            this.renderShell();
+          },
+        });
+      }
+    }
+
+    // Two-column split: left list + right practice card
+    const split = host.createDiv({ cls: "aos-qbank-split" });
+    this.listHostEl = AosUI.panel(split, { className: "aos-qbank-list-panel" }).panelEl;
+    this.detailHostEl = AosUI.panel(split, { className: "aos-qbank-detail-panel" }).panelEl;
+
+    void this.renderFilteredSplit();
+  }
+
+  private async renderFilteredSplit(): Promise<void> {
+    if (!this.listHostEl || !this.detailHostEl) return;
+    const listPanel = this.listHostEl;
+    const detailPanel = this.detailHostEl;
+    this.unloadRenderComponent();
+    listPanel.empty();
+    detailPanel.empty();
+
+    const filtered = filterQuestionBankItems(this.subjectQuestions, this.progress.records, this.filter);
+    listPanel.createDiv({
+      cls: "aos-panel-title",
+      text: `匹配题目 (${filtered.length})`,
+    });
+
+    if (!filtered.length) {
+      AosUI.emptyState(
+        listPanel,
+        this.subjectQuestions.length === 0
+          ? "该学科 JSON 尚无题目（等待切分脚本写入）。"
+          : "当前筛选条件下暂无匹配题目。",
+      );
+      AosUI.emptyState(detailPanel, "选择左侧任意一道真题开始交互作答与解析核对。");
+      return;
+    }
+
+    let selected = filtered.find(q => q.question_id === this.selectedQuestionId);
+    if (!selected) {
+      selected = filtered[0];
+      this.selectedQuestionId = selected.question_id;
+    }
+
+    const listWrap = listPanel.createDiv({ cls: "aos-qbank-list" });
+    const slice = filtered.slice(0, this.listLimit);
+    for (const item of slice) {
+      const st = getQuestionStatus(item.question_id, this.progress.records);
+      const isSelected = item.question_id === selected.question_id;
+      const row = listWrap.createDiv({
+        cls: `aos-qbank-item-row ${isSelected ? "is-selected" : ""}`,
+        attr: { role: "button", tabindex: "0" },
+      });
+      row.addEventListener("click", () => {
+        this.selectedQuestionId = item.question_id;
+        void this.renderFilteredSplit();
+      });
+      row.addEventListener("keydown", e => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          row.click();
+        }
+      });
+
+      const rowHead = row.createDiv({ cls: "aos-qbank-item-head" });
+      rowHead.createSpan({ cls: "aos-qbank-item-id", text: item.source || item.question_id });
+      if (st === "done") {
+        AosUI.badge(rowHead, { label: "已过关", tone: "success" });
+      } else if (st === "errored") {
+        AosUI.badge(rowHead, { label: "错题", tone: "danger" });
+      }
+
+      row.createDiv({
+        cls: "aos-qbank-item-title",
+        text: item.title_summary,
+      });
+
+      const subParts = [item.chapter, ...item.knowledge_tags.slice(0, 2)].filter(Boolean);
+      if (subParts.length > 0) {
+        row.createDiv({
+          cls: "aos-qbank-item-meta",
+          text: subParts.join(" · "),
+        });
+      }
+    }
+
+    if (filtered.length > slice.length) {
+      const moreRow = listPanel.createDiv({ cls: "aos-qbank-more-row" });
+      AosUI.workbenchButton(moreRow, {
+        label: `继续加载剩余 ${filtered.length - slice.length} 题`,
+        icon: "chevron-down",
+        tone: "quiet",
+        onClick: () => {
+          this.listLimit += PAGE_BATCH_SIZE;
+          void this.renderFilteredSplit();
+        },
+      });
+    }
+
+    await this.renderQuestionDetail(detailPanel, selected, filtered);
+  }
+
+  private async renderQuestionDetail(
+    panel: HTMLElement,
+    question: QuestionItem,
+    filtered: readonly QuestionItem[],
+  ): Promise<void> {
+    this.renderComponent = new Component();
+    this.renderComponent.load();
+    const currentComp = this.renderComponent;
+
+    const record = this.progress.records[question.question_id];
+    const status = getQuestionStatus(question.question_id, this.progress.records);
+    const isRevealed = this.revealedQuestionIds.has(question.question_id) || status !== "unseen";
+
+    // Header badges
+    const head = panel.createDiv({ cls: "aos-qbank-detail-head" });
+    const badges = head.createDiv({ cls: "aos-qbank-detail-badges" });
+    AosUI.badge(badges, {
+      label: `${question.subject} · ${question.source || question.question_id}`,
+      tone: "gold",
+    });
+    if (question.chapter) {
+      AosUI.badge(badges, { label: question.chapter, tone: "neutral" });
+    }
+    if (status === "done") AosUI.badge(badges, { label: "已过关", tone: "success" });
+    else if (status === "errored") AosUI.badge(badges, { label: "已入错题", tone: "danger" });
+
+    const navActions = head.createDiv({ cls: "aos-qbank-nav-actions" });
+    const idx = filtered.findIndex(q => q.question_id === question.question_id);
+    if (filtered.length > 1) {
+      AosUI.workbenchButton(navActions, {
+        icon: "chevron-left",
+        tone: "quiet",
+        title: "上一题",
+        onClick: () => {
+          const prev = filtered[(idx - 1 + filtered.length) % filtered.length];
+          this.selectedQuestionId = prev.question_id;
+          void this.renderFilteredSplit();
+        },
+      });
+      AosUI.workbenchButton(navActions, {
+        icon: "chevron-right",
+        tone: "quiet",
+        title: "下一题",
+        onClick: () => {
+          const next = filtered[(idx + 1) % filtered.length];
+          this.selectedQuestionId = next.question_id;
+          void this.renderFilteredSplit();
+        },
+      });
+    }
+
+    panel.createEl("h3", { cls: "aos-qbank-detail-title", text: question.title_summary });
+
+    if (question.knowledge_tags.length > 0) {
+      const tagWrap = panel.createDiv({ cls: "aos-qbank-detail-tags" });
+      for (const tag of question.knowledge_tags) {
+        AosUI.chip(tagWrap, {
+          label: tag,
+          active: this.filter.knowledgeTag === tag,
+          title: `按考点「${tag}」筛选同考点真题`,
+          onClick: () => {
+            this.filter.knowledgeTag = this.filter.knowledgeTag === tag ? "全部" : tag;
+            this.renderShell();
+          },
+        });
+      }
+    }
+
+    // Stem Markdown
+    const stemEl = panel.createDiv({ cls: "aos-qbank-stem markdown-rendered" });
+    await MarkdownRenderer.render(this.app, question.stem, stemEl, "", currentComp);
+    if (this.renderComponent !== currentComp) return;
+
+    // Images or Gentle Figure Placeholder
+    if (question.image_paths.length > 0) {
+      const figBox = panel.createDiv({ cls: "aos-qbank-figures" });
+      for (const relPath of question.image_paths) {
+        const img = figBox.createEl("img", {
+          cls: "aos-qbank-figure-img",
+          attr: { src: this.bankService.resolveQuestionImageUrl(relPath), alt: question.title_summary },
+        });
+        img.loading = "lazy";
+      }
+    } else if (question.has_figure_placeholder) {
+      const noticeWrap = panel.createDiv({ cls: "aos-qbank-figure-placeholder" });
+      AosUI.badge(noticeWrap, {
+        label: "原题含示意图（可查看 PDF 原卷）",
+        icon: "image",
+        tone: "info",
+      });
+    }
+
+    // Interactive Options for choice questions
+    const optionEntries = Object.entries(question.options);
+    if (question.q_type === "choice" && optionEntries.length > 0) {
+      const optList = panel.createDiv({ cls: "aos-qbank-options" });
+      for (const [key, val] of optionEntries) {
+        const isCorrectKey = Boolean(question.answer) && key.toUpperCase() === question.answer.toUpperCase();
+        const isLastChoice = record?.last_choice?.toUpperCase() === key.toUpperCase();
+        let stateCls = "";
+        if (isRevealed && isCorrectKey) stateCls = "is-correct";
+        else if (isRevealed && isLastChoice && !isCorrectKey) stateCls = "is-wrong";
+        else if (isLastChoice) stateCls = "is-picked";
+
+        const btn = optList.createEl("button", {
+          type: "button",
+          cls: `aos-qbank-option ${stateCls}`.trim(),
+        });
+        btn.createSpan({ cls: "aos-qbank-option-key", text: key });
+        const bodyEl = btn.createDiv({ cls: "aos-qbank-option-text markdown-rendered" });
+        await MarkdownRenderer.render(this.app, val, bodyEl, "", currentComp);
+        if (this.renderComponent !== currentComp) return;
+
+        btn.addEventListener("click", () => {
+          void this.handleChoicePick(question, key);
+        });
+      }
+    }
+
+    // Action Bar
+    const actionRow = panel.createDiv({ cls: "aos-qbank-detail-actions" });
+    if (!isRevealed) {
+      AosUI.workbenchButton(actionRow, {
+        label: "查看答案与解析",
+        icon: "eye",
+        tone: "primary",
+        onClick: () => {
+          this.revealedQuestionIds.add(question.question_id);
+          void this.renderFilteredSplit();
+        },
+      });
+    }
+    if (status !== "done") {
+      AosUI.workbenchButton(actionRow, {
+        label: "标为已过关",
+        icon: "check",
+        tone: "quiet",
+        onClick: () => void this.markStatus(question, "done"),
+      });
+    }
+    if (record?.error_card_path) {
+      AosUI.workbenchButton(actionRow, {
+        label: "打开已建错题卡",
+        icon: "file-text",
+        tone: "primary",
+        onClick: () => this.options?.onOpenNote?.(record.error_card_path!, false),
+      });
+    } else {
+      AosUI.workbenchButton(actionRow, {
+        label: "收入错题库",
+        icon: "bookmark-plus",
+        tone: isRevealed && status === "errored" ? "primary" : "danger",
+        onClick: () => void this.exportErrorCard(question, record?.last_choice),
+      });
+    }
+
+    // Revealed Answer & Analysis
+    if (isRevealed) {
+      const answerBox = panel.createDiv({ cls: "aos-qbank-analysis-box" });
+      const ansHead = answerBox.createDiv({ cls: "aos-qbank-analysis-head" });
+      ansHead.createSpan({ text: "标准答案与解析" });
+      if (question.answer) {
+        AosUI.badge(ansHead, { label: `答案：${question.answer}`, tone: "success" });
+      }
+      if (record?.last_choice) {
+        const right = question.answer && record.last_choice.toUpperCase() === question.answer.toUpperCase();
+        AosUI.badge(ansHead, {
+          label: `你选了 ${record.last_choice}`,
+          tone: right ? "success" : "danger",
+        });
+      }
+      const analysisEl = answerBox.createDiv({ cls: "aos-qbank-analysis-md markdown-rendered" });
+      await MarkdownRenderer.render(
+        this.app,
+        question.analysis || "（暂无解析文本）",
+        analysisEl,
+        "",
+        currentComp,
+      );
+    }
+  }
+
+  private async handleChoicePick(question: QuestionItem, key: string): Promise<void> {
+    this.revealedQuestionIds.add(question.question_id);
+    const hasAnswer = Boolean(question.answer);
+    const isCorrect = hasAnswer && key.toUpperCase() === question.answer.toUpperCase();
+    const nextStatus: QuestionStatus = hasAnswer ? (isCorrect ? "done" : "errored") : "done";
+    this.progress = await this.bankService.recordAttempt(question.question_id, {
+      status: nextStatus,
+      last_choice: key,
+    });
+    void this.renderFilteredSplit();
+  }
+
+  private async markStatus(question: QuestionItem, status: QuestionStatus): Promise<void> {
+    this.revealedQuestionIds.add(question.question_id);
+    this.progress = await this.bankService.recordAttempt(question.question_id, { status });
+    this.renderShell();
+  }
+
+  private async exportErrorCard(question: QuestionItem, chosenAnswer?: string): Promise<void> {
+    if (!this.options) return;
+    try {
+      const receipt = await this.bankService.saveToErrorCard(question, {
+        todayIso: this.options.todayIso,
+        chosenAnswer,
+      });
+      this.progress = await this.bankService.loadProgress(false);
+      this.revealedQuestionIds.add(question.question_id);
+      this.options.onStudyChanged?.();
+      new Notice(
+        receipt.created
+          ? `已生成错题卡至「${question.error_folder}」并关联双链`
+          : "该题已存在对应错题卡，可直接打开复盘",
+      );
+      void this.renderFilteredSplit();
+    } catch (error) {
+      new Notice(`导出错题卡失败：${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+}

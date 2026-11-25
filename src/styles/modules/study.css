@@ -93,3 +93,285 @@
   display: flex;
   gap: 8px;
 }
+
+/* Cold-storage Question Bank Practice Tab (strictly --aos-* token compliant) */
+.aos-qbank-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.aos-qbank-subjects,
+.aos-qbank-status-chips,
+.aos-qbank-tag-bar,
+.aos-qbank-detail-badges,
+.aos-qbank-detail-tags,
+.aos-qbank-nav-actions,
+.aos-qbank-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.aos-qbank-progress-panel {
+  padding: 10px 14px;
+}
+
+.aos-qbank-filter-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.aos-qbank-filter-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.aos-qbank-filter-top .aos-hermes-search-wrap {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.aos-qbank-select-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.aos-qbank-select {
+  height: var(--aos-btn-h-sm);
+  padding: 0 10px;
+  border-radius: var(--aos-radius-sm);
+  border: 1px solid var(--aos-border);
+  background: var(--aos-ivory);
+  color: var(--aos-ink);
+  font-size: var(--aos-text-xs);
+  font-weight: 700;
+}
+
+.aos-qbank-split {
+  display: grid;
+  grid-template-columns: minmax(280px, 0.92fr) minmax(0, 1.38fr);
+  gap: 12px;
+  align-items: start;
+}
+
+@media (max-width: 960px) {
+  .aos-qbank-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.aos-qbank-list-panel,
+.aos-qbank-detail-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.aos-qbank-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 640px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.aos-qbank-item-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 9px 11px;
+  border-radius: var(--aos-radius-sm);
+  border: 1px solid var(--aos-border);
+  background: var(--aos-ivory);
+  cursor: pointer;
+  transition: border-color var(--aos-dur-micro) ease, background-color var(--aos-dur-micro) ease;
+}
+
+.aos-qbank-item-row:hover,
+.aos-qbank-item-row:focus-visible {
+  outline: none;
+  border-color: var(--aos-border-strong);
+  background: var(--aos-paper);
+}
+
+.aos-qbank-item-row.is-selected {
+  border-color: var(--aos-gold);
+  background: color-mix(in srgb, var(--aos-gold-soft) 14%, var(--aos-paper));
+}
+
+.aos-qbank-item-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.aos-qbank-item-id {
+  font-family: var(--aos-font-mono);
+  font-size: var(--aos-text-xs);
+  font-weight: 800;
+  color: var(--aos-gold);
+}
+
+.aos-qbank-item-title {
+  font-size: var(--aos-text-sm);
+  font-weight: 700;
+  color: var(--aos-ink);
+  line-height: 1.4;
+}
+
+.aos-qbank-item-meta {
+  font-size: var(--aos-text-xs);
+  color: var(--aos-ink-muted);
+}
+
+.aos-qbank-more-row {
+  display: flex;
+  justify-content: center;
+}
+
+.aos-qbank-detail-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.aos-qbank-detail-title {
+  margin: 0;
+  font-size: var(--aos-text-lg);
+  font-weight: 800;
+  color: var(--aos-ink);
+  line-height: 1.35;
+}
+
+.aos-qbank-stem {
+  padding: 12px 14px;
+  border-radius: var(--aos-radius-sm);
+  border: 1px solid var(--aos-border);
+  background: var(--aos-ivory);
+  font-size: var(--aos-text-base);
+  line-height: 1.65;
+  color: var(--aos-ink);
+}
+
+.aos-qbank-stem > :first-child,
+.aos-qbank-option-text > :first-child,
+.aos-qbank-analysis-md > :first-child { margin-top: 0; }
+.aos-qbank-stem > :last-child,
+.aos-qbank-option-text > :last-child,
+.aos-qbank-analysis-md > :last-child { margin-bottom: 0; }
+
+.aos-qbank-figures {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.aos-qbank-figure-img {
+  max-width: 100%;
+  border-radius: var(--aos-radius-sm);
+  border: 1px solid var(--aos-border);
+  background: var(--aos-ivory);
+}
+
+.aos-qbank-options {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+button.aos-qbank-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: var(--aos-radius-sm);
+  border: 1px solid var(--aos-border);
+  background: var(--aos-ivory);
+  color: var(--aos-ink);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--aos-dur-micro) ease, background-color var(--aos-dur-micro) ease;
+}
+
+button.aos-qbank-option:hover {
+  border-color: var(--aos-gold-soft);
+  background: var(--aos-paper);
+}
+
+button.aos-qbank-option.is-picked {
+  border-color: var(--aos-gold);
+  background: color-mix(in srgb, var(--aos-gold-soft) 14%, var(--aos-paper));
+}
+
+button.aos-qbank-option.is-correct {
+  border-color: var(--aos-green);
+  background: color-mix(in srgb, var(--aos-green) 10%, var(--aos-ivory));
+}
+
+button.aos-qbank-option.is-wrong {
+  border-color: var(--aos-red);
+  background: color-mix(in srgb, var(--aos-red) 10%, var(--aos-ivory));
+}
+
+.aos-qbank-option-key {
+  flex: 0 0 auto;
+  min-width: 20px;
+  height: 20px;
+  display: inline-grid;
+  place-items: center;
+  border-radius: var(--aos-radius-pill);
+  border: 1px solid var(--aos-border-strong);
+  background: var(--aos-paper);
+  font-size: var(--aos-text-xs);
+  font-weight: 800;
+  color: var(--aos-gold);
+}
+
+.aos-qbank-option-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: var(--aos-text-base);
+  line-height: 1.5;
+}
+
+.aos-qbank-analysis-box {
+  padding: 12px 14px;
+  border-radius: var(--aos-radius-sm);
+  border: 1px dashed var(--aos-border-strong);
+  background: var(--aos-surface-muted);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.aos-qbank-analysis-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--aos-text-sm);
+  font-weight: 800;
+  color: var(--aos-ink);
+}
+
+.aos-qbank-analysis-md {
+  font-size: var(--aos-text-base);
+  line-height: 1.65;
+  color: var(--aos-ink);
+}

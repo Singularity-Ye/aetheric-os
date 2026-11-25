@@ -851,5 +851,33 @@ export class ScriptoriumSettingTab extends PluginSettingTab {
           };
           await this.plugin.saveSettings();
         }));
+
+    new Setting(containerEl)
+      .setName("非 Markdown 冷仓题库目录")
+      .setDesc("存放分科 JSON 题库与 progress.json 的 Vault 相对路径（推荐点号隐藏目录以避免污染索引/图谱；留空可隐藏真题刷题）。")
+      .addText(text => text
+        .setPlaceholder(DEFAULT_STUDY_PROFILE.questionBankPath)
+        .setValue(currentStudy.questionBankPath ?? DEFAULT_STUDY_PROFILE.questionBankPath)
+        .onChange(async value => {
+          this.plugin.settings.studyProfile = {
+            ...(this.plugin.settings.studyProfile ?? {}),
+            questionBankPath: value.trim(),
+          };
+          await this.plugin.saveSettings();
+        }));
+
+    new Setting(containerEl)
+      .setName("错题卡导出根目录")
+      .setDesc("刷题答错或点击「收入错题库」时，自动按科目 error_folder 落盘到该 Vault 目录。")
+      .addText(text => text
+        .setPlaceholder(DEFAULT_STUDY_PROFILE.errorCardsRootPath)
+        .setValue(currentStudy.errorCardsRootPath || DEFAULT_STUDY_PROFILE.errorCardsRootPath)
+        .onChange(async value => {
+          this.plugin.settings.studyProfile = {
+            ...(this.plugin.settings.studyProfile ?? {}),
+            errorCardsRootPath: value.trim() || DEFAULT_STUDY_PROFILE.errorCardsRootPath,
+          };
+          await this.plugin.saveSettings();
+        }));
   }
 }

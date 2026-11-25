@@ -66,6 +66,7 @@ assert.equal(modalsCss.includes("aos-recall-error-type-pill"), false, "Redundant
 // 4. Standardized pages must consume AosUI instead of duplicating raw action button DOM
 for (const rel of [
   "../src/aetheric/pages/StudyPage.ts",
+  "../src/aetheric/pages/QuestionBankView.ts",
   "../src/aetheric/AethericShellView.ts",
   "../src/aetheric/pages/InspirationPage.ts",
 ]) {
@@ -76,6 +77,13 @@ for (const rel of [
     `${rel} must delegate workbench buttons to AosUI.workbenchButton`,
   );
 }
+
+const qbViewUiSrc = read("../src/aetheric/pages/QuestionBankView.ts");
+assert.ok(qbViewUiSrc.includes("AosUI.workbenchButton"), "QuestionBankView must use AosUI.workbenchButton");
+assert.ok(qbViewUiSrc.includes("AosUI.chip"), "QuestionBankView must use AosUI.chip");
+assert.ok(qbViewUiSrc.includes("AosUI.badge"), "QuestionBankView must use AosUI.badge");
+assert.ok(qbViewUiSrc.includes("AosUI.searchCapsule"), "QuestionBankView must use AosUI.searchCapsule");
+assert.ok(qbViewUiSrc.includes("AosUI.progressBar"), "QuestionBankView must use AosUI.progressBar");
 
 const studyPageSrc = read("../src/aetheric/pages/StudyPage.ts");
 assert.ok(studyPageSrc.includes("AosUI.workbenchButton"), "StudyPage must use AosUI.workbenchButton");

@@ -66,8 +66,10 @@ assert.equal(s4.mastery_status, "已掌握");
 // 4. Transpile & UI integration contract check
 for (const rel of [
   "../src/aetheric/services/StudyProgressService.ts",
+  "../src/aetheric/services/QuestionBankService.ts",
   "../src/aetheric/pages/ErrorRecallDeck.ts",
   "../src/aetheric/pages/ErrorReviewModal.ts",
+  "../src/aetheric/pages/QuestionBankView.ts",
   "../src/aetheric/pages/StudyPage.ts",
   "../src/aetheric/pages/ScheduleModals.ts",
   "../src/aetheric/pages/SchedulePage.ts",
@@ -318,5 +320,112 @@ assert.equal(netSummary.stage1, 1);
 assert.equal(netSummary.stage2, 0);
 assert.equal(netSummary.stage3, 1);
 assert.equal(netSummary.stage4, 1);
+
+// 10. Cold-storage QuestionBankPolicy & error card export contract
+const qbPolicySrc = fs.readFileSync(new URL("../src/aetheric/QuestionBankPolicy.ts", import.meta.url), "utf8");
+const qbCompiled = ts.transpileModule(qbPolicySrc, {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+});
+const qbMod = { exports: {} };
+new Function("require", "module", "exports", qbCompiled.outputText)(
+  name => {
+    if (name === "./StudyProgressPolicy") return policy;
+    throw new Error(`Unexpected QuestionBankPolicy dep: ${name}`);
+  },
+  qbMod,
+  qbMod.exports,
+);
+const qb = qbMod.exports;
+
+const manifest = qb.normalizeQuestionBankManifest({
+  schema_version: "1.0",
+  banks: [
+    { subject: "408-计网", error_folder: "408-计算机网络", file: "banks/408-计网.json", count: 2 },
+  ],
+});
+assert.equal(manifest.banks.length, 1);
+assert.equal(manifest.banks[0].error_folder, "408-计算机网络");
+
+const shard = qb.normalizeQuestionBankShard({
+  subject: "408-计网",
+  questions: [
+    {
+      question_id: "408-2025-T36",
+      year: 2025,
+      q_num: 36,
+      q_type: "choice",
+      source: "2025-408-T36",
+      chapter: "Ch04-网络层",
+      title_summary: "DHCPREQUEST 报文源/目的 IP 地址判断",
+      knowledge_tags: ["DHCP四步动态地址获取", "IP与MAC接力寻址"],
+      stem: "一台新接入网络的主机H通过DHCP服务器获取IP地址。",
+      options: { A: "0.0.0.0, 255.255.255.255", B: "192.168.1.2, 255.255.255.255", C: "0.0.0.0, 192.168.1.1", D: "192.168.1.2, 192.168.1.1" },
+      image_paths: [],
+      has_figure_placeholder: true,
+      answer: "A",
+      analysis: "DHCPDISCOVER 与 DHCPREQUEST 阶段均使用 0.0.0.0 作为源 IP。",
+    },
+    {
+      question_id: "408-2024-T35",
+      year: 2024,
+      q_num: 35,
+      q_type: "choice",
+      source: "2024-408-T35",
+      chapter: "Ch05-传输层",
+      title_summary: "TCP 拥塞控制 cwnd 变化计算",
+      knowledge_tags: ["TCP拥塞控制与AIMD状态机"],
+      stem: "若当前拥塞窗口为 16KB...",
+      options: { A: "1", B: "2", C: "3", D: "4" },
+      image_paths: [],
+      has_figure_placeholder: false,
+      answer: "B",
+      analysis: "快重传门限减半。",
+    },
+  ],
+});
+assert.equal(shard.questions.length, 2);
+assert.equal(shard.questions[0].has_figure_placeholder, true);
+
+const ledger = qb.normalizeQuestionProgressLedger({
+  schema_version: "1.0",
+  records: {
+    "408-2025-T36": { status: "errored", updated_at: "2026-11-25T10:00:00Z", last_choice: "C" },
+  },
+});
+assert.equal(qb.filterQuestionBankItems(shard.questions, ledger.records, { knowledgeTag: "DHCP四步动态地址获取" }).length, 1);
+assert.equal(qb.filterQuestionBankItems(shard.questions, ledger.records, { status: "unseen" }).length, 1);
+assert.equal(qb.filterQuestionBankItems(shard.questions, ledger.records, { query: "cwnd" }).length, 1);
+
+const qbStats = qb.computeQuestionBankStats(shard.questions, ledger.records);
+assert.equal(qbStats.total, 2);
+assert.equal(qbStats.errored, 1);
+assert.equal(qbStats.unseen, 1);
+
+const targetPath = qb.buildErrorCardTargetPath(
+  policy.DEFAULT_STUDY_PROFILE.errorCardsRootPath,
+  { ...shard.questions[0], error_folder: "408-计算机网络" },
+  "2026-11-25",
+);
+assert.ok(targetPath.startsWith("01_藏经阁（知识库）/格物院（课程与学科）/2028考研/错题库/408-计算机网络/2026-11-25_"));
+
+const cardMd = qb.buildErrorCardMarkdown(shard.questions[0], {
+  todayIso: "2026-11-25",
+  chosenAnswer: "C",
+  errorCardPath: targetPath,
+});
+assert.ok(cardMd.includes("type: error_card"));
+assert.ok(cardMd.includes("question_id: 408-2025-T36"));
+assert.ok(cardMd.includes("[[DHCP四步动态地址获取]]"));
+const recallSections = policy.splitErrorCardRecallSections(cardMd);
+assert.ok(recallSections.hasExplicitAnswerSection);
+assert.ok(!recallSections.maskedPromptMarkdown.includes("误选 C"));
+assert.ok(!recallSections.maskedPromptMarkdown.includes("正确答案："));
+assert.ok(recallSections.mistakeHintsMarkdown.includes("误选 C"));
+
+const qbServiceSrc = fs.readFileSync(new URL("../src/aetheric/services/QuestionBankService.ts", import.meta.url), "utf8");
+const qbViewSrc = fs.readFileSync(new URL("../src/aetheric/pages/QuestionBankView.ts", import.meta.url), "utf8");
+assert.ok(qbServiceSrc.includes("progress.json"));
+assert.ok(qbServiceSrc.includes("error_folder"));
+assert.ok(qbViewSrc.includes("原题含示意图（可查看 PDF 原卷）"));
 
 console.log("Study progress & schedule layout contract: all assertions passed");

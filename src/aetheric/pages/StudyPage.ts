@@ -1,13 +1,16 @@
 import { App } from "obsidian";
 import type { ErrorCardSummary } from "../StudyProgressPolicy";
+import type { QuestionBankService } from "../services/QuestionBankService";
 import type { StudyProgressService } from "../services/StudyProgressService";
 import { AosUI } from "../ui/AosUI";
 import { ErrorRecallDeck } from "./ErrorRecallDeck";
+import { QuestionBankView } from "./QuestionBankView";
 import { formatLocalDate } from "./ScheduleModals";
 
 export interface StudyPageContext {
   app: App;
   studyProgressService: StudyProgressService;
+  questionBankService?: QuestionBankService;
   openFileByPath: (path: string, options?: { newTab?: boolean }) => void;
   selectFolderAndNavigate: (folderPath: string) => void;
   attachErrorCardToSchedule: (card: ErrorCardSummary, todayIso: string) => Promise<void>;
@@ -22,8 +25,9 @@ export interface StudyPageContext {
  */
 export class StudyPage {
   private container: HTMLElement | null = null;
-  private activeTab: "error_review" | "progress" = "error_review";
+  private activeTab: "error_review" | "progress" | "question_bank" = "error_review";
   private deck: ErrorRecallDeck | null = null;
+  private bankView: QuestionBankView | null = null;
 
   constructor(private ctx: StudyPageContext) {}
 
@@ -35,6 +39,8 @@ export class StudyPage {
   unmount(): void {
     this.deck?.unmount();
     this.deck = null;
+    this.bankView?.unmount();
+    this.bankView = null;
     this.container = null;
   }
 
@@ -42,6 +48,10 @@ export class StudyPage {
     if (!this.container?.isConnected) return;
     if (this.activeTab === "error_review" && this.deck) {
       this.deck.refresh();
+      return;
+    }
+    if (this.activeTab === "question_bank" && this.bankView) {
+      this.bankView.refresh();
       return;
     }
     this.render();
@@ -52,7 +62,14 @@ export class StudyPage {
     if (!container) return;
     this.deck?.unmount();
     this.deck = null;
+    this.bankView?.unmount();
+    this.bankView = null;
     container.empty();
+
+    const bankEnabled = Boolean(this.ctx.questionBankService?.isConfigured());
+    if (!bankEnabled && this.activeTab === "question_bank") {
+      this.activeTab = "error_review";
+    }
 
     const todayIso = formatLocalDate(new Date());
     const page = container.createDiv({ cls: "aos-page aos-study-page" });
@@ -62,19 +79,21 @@ export class StudyPage {
     headingLeft.createDiv({ cls: "aos-page-title", text: "研学 Study" });
     headingLeft.createDiv({
       cls: "aos-page-subtitle",
-      text: "个人研学模块：错题间隔盲刷、高频薄弱考点聚合与学科四阶进度（支持在「编辑布局」隐藏或于设置更换目录）",
+      text: "个人研学模块：错题间隔盲刷、冷仓真题刷题与学科四阶进度（支持在「编辑布局」隐藏或于设置更换目录）",
     });
 
     const headingActions = heading.createDiv({ cls: "aos-page-heading-actions" });
     const dueCount = this.ctx.studyProgressService.getDueErrorCards(todayIso).length;
+    const tabs = [
+      { id: "error_review", label: dueCount > 0 ? `错题回炉 (${dueCount})` : "错题回炉", icon: "brain" },
+      ...(bankEnabled ? [{ id: "question_bank", label: "真题刷题", icon: "book-open-check" }] : []),
+      { id: "progress", label: "学科四阶进度", icon: "graduation-cap" },
+    ];
     AosUI.segmentedControl(headingActions, {
       activeId: this.activeTab,
-      tabs: [
-        { id: "error_review", label: dueCount > 0 ? `错题回炉 (${dueCount})` : "错题回炉", icon: "brain" },
-        { id: "progress", label: "学科四阶进度", icon: "graduation-cap" },
-      ],
+      tabs,
       onChange: tabId => {
-        if (tabId !== "error_review" && tabId !== "progress") return;
+        if (tabId !== "error_review" && tabId !== "progress" && tabId !== "question_bank") return;
         if (this.activeTab === tabId) return;
         this.activeTab = tabId;
         this.render();
@@ -92,6 +111,17 @@ export class StudyPage {
         onChanged: () => {
           this.ctx.onStudyChanged();
         },
+      });
+      return;
+    }
+
+    if (this.activeTab === "question_bank" && this.ctx.questionBankService) {
+      const bankHost = page.createDiv({ cls: "aos-study-deck-host" });
+      this.bankView = new QuestionBankView(this.ctx.app, this.ctx.questionBankService);
+      this.bankView.mount(bankHost, {
+        todayIso,
+        onOpenNote: (path, newTab) => this.ctx.openFileByPath(path, { newTab }),
+        onStudyChanged: () => this.ctx.onStudyChanged(),
       });
       return;
     }

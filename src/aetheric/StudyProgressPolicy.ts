@@ -17,10 +17,16 @@ export const STUDY_STAGES: readonly StudyStageSpec[] = [
 ] as const;
 
 export const GEWUYUAN_ROOT_PATH = "01_藏经阁（知识库）/格物院（课程与学科）";
+export const DEFAULT_QUESTION_BANK_PATH = ".scriptorium-bank/2028考研题库";
+export const DEFAULT_ERROR_CARDS_ROOT_PATH = "01_藏经阁（知识库）/格物院（课程与学科）/2028考研/错题库";
 
 export interface StudyProfileConfig {
   /** Vault-relative folder scanned for subject study notes & 4-stage progress. */
   studyRootPath: string;
+  /** Vault-relative cold storage folder (hidden dot-dir recommended) for JSON question bank. */
+  questionBankPath: string;
+  /** Vault-relative root folder where exported error cards are organized by `error_folder`. */
+  errorCardsRootPath: string;
   /** Tags that automatically enable 4-stage tracking outside studyRootPath. */
   studyTags: string[];
   /** Exact hub/MOC basenames excluded from weak-concept hotspot aggregation. */
@@ -31,6 +37,8 @@ export interface StudyProfileConfig {
 
 export const DEFAULT_STUDY_PROFILE: StudyProfileConfig = {
   studyRootPath: GEWUYUAN_ROOT_PATH,
+  questionBankPath: DEFAULT_QUESTION_BANK_PATH,
+  errorCardsRootPath: DEFAULT_ERROR_CARDS_ROOT_PATH,
   studyTags: [
     "2028考研",
     "考研",
@@ -65,6 +73,11 @@ export const DEFAULT_STUDY_PROFILE: StudyProfileConfig = {
 
 export function resolveStudyProfile(override?: Partial<StudyProfileConfig> | null): StudyProfileConfig {
   const root = normalizeText(override?.studyRootPath).replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
+  const hasBankOverride = typeof override?.questionBankPath === "string";
+  const bankPath = hasBankOverride
+    ? normalizeText(override?.questionBankPath).replace(/\\/g, "/").replace(/^\/+|\/+$/g, "")
+    : DEFAULT_STUDY_PROFILE.questionBankPath;
+  const errorRoot = normalizeText(override?.errorCardsRootPath).replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
   const studyTags = Array.isArray(override?.studyTags) && override.studyTags.length > 0
     ? override.studyTags.map(v => normalizeText(v)).filter(Boolean)
     : [...DEFAULT_STUDY_PROFILE.studyTags];
@@ -76,6 +89,8 @@ export function resolveStudyProfile(override?: Partial<StudyProfileConfig> | nul
     : [...DEFAULT_STUDY_PROFILE.reviewIntervalsDays];
   return {
     studyRootPath: root || DEFAULT_STUDY_PROFILE.studyRootPath,
+    questionBankPath: bankPath,
+    errorCardsRootPath: errorRoot || DEFAULT_STUDY_PROFILE.errorCardsRootPath,
     studyTags,
     excludedHubNames,
     reviewIntervalsDays: reviewIntervalsDays.length > 0 ? reviewIntervalsDays : [...DEFAULT_STUDY_PROFILE.reviewIntervalsDays],
