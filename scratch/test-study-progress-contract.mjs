@@ -66,9 +66,11 @@ assert.equal(s4.mastery_status, "已掌握");
 // 4. Transpile & UI integration contract check
 for (const rel of [
   "../src/aetheric/services/StudyProgressService.ts",
+  "../src/aetheric/pages/ErrorReviewModal.ts",
   "../src/aetheric/pages/ScheduleModals.ts",
   "../src/aetheric/pages/SchedulePage.ts",
   "../src/aetheric/pages/NavigationPage.ts",
+  "../src/aetheric/ui/TopBarView.ts",
   "../src/aetheric/ui/ContextPaneView.ts",
 ]) {
   const src = fs.readFileSync(new URL(rel, import.meta.url), "utf8");
@@ -80,13 +82,18 @@ for (const rel of [
 }
 
 const scheduleSrc = fs.readFileSync(new URL("../src/aetheric/pages/SchedulePage.ts", import.meta.url), "utf8");
+const modalSrc = fs.readFileSync(new URL("../src/aetheric/pages/ErrorReviewModal.ts", import.meta.url), "utf8");
+const topBarSrc = fs.readFileSync(new URL("../src/aetheric/ui/TopBarView.ts", import.meta.url), "utf8");
+const shellSrc = fs.readFileSync(new URL("../src/aetheric/AethericShellView.ts", import.meta.url), "utf8");
 const navSrc = fs.readFileSync(new URL("../src/aetheric/pages/NavigationPage.ts", import.meta.url), "utf8");
 const contextSrc = fs.readFileSync(new URL("../src/aetheric/ui/ContextPaneView.ts", import.meta.url), "utf8");
-assert.ok(scheduleSrc.includes("错题回炉 · 今日到期"));
-assert.ok(scheduleSrc.includes("advanceErrorCardReview"));
-assert.ok(scheduleSrc.includes("ErrorCardRecallModal"));
+assert.ok(!scheduleSrc.includes("错题回炉 · 今日到期"), "Error review list must stay decoupled from SchedulePage sidebar");
+assert.ok(topBarSrc.includes("openErrorReviewHub"));
+assert.ok(shellSrc.includes("openErrorReviewHub"));
+assert.ok(modalSrc.includes("AosUI.segmentedControl"));
+assert.ok(modalSrc.includes("aos-workbench-action"));
+assert.ok(scheduleSrc.includes("ErrorReviewModal"));
 assert.ok(scheduleSrc.includes("sourceStudyStageLabel"));
-assert.ok(scheduleSrc.includes("errorDetails.open = shouldOpenErrorPanel"));
 assert.ok(scheduleSrc.includes("聚焦单日"));
 assert.ok(scheduleSrc.includes("computeOverlapColumnLayout"));
 assert.ok(navSrc.includes("renderStudyStageStepper"));

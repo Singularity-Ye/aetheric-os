@@ -338,3 +338,545 @@
   border-color: #f7d5a5;
   color: #fff4e0;
 }
+
+/* Unified Error-Review & Active-Recall Hub Modal (reuses Aetheric .aos-panel & .aos-workbench-action) */
+.aos-error-review-top-btn.has-due {
+  border-color: var(--aos-gold) !important;
+}
+
+.modal.aos-error-recall-dialog {
+  width: min(780px, calc(100vw - 40px));
+  max-width: min(780px, calc(100vw - 40px));
+  background: var(--aos-ivory);
+  border: 1px solid var(--aos-border-strong);
+  border-radius: var(--aos-radius-lg, 16px);
+  box-shadow: var(--aos-shadow);
+  color: var(--aos-ink);
+  padding: 18px 20px 16px;
+}
+
+.aos-error-recall-modal {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: min(84vh, 820px);
+  padding: 0;
+}
+
+.aos-recall-top-shell {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-right: 26px;
+}
+
+.aos-recall-top-title-group {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.aos-recall-hub-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--aos-ink);
+}
+
+.aos-recall-sub-status {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--aos-ink-muted);
+}
+
+.aos-recall-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
+  padding-right: 4px;
+  min-height: 200px;
+}
+
+.aos-recall-summary-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.aos-recall-summary-meta {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.aos-recall-summary-headline {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--aos-ink);
+  margin-bottom: 6px;
+}
+
+.aos-recall-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.aos-schedule-error-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  flex: 0 0 7px;
+  background: var(--aos-gold);
+}
+
+.aos-schedule-error-dot.is-tone-net { background: #2698c8; }
+.aos-schedule-error-dot.is-tone-arch { background: #c58122; }
+.aos-schedule-error-dot.is-tone-os { background: #2e9b65; }
+.aos-schedule-error-dot.is-tone-ds { background: #c8564e; }
+.aos-schedule-error-dot.is-tone-math { background: #7866d7; }
+
+.aos-recall-overview-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.aos-recall-overview-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: var(--aos-radius-sm, 8px);
+  border: 1px solid var(--aos-border);
+  background: var(--aos-ivory);
+  cursor: pointer;
+  transition: border-color var(--aos-dur-micro, 120ms) ease, background-color var(--aos-dur-micro, 120ms) ease;
+}
+
+.aos-recall-overview-row:hover,
+.aos-recall-overview-row:focus-visible {
+  outline: none;
+  border-color: var(--aos-border-strong);
+  background: var(--aos-paper);
+}
+
+.aos-recall-overview-info {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.aos-recall-overview-title {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--aos-ink);
+  line-height: 1.35;
+}
+
+.aos-recall-overview-meta {
+  margin-top: 2px;
+  font-size: 10.5px;
+  color: var(--aos-ink-muted);
+}
+
+.aos-recall-overview-meta.is-overdue {
+  color: #b4423b;
+  font-weight: 700;
+}
+
+.aos-recall-overview-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.aos-recall-progress-strip {
+  padding-right: 4px;
+}
+
+.aos-recall-progress-track {
+  height: 5px;
+  border-radius: 999px;
+  background: var(--aos-paper-strong);
+  overflow: hidden;
+}
+
+.aos-recall-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--aos-gold) 0%, var(--aos-green) 100%);
+  transition: width 240ms var(--aos-ease-paper, ease);
+}
+
+.aos-recall-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.aos-recall-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.aos-recall-subject-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--aos-border-strong);
+  background: var(--aos-paper);
+  color: var(--aos-ink);
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.aos-recall-progress-pill,
+.aos-recall-meta-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.aos-recall-progress-pill {
+  background: rgba(169, 111, 23, 0.12);
+  color: var(--aos-gold);
+}
+
+.aos-recall-meta-pill {
+  border: 1px solid var(--aos-border);
+  background: var(--aos-surface-muted);
+  color: var(--aos-ink-muted);
+}
+
+.aos-recall-meta-pill.is-overdue {
+  border-color: rgba(200, 86, 78, 0.38);
+  background: rgba(200, 86, 78, 0.1);
+  color: #b4423b;
+}
+
+.aos-recall-nav-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+@keyframes aosRecallSlideNext {
+  from { opacity: 0; transform: translateX(16px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes aosRecallSlidePrev {
+  from { opacity: 0; transform: translateX(-16px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes aosRecallFlipReveal {
+  from { opacity: 0.3; transform: perspective(900px) rotateX(-6deg) translateY(5px); }
+  to { opacity: 1; transform: perspective(900px) rotateX(0deg) translateY(0); }
+}
+
+@keyframes aosRecallFadeEnter {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.aos-recall-flashcard {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px 20px;
+  transition: transform 140ms var(--aos-ease-tactile, ease), opacity 140ms ease;
+}
+
+.aos-recall-flashcard.is-front {
+  min-height: 210px;
+  justify-content: center;
+}
+
+.aos-recall-flashcard.is-entering { animation: aosRecallFadeEnter 180ms var(--aos-ease-paper, ease); }
+.aos-recall-flashcard.is-slide-next { animation: aosRecallSlideNext 200ms var(--aos-ease-paper, ease); }
+.aos-recall-flashcard.is-slide-prev { animation: aosRecallSlidePrev 200ms var(--aos-ease-paper, ease); }
+.aos-recall-flashcard.is-flip-reveal { animation: aosRecallFlipReveal 220ms var(--aos-ease-paper, ease); }
+.aos-recall-flashcard.is-exiting-left { opacity: 0; transform: translateX(-18px); }
+.aos-recall-flashcard.is-exiting-right { opacity: 0; transform: translateX(18px); }
+
+.aos-recall-card-eyebrow {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--aos-gold);
+}
+
+.aos-recall-markdown {
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: var(--aos-ink);
+}
+
+.aos-recall-markdown.is-front-prompt {
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+.aos-recall-markdown > :first-child { margin-top: 0; }
+.aos-recall-markdown > :last-child { margin-bottom: 0; }
+
+.aos-recall-hint-box {
+  padding: 10px 12px;
+  border-radius: var(--aos-radius-sm, 8px);
+  border: 1px solid rgba(169, 111, 23, 0.34);
+  background: rgba(169, 111, 23, 0.08);
+  font-size: 12.5px;
+}
+
+.aos-recall-front-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 2px;
+}
+
+.aos-recall-front-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.aos-recall-reveal-action {
+  min-height: 36px;
+  padding: 0 16px;
+  font-size: 12px;
+}
+
+.aos-recall-back-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px dashed var(--aos-border);
+}
+
+.aos-recall-back-title {
+  margin: 0;
+  font-size: 15.5px;
+  line-height: 1.35;
+  color: var(--aos-ink);
+}
+
+.aos-recall-error-type-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(200, 86, 78, 0.35);
+  background: rgba(200, 86, 78, 0.1);
+  color: #b4423b;
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.aos-recall-compare-box {
+  padding: 11px 13px;
+  border-radius: var(--aos-radius-sm, 8px);
+  border: 1px solid var(--aos-border);
+}
+
+.aos-recall-compare-box.is-mistake {
+  border-color: rgba(169, 111, 23, 0.34);
+  background: rgba(169, 111, 23, 0.07);
+}
+
+.aos-recall-compare-box.is-derivation {
+  border-color: var(--aos-border);
+  background: var(--aos-ivory);
+}
+
+.aos-recall-compare-label {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: var(--aos-ink-muted);
+  margin-bottom: 6px;
+}
+
+.aos-recall-prompt-recap {
+  border: 1px dashed var(--aos-border);
+  border-radius: var(--aos-radius-sm, 8px);
+  padding: 7px 11px;
+  background: var(--aos-surface-muted);
+}
+
+.aos-recall-prompt-recap summary {
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--aos-ink-muted);
+}
+
+.aos-recall-takeaway-box {
+  padding: 10px 12px;
+  border-radius: var(--aos-radius-sm, 8px);
+  border: 1px solid var(--aos-border);
+  background: var(--aos-ivory);
+}
+
+.aos-recall-checklist {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.aos-recall-check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  background: var(--aos-surface-muted);
+  cursor: pointer;
+}
+
+.aos-recall-check-item:hover {
+  background: var(--aos-paper-strong);
+}
+
+.aos-recall-check-item input[type="checkbox"] {
+  margin-top: 3px;
+  accent-color: var(--aos-green);
+}
+
+.aos-recall-check-item.is-checked .aos-recall-check-text {
+  opacity: 0.68;
+}
+
+.aos-recall-check-text {
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--aos-ink);
+}
+
+.aos-recall-check-text p { margin: 0; }
+
+.aos-recall-no-split-note {
+  font-size: 12px;
+  color: var(--aos-ink-muted);
+}
+
+.aos-schedule-weak-concept-chips,
+.aos-recall-concept-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.aos-recall-concept-links {
+  padding-top: 8px;
+  border-top: 1px dashed var(--aos-border);
+}
+
+.aos-recall-concept-label {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: var(--aos-ink-muted);
+}
+
+.aos-recall-concept-btn.is-unresolved {
+  border-style: dashed;
+  opacity: 0.85;
+}
+
+.aos-recall-footer {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  padding-top: 2px;
+}
+
+.aos-recall-grade-action {
+  height: auto;
+  min-height: 48px;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  gap: 4px;
+  padding: 8px 11px;
+  text-align: left;
+}
+
+.aos-recall-grade-main {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  font-weight: 800;
+}
+
+.aos-recall-grade-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.aos-recall-grade-key {
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid var(--aos-border);
+  background: var(--aos-ivory);
+  color: var(--aos-ink-muted);
+  font-family: var(--aos-font-mono);
+  font-size: 10px;
+}
+
+.aos-recall-grade-sub {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--aos-ink-muted);
+}
+
+.aos-recall-complete {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 32px 20px 26px;
+  text-align: center;
+}
+
+.aos-recall-complete-icon {
+  color: var(--aos-green);
+}
+
+.aos-recall-complete-icon svg {
+  width: 36px;
+  height: 36px;
+}
+
+.aos-recall-complete-desc {
+  font-size: 12.5px;
+  color: var(--aos-ink-muted);
+  max-width: 420px;
+  line-height: 1.55;
+}
+
+.aos-recall-complete-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}

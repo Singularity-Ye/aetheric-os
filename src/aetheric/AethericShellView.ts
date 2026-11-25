@@ -30,6 +30,8 @@ import { TopBarView } from "./ui/TopBarView";
 import { MODULES, ModeRailView } from "./ui/ModeRailView";
 import { NoteVaultActions } from "./ui/NoteVaultActions";
 import { StudyProgressService } from "./services/StudyProgressService";
+import { ErrorReviewModal } from "./pages/ErrorReviewModal";
+import { formatLocalDate } from "./pages/ScheduleModals";
 import { moduleUsesContextPane } from "./ModuleSurfacePolicy";
 import {
   MODULE_SHORTCUT_IDS,
@@ -497,6 +499,8 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
       selectFolder: folderPath => this.selectFolder(folderPath),
       selectNode: node => this.selectNode(node),
       openGlobalAgentDock: () => this.openGlobalAgentDock(),
+      openErrorReviewHub: () => this.openErrorReviewHub(),
+      getErrorReviewStatus: () => this.getTopBarErrorReviewStatus(),
       executeSearchQuery: query => {
         this.switchModule("navigation");
         this.plugin.store.patch({ searchQuery: query }, false);
@@ -1204,10 +1208,55 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     return this.plugin.indexService.isReady() ? `索引 ${this.plugin.indexService.getFileCount().toLocaleString()}` : "索引准备中";
   }
 
+  private getTopBarErrorReviewStatus(): { text: string; hasDue: boolean } {
+    if (!this.plugin.indexService.isReady()) return { text: "错题回炉", hasDue: false };
+    const todayIso = formatLocalDate(new Date());
+    const progress = this.getStudyProgressService().getTodayErrorProgress(todayIso);
+    if (progress.dueCount > 0) {
+      return { text: `错题 · ${progress.dueCount}`, hasDue: true };
+    }
+    if (progress.clearedCount > 0) {
+      return { text: "错题 · 已清", hasDue: false };
+    }
+    return { text: "错题回炉", hasDue: false };
+  }
+
+  private openErrorReviewHub(): void {
+    const todayIso = formatLocalDate(new Date());
+    const studyService = this.getStudyProgressService();
+    new ErrorReviewModal(this.app, studyService, todayIso, {
+      initialMode: "overview",
+      onOpenNote: (path, newTab) => this.openFileByPath(path, { newTab }),
+      onAttachToSchedule: async card => {
+        const existing = await this.plugin.planLedger.findPlanItemBySource(card.path);
+        if (existing) {
+          new Notice(existing.status === "done" ? "该错题已对应一条完成计划" : "该错题已在日程候选任务中");
+          return;
+        }
+        await this.plugin.planLedger.createPlanItem({
+          title: `错题复盘｜${card.title}`,
+          kind: "micro_task",
+          date: todayIso,
+          scheduled: false,
+          start: "09:00",
+          end: "10:00",
+          sourceNotePath: card.path,
+        });
+        new Notice("已加入日程候选任务");
+        this.refreshScheduleIfActive();
+      },
+      onChanged: () => {
+        this.updateIndexStatus();
+        this.refreshScheduleIfActive();
+      },
+    }).open();
+  }
+
   private updateIndexStatus(): void {
     if (!this.indexStatus) return;
     const nextText = this.showIndexStatusText();
     if (this.indexStatus.textContent !== nextText) this.indexStatus.textContent = nextText;
+    this.topBarView?.updateErrorReviewBadge();
   }
 
   private getWorkspace(): AethericWorkspace | null {

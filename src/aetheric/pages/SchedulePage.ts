@@ -7,13 +7,12 @@ import { attachMiddleClickOpen } from "../ui/AosUI";
 import type { StudyProgressService } from "../services/StudyProgressService";
 import {
   addDaysToIsoDate,
-  formatCompactErrorCardTitle,
-  getErrorSubjectTone,
   isErrorCardFrontmatter,
   toErrorCardSummary,
   type ErrorCardSummary,
 } from "../StudyProgressPolicy";
 import { computeOverlapColumnLayout } from "../ScheduleLayoutPolicy";
+import { ErrorReviewModal } from "./ErrorReviewModal";
 import {
   SCHEDULE_DAY_START,
   SCHEDULE_DAY_END,
@@ -26,7 +25,6 @@ import {
   getWeekDates,
   ScheduleCreateModal,
   ScheduleShortcutModal,
-  ErrorCardRecallModal,
 } from "./ScheduleModals";
 
 export interface SchedulePageContext {
@@ -58,8 +56,6 @@ export class SchedulePage {
   public scheduleRenderToken = 0;
   private timelineViewMode: "week" | "day" = "week";
   private focusedDate: string | null = null;
-  private errorReviewExpanded: boolean | null = null;
-  private errorSubjectFilter = "全部";
   private schedulePreviewOverrides = new Map<string, { date: string; start: string; end: string }>();
   private scheduleKeyboardUpdates = new Set<string>();
   private activeGestureCleanup: (() => void) | null = null;
@@ -308,38 +304,6 @@ export class SchedulePage {
     return this.context.studyProgressService.getStudyStageBadge(node);
   }
 
-  private async attachErrorCardToCandidate(card: ErrorCardSummary, date: string, render: () => Promise<void>): Promise<void> {
-    if (this.context.inspirationAttachInFlight.has(card.path)) return;
-    this.context.inspirationAttachInFlight.add(card.path);
-    try {
-      const existing = await this.context.plugin.planLedger.findPlanItemBySource(card.path);
-      if (existing) {
-        this.selectedScheduleItemId = existing.item_id;
-        this.scheduleDetailOpen = true;
-        new Notice(existing.status === "done" ? "该错题已对应一条完成计划，已打开详情" : "该错题已挂接到候选任务，已打开详情");
-        await render();
-        return;
-      }
-      const item = await this.context.plugin.planLedger.createPlanItem({
-        title: `错题复盘｜${card.title}`,
-        kind: "micro_task",
-        date,
-        scheduled: false,
-        start: "09:00",
-        end: "10:00",
-        sourceNotePath: card.path,
-      });
-      this.selectedScheduleItemId = item.item_id;
-      this.scheduleDetailOpen = true;
-      await render();
-      new Notice("已将到期错题加入候选任务；可拖入时间轴安排复盘");
-    } catch (error: any) {
-      new Notice("加入错题复盘失败：" + (error instanceof Error ? error.message : String(error)));
-    } finally {
-      this.context.inspirationAttachInFlight.delete(card.path);
-    }
-  }
-
   private async attachInspirationToCandidate(file: KnowledgeNodeViewModel, date: string): Promise<void> {
     if (this.context.inspirationAttachInFlight.has(file.path)) return;
     this.context.inspirationAttachInFlight.add(file.path);
@@ -506,236 +470,6 @@ export class SchedulePage {
         const completedSummary = completedDetails.createEl("summary");
         completedSummary.createSpan({ text: `已完成 / 历史 · ${completedItems.length}` });
         completedItems.slice(0, 8).forEach(item => renderPlanRow(item, "completed"));
-      }
-
-      if (this.context.studyProgressService) {
-        const studyService = this.context.studyProgressService;
-        const dueErrorCards = studyService.getDueErrorCards(snapshot.date);
-        const todayProgress = studyService.getTodayErrorProgress(snapshot.date);
-        const shouldOpenErrorPanel = this.errorReviewExpanded ?? dueErrorCards.length > 0;
-        const errorDetails = inbox.createEl("details", { cls: "aos-schedule-error-review" });
-        errorDetails.open = shouldOpenErrorPanel;
-        const errorSummary = errorDetails.createEl("summary", {
-          cls: "aos-schedule-error-review-summary",
-          attr: { title: "点击展开或收起今日到期错题回炉列表" },
-        });
-        const summaryLeft = errorSummary.createSpan({ cls: "aos-schedule-error-review-left" });
-        const chevronEl = summaryLeft.createSpan({ cls: "aos-schedule-error-review-chevron" });
-        setIcon(chevronEl, shouldOpenErrorPanel ? "chevron-down" : "chevron-right");
-        summaryLeft.createSpan({ cls: "aos-schedule-error-review-title", text: "错题回炉 · 今日到期" });
-        const summaryRight = errorSummary.createSpan({ cls: "aos-schedule-error-review-right" });
-        summaryRight.createSpan({
-          cls: `aos-schedule-error-review-badge ${dueErrorCards.length > 0 ? "is-due" : "is-clear"}`,
-          text: dueErrorCards.length > 0 ? `${dueErrorCards.length} 道待刷` : "今日已清",
-        });
-        const toggleCueEl = summaryRight.createSpan({
-          cls: "aos-schedule-error-review-cue",
-          text: shouldOpenErrorPanel ? "收起" : "展开",
-        });
-        errorDetails.addEventListener("toggle", () => {
-          this.errorReviewExpanded = errorDetails.open;
-          chevronEl.empty();
-          setIcon(chevronEl, errorDetails.open ? "chevron-down" : "chevron-right");
-          toggleCueEl.textContent = errorDetails.open ? "收起" : "展开";
-        });
-
-        if (todayProgress.totalCount > 0) {
-          const pct = Math.round((todayProgress.clearedCount / todayProgress.totalCount) * 100);
-          const progressCard = errorDetails.createDiv({ cls: "aos-schedule-error-progress" });
-          const progressHead = progressCard.createDiv({ cls: "aos-schedule-error-progress-head" });
-          progressHead.createSpan({
-            cls: "aos-schedule-error-progress-label",
-            text: `今日已消灭 ${todayProgress.clearedCount} / ${todayProgress.totalCount}`,
-          });
-          progressHead.createSpan({
-            cls: "aos-schedule-error-progress-pct",
-            text: `${pct}%`,
-          });
-          const track = progressCard.createDiv({ cls: "aos-schedule-error-progress-track" });
-          const fill = track.createDiv({ cls: "aos-schedule-error-progress-fill" });
-          fill.style.width = `${pct}%`;
-        }
-
-        if (!dueErrorCards.length) {
-          const clearedBox = errorDetails.createDiv({
-            cls: `aos-schedule-error-cleared ${todayProgress.clearedCount > 0 ? "is-celebrate" : ""}`.trim(),
-          });
-          const ico = clearedBox.createSpan({ cls: "aos-schedule-error-cleared-icon" });
-          setIcon(ico, todayProgress.clearedCount > 0 ? "sparkles" : "check-circle-2");
-          clearedBox.createDiv({
-            cls: "aos-schedule-error-cleared-text",
-            text: todayProgress.clearedCount > 0
-              ? `今日 ${todayProgress.clearedCount} 道错题已全部清零，保持节奏继续推进正课！`
-              : "今天没有到期的待刷错题，继续按节奏推进正课或刷题吧。",
-          });
-        } else {
-          const subjectCounts = new Map<string, number>();
-          for (const card of dueErrorCards) {
-            subjectCounts.set(card.subject, (subjectCounts.get(card.subject) ?? 0) + 1);
-          }
-          if (this.errorSubjectFilter !== "全部" && !subjectCounts.has(this.errorSubjectFilter)) {
-            this.errorSubjectFilter = "全部";
-          }
-          const filteredDueCards = this.errorSubjectFilter === "全部"
-            ? dueErrorCards
-            : dueErrorCards.filter(card => card.subject === this.errorSubjectFilter);
-          const estMinutes = Math.max(1, Math.ceil(filteredDueCards.length * 1.2));
-
-          const heroCta = errorDetails.createEl("button", {
-            type: "button",
-            cls: "aos-schedule-error-hero-cta",
-            attr: { title: "开启盲刷抽认卡：先独立回忆题面，再翻面核对解析与分级推进" },
-          });
-          const ctaLeft = heroCta.createSpan({ cls: "aos-schedule-error-hero-cta-left" });
-          const ctaIco = ctaLeft.createSpan({ cls: "aos-schedule-error-hero-cta-ico" });
-          setIcon(ctaIco, "play");
-          ctaLeft.createSpan({
-            cls: "aos-schedule-error-hero-cta-text",
-            text: this.errorSubjectFilter === "全部"
-              ? `开启今日盲刷（${filteredDueCards.length} 题 · 约 ${estMinutes} 分钟）`
-              : `盲刷 ${this.errorSubjectFilter}（${filteredDueCards.length} 题 · 约 ${estMinutes} 分钟）`,
-          });
-          const ctaArrow = heroCta.createSpan({ cls: "aos-schedule-error-hero-cta-arrow" });
-          setIcon(ctaArrow, "arrow-right");
-          heroCta.addEventListener("click", () => {
-            this.openErrorCardRecall(filteredDueCards, 0, snapshot.date, () => { void render(); });
-          });
-
-          if (subjectCounts.size > 1) {
-            const filterRow = errorDetails.createDiv({ cls: "aos-schedule-error-filters" });
-            const makeFilterChip = (label: string, count: number, value: string, tone?: string): void => {
-              const active = this.errorSubjectFilter === value;
-              const pill = filterRow.createEl("button", {
-                type: "button",
-                cls: `aos-schedule-error-filter-pill ${active ? "is-active" : ""}`.trim(),
-              });
-              if (tone) {
-                pill.createSpan({ cls: `aos-schedule-error-dot is-tone-${tone}` });
-              }
-              pill.createSpan({ text: `${label} ${count}` });
-              pill.addEventListener("click", () => {
-                this.errorSubjectFilter = value;
-                void render();
-              });
-            };
-            makeFilterChip("全部", dueErrorCards.length, "全部");
-            for (const [subj, cnt] of subjectCounts.entries()) {
-              makeFilterChip(subj, cnt, subj, getErrorSubjectTone(subj));
-            }
-          }
-
-          const compactList = errorDetails.createDiv({ cls: "aos-schedule-error-compact-list" });
-          for (const [cardIndex, card] of filteredDueCards.slice(0, 8).entries()) {
-            const tone = getErrorSubjectTone(card.subject);
-            const compactTitle = formatCompactErrorCardTitle(card.title, card.subject);
-            const errRow = compactList.createDiv({
-              cls: "aos-schedule-error-compact-card",
-              attr: {
-                role: "button",
-                tabindex: "0",
-                title: `点击直接进入盲刷：${card.title}`,
-              },
-            });
-            errRow.addEventListener("click", () => {
-              this.openErrorCardRecall(filteredDueCards, cardIndex, snapshot.date, () => { void render(); });
-            });
-            errRow.addEventListener("keydown", event => {
-              if (event.key === "Enter" || event.key === " ") {
-                event.preventDefault();
-                this.openErrorCardRecall(filteredDueCards, cardIndex, snapshot.date, () => { void render(); });
-              }
-            });
-
-            const dot = errRow.createSpan({ cls: `aos-schedule-error-dot is-tone-${tone}` });
-            dot.setAttribute("aria-hidden", "true");
-
-            const errContent = errRow.createDiv({ cls: "aos-schedule-error-compact-content" });
-            errContent.createDiv({ cls: "aos-schedule-error-compact-title", text: compactTitle });
-            const dueBadgeText = card.overdueDays > 0
-              ? `逾期 ${card.overdueDays} 天`
-              : card.nextReview
-                ? "今日到期"
-                : "首轮待刷";
-            const metaLine = [
-              this.errorSubjectFilter === "全部" ? card.subject : "",
-              card.chapter,
-              card.masteryStatus,
-              dueBadgeText,
-            ].filter(Boolean).join(" · ");
-            errContent.createDiv({
-              cls: `aos-schedule-error-compact-meta ${card.overdueDays > 0 ? "is-overdue" : ""}`.trim(),
-              text: metaLine,
-            });
-
-            const hoverActions = errRow.createDiv({ cls: "aos-schedule-error-hover-actions" });
-            const openErr = this.createScheduleButton(hoverActions, "", "eye", "aos-schedule-error-micro-btn", "打开错题原文");
-            openErr.addEventListener("click", event => {
-              event.stopPropagation();
-              const node = this.context.toNode(card.path);
-              if (node) void this.context.openNode(node);
-            });
-            attachMiddleClickOpen(openErr, () => {
-              const node = this.context.toNode(card.path);
-              if (node) void this.context.openNode(node, { newTab: true });
-            });
-
-            if (!linkedSourcePaths.has(card.path)) {
-              const queueErr = this.createScheduleButton(hoverActions, "", "calendar-plus", "aos-schedule-error-micro-btn", "排入日程候选");
-              queueErr.addEventListener("click", event => {
-                event.stopPropagation();
-                queueErr.disabled = true;
-                void this.attachErrorCardToCandidate(card, snapshot.date, () => render()).finally(() => {
-                  if (queueErr.isConnected) queueErr.disabled = false;
-                });
-              });
-            }
-          }
-          if (filteredDueCards.length > 8) {
-            errorDetails.createDiv({
-              cls: "aos-panel-note",
-              text: `列表仅展示前 8 道；点上方「开启今日盲刷」可连刷全部 ${filteredDueCards.length} 道。`,
-            });
-          }
-        }
-
-        const weakHotspots = studyService.getWeakConceptHotspots(snapshot.date, 8);
-        if (weakHotspots.length > 0) {
-          const hotspotBlock = errorDetails.createDiv({ cls: "aos-schedule-weak-concepts" });
-          hotspotBlock.createDiv({
-            cls: "aos-schedule-weak-concepts-head",
-            text: "关联薄弱考点（已过滤总控台/索引枢纽）",
-            attr: { title: "保留 [[2028考研总控台]] 与索引页导航，但在聚合高频踩坑考点时通过白名单过滤，避免污染排名" },
-          });
-          const chipWrap = hotspotBlock.createDiv({ cls: "aos-schedule-weak-concept-chips" });
-          for (const hotspot of weakHotspots) {
-            const chip = chipWrap.createEl("button", {
-              type: "button",
-              cls: `aos-schedule-concept-chip ${hotspot.resolved ? "is-resolved" : "is-unresolved"}`,
-              attr: {
-                title: hotspot.resolved
-                  ? `打开原子考点「${hotspot.title}」（关联 ${hotspot.errorCount} 道未掌握错题）`
-                  : `「${hotspot.title}」为待沉淀原子笔记（已有 ${hotspot.errorCount} 道错题指向此空链）`,
-              },
-            });
-            chip.createSpan({ cls: "aos-schedule-concept-name", text: hotspot.title });
-            chip.createSpan({ cls: "aos-schedule-concept-count", text: `${hotspot.errorCount}题` });
-            chip.addEventListener("click", () => {
-              if (hotspot.path) {
-                const node = this.context.toNode(hotspot.path);
-                if (node) void this.context.openNode(node);
-                else this.context.openFileByPath(hotspot.path);
-              } else {
-                new Notice(`「${hotspot.title}」尚未创建笔记，可从对应错题正文的红链点击新建`);
-              }
-            });
-            if (hotspot.path) {
-              attachMiddleClickOpen(chip, () => {
-                const node = this.context.toNode(hotspot.path!);
-                if (node) void this.context.openNode(node, { newTab: true });
-              });
-            }
-          }
-        }
       }
 
       const inspirationCandidates = inbox.createDiv({ cls: "aos-schedule-inspiration-candidates" });
@@ -1288,12 +1022,14 @@ export class SchedulePage {
   ): void {
     const studyService = this.context.studyProgressService;
     if (!studyService) return;
-    new ErrorCardRecallModal(this.context.app, cards, studyService, todayDateStr, {
+    new ErrorReviewModal(this.context.app, studyService, todayDateStr, {
+      initialMode: "recall",
+      cards,
       startIndex,
-      onOpenNote: (path: string) => {
+      onOpenNote: (path: string, newTab?: boolean) => {
         const node = this.context.toNode(path);
-        if (node) void this.context.openNode(node);
-        else this.context.openFileByPath(path);
+        if (node) void this.context.openNode(node, { newTab });
+        else this.context.openFileByPath(path, { newTab });
       },
       onChanged,
     }).open();
