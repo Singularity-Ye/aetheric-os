@@ -10,6 +10,7 @@ export type WorkspaceShortcutId =
   | "module.intelligence"
   | "module.knowledge"
   | "module.logs"
+  | "module.study"
   | "graph.map"
   | "graph.relation"
   | "graph.depth.workspace"
@@ -43,6 +44,7 @@ export const DEFAULT_WORKSPACE_SHORTCUTS: WorkspaceShortcutSettings = Object.fre
   "module.inspiration": "Alt+Z",
   "module.knowledge": "Alt+X",
   "module.logs": "Alt+C",
+  "module.study": "Alt+R",
   "graph.map": "A",
   "graph.relation": "D",
   "graph.depth.workspace": "Q",
@@ -68,6 +70,7 @@ export const LEGACY_WORKSPACE_SHORTCUTS_V1: WorkspaceShortcutSettings = Object.f
   "module.intelligence": "Ctrl+Alt+D",
   "module.knowledge": "Ctrl+Alt+F",
   "module.logs": "Ctrl+Alt+G",
+  "module.study": "Ctrl+Alt+V",
   "graph.map": "A",
   "graph.relation": "D",
   "graph.depth.workspace": "Q",
@@ -89,6 +92,7 @@ export const LEGACY_WORKSPACE_SHORTCUTS_V2: WorkspaceShortcutSettings = Object.f
   "module.inspiration": "Ctrl+Alt+Z",
   "module.knowledge": "Ctrl+Alt+X",
   "module.logs": "Ctrl+Alt+C",
+  "module.study": "Ctrl+Alt+V",
   "graph.map": "A",
   "graph.relation": "D",
   "graph.depth.workspace": "Q",
@@ -126,12 +130,14 @@ export const MODULE_SHORTCUT_IDS: Record<AethericModule, WorkspaceShortcutId> = 
   intelligence: "module.intelligence",
   knowledge: "module.knowledge",
   logs: "module.logs",
+  study: "module.study",
 });
 
 export const WORKSPACE_SHORTCUT_DEFINITIONS: readonly WorkspaceShortcutDefinition[] = Object.freeze([
   { id: "module.overview", group: "模块切换", label: "总览", description: "全局切换到工作台总览" },
   { id: "module.schedule", group: "模块切换", label: "日程", description: "全局切换到日程时间轴" },
   { id: "module.navigation", group: "模块切换", label: "导航", description: "全局切换到目录与笔记导航" },
+  { id: "module.study", group: "模块切换", label: "研学", description: "全局切换到研学与错题工作台" },
   { id: "module.collection", group: "模块切换", label: "采集", description: "全局切换到统一采集" },
   { id: "module.tasks", group: "模块切换", label: "任务", description: "全局切换到任务账本" },
   { id: "module.intelligence", group: "模块切换", label: "情报", description: "全局切换到情报站" },

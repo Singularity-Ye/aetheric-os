@@ -58,6 +58,16 @@ const settingsCompiled = compileCommonJs(new URL("../src/settings.ts", import.me
       DEFAULT_AGENT_GATEWAY_SETTINGS: { mode: "hermes" },
     };
   }
+  if (name === "./aetheric/StudyProgressPolicy") {
+    return {
+      DEFAULT_STUDY_PROFILE: {
+        studyRootPath: "01_藏经阁（知识库）/格物院（课程与学科）",
+        studyTags: ["408"],
+        excludedHubNames: ["2028考研总控台"],
+        reviewIntervalsDays: [2, 5, 12],
+      },
+    };
+  }
   throw new Error(`Unexpected settings dependency: ${name}`);
 });
 

@@ -23,6 +23,10 @@ import {
   type AgentGatewaySettings,
   DEFAULT_AGENT_GATEWAY_SETTINGS,
 } from "./aetheric/gateway/AgentGateway";
+import {
+  DEFAULT_STUDY_PROFILE,
+  type StudyProfileConfig,
+} from "./aetheric/StudyProgressPolicy";
 
 export type { WorkspaceShortcutSettings } from "./aetheric/WorkspaceKeymap";
 export type { PathSchemaSettings, PathSlot } from "./aetheric/PathResolver";
@@ -195,6 +199,7 @@ export interface ScriptoriumSettings {
   imageGovernanceHistory: PersistedImageGovernanceBatch[];
   pathSchema?: PathSchemaSettings;
   agentGateway?: AgentGatewaySettings;
+  studyProfile?: Partial<StudyProfileConfig>;
 }
 
 export const DEFAULT_SETTINGS: ScriptoriumSettings = {
@@ -787,6 +792,63 @@ export class ScriptoriumSettingTab extends PluginSettingTab {
         .setValue(this.plugin.settings.stopDaemonOnUnload)
         .onChange(async value => {
           this.plugin.settings.stopDaemonOnUnload = value;
+          await this.plugin.saveSettings();
+        }));
+
+    // ----------------------------------------------------
+    // 6. 研学与错题模块 (可定制 / 开源适配)
+    // ----------------------------------------------------
+    containerEl.createEl("h3", { text: "6. 研学与错题模块 (个人预设 / 开源适配)" });
+    const studyDesc = containerEl.createEl("p", {
+      cls: "setting-item-description",
+      text: "将「研学」页面的学科目录、触发标签与枢纽白名单与开源内核解耦；不需要此模块时也可在左侧导航「编辑布局」中直接隐藏。",
+    });
+    studyDesc.style.marginBottom = "14px";
+
+    const currentStudy = {
+      ...DEFAULT_STUDY_PROFILE,
+      ...(this.plugin.settings.studyProfile ?? {}),
+    };
+
+    new Setting(containerEl)
+      .setName("学科研学根目录")
+      .setDesc("用于统计四阶通关进度与自动启用通关步进条的 Vault 目录前缀。")
+      .addText(text => text
+        .setPlaceholder(DEFAULT_STUDY_PROFILE.studyRootPath)
+        .setValue(currentStudy.studyRootPath)
+        .onChange(async value => {
+          const next = { ...(this.plugin.settings.studyProfile ?? {}), studyRootPath: value.trim() || DEFAULT_STUDY_PROFILE.studyRootPath };
+          this.plugin.settings.studyProfile = next;
+          await this.plugin.saveSettings();
+        }));
+
+    new Setting(containerEl)
+      .setName("研学触发标签 (逗号分隔)")
+      .setDesc("目录外笔记包含这些标签时也会展示四阶通关追踪。")
+      .addText(text => text
+        .setPlaceholder(DEFAULT_STUDY_PROFILE.studyTags.join(", "))
+        .setValue((currentStudy.studyTags ?? []).join(", "))
+        .onChange(async value => {
+          const tags = value.split(/[,，]/).map(s => s.trim()).filter(Boolean);
+          this.plugin.settings.studyProfile = {
+            ...(this.plugin.settings.studyProfile ?? {}),
+            studyTags: tags.length ? tags : [...DEFAULT_STUDY_PROFILE.studyTags],
+          };
+          await this.plugin.saveSettings();
+        }));
+
+    new Setting(containerEl)
+      .setName("薄弱考点聚合排除枢纽 (逗号分隔)")
+      .setDesc("保留中心枢纽页在图谱与导航中的跳转，但不在高频错题考点里统计这些索引/总控台页。")
+      .addText(text => text
+        .setPlaceholder(DEFAULT_STUDY_PROFILE.excludedHubNames.join(", "))
+        .setValue((currentStudy.excludedHubNames ?? []).join(", "))
+        .onChange(async value => {
+          const names = value.split(/[,，]/).map(s => s.trim()).filter(Boolean);
+          this.plugin.settings.studyProfile = {
+            ...(this.plugin.settings.studyProfile ?? {}),
+            excludedHubNames: names.length ? names : [...DEFAULT_STUDY_PROFILE.excludedHubNames],
+          };
           await this.plugin.saveSettings();
         }));
   }

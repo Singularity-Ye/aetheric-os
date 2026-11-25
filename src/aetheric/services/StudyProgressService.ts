@@ -1,7 +1,6 @@
 import { App, Notice, TFile, setIcon } from "obsidian";
 import type { KnowledgeNodeViewModel } from "../types";
 import {
-  GEWUYUAN_ROOT_PATH,
   STUDY_STAGES,
   aggregateWeakConceptHotspots,
   computeErrorReviewDecision,
@@ -12,13 +11,18 @@ import {
   isStudyConceptHubExcluded,
   isStudyTrackableNote,
   parseStudyStage,
+  resolveStudyProfile,
   selectDueErrorCards,
+  summarizeSubjectStudyProgress,
+  toErrorCardSummary,
   type ConceptTargetRef,
   type ErrorCardConceptLinkInput,
   type ErrorCardSummary,
   type ErrorReviewDecision,
   type ErrorReviewProgression,
+  type StudyProfileConfig,
   type StudyStageNumber,
+  type SubjectStudySummary,
   type TodayErrorProgress,
   type WeakConceptHotspot,
 } from "../StudyProgressPolicy";
@@ -35,6 +39,23 @@ export interface StudyStageStepperOptions {
  */
 export class StudyProgressService {
   constructor(private app: App, private plugin: any) {}
+
+  getStudyProfile(): StudyProfileConfig {
+    return resolveStudyProfile(this.plugin?.settings?.studyProfile);
+  }
+
+  private listCandidateNodes(): KnowledgeNodeViewModel[] {
+    const index = this.plugin?.indexService;
+    if (!index) return [];
+    const profile = this.getStudyProfile();
+    return typeof index.listAllIndexedFiles === "function"
+      ? index.listAllIndexedFiles()
+      : index.listFilesRecursive([profile.studyRootPath]).map((file: any) => ({
+          path: file.path,
+          title: file.basename,
+          frontmatter: file.frontmatter,
+        }));
+  }
 
   getNoteFrontmatter(node: Pick<KnowledgeNodeViewModel, "path" | "frontmatter">): Record<string, unknown> {
     const abstract = this.app.vault.getAbstractFileByPath(node.path);
@@ -73,7 +94,7 @@ export class StudyProgressService {
   ): HTMLElement | null {
     const frontmatter = this.getNoteFrontmatter(node);
     const currentStage = parseStudyStage(frontmatter);
-    const trackable = isStudyTrackableNote(node.path, frontmatter, node.tags);
+    const trackable = isStudyTrackableNote(node.path, frontmatter, node.tags, this.getStudyProfile());
 
     if (!trackable && !options.allowOptIn) return null;
 
@@ -194,22 +215,15 @@ export class StudyProgressService {
   }
 
   getAtomicConceptTargetsForCard(cardPath: string): ConceptTargetRef[] {
+    const profile = this.getStudyProfile();
     return this.collectConceptTargetRefs(cardPath).filter(
-      target => !isStudyConceptHubExcluded(target.path || target.title, target.frontmatter),
+      target => !isStudyConceptHubExcluded(target.path || target.title, target.frontmatter, profile),
     );
   }
 
   getWeakConceptHotspots(todayDateStr: string, limit = 8): WeakConceptHotspot[] {
-    const index = this.plugin.indexService;
-    if (!index) return [];
-    const nodes: KnowledgeNodeViewModel[] = typeof index.listAllIndexedFiles === "function"
-      ? index.listAllIndexedFiles()
-      : index.listFilesRecursive([GEWUYUAN_ROOT_PATH]).map((file: any) => ({
-          path: file.path,
-          title: file.basename,
-          frontmatter: file.frontmatter,
-        }));
-
+    const profile = this.getStudyProfile();
+    const nodes = this.listCandidateNodes();
     const records: ErrorCardConceptLinkInput[] = [];
     for (const node of nodes) {
       const fm = this.getNoteFrontmatter(node);
@@ -222,33 +236,30 @@ export class StudyProgressService {
         targets: this.collectConceptTargetRefs(node.path),
       });
     }
-    return aggregateWeakConceptHotspots(records, limit);
+    return aggregateWeakConceptHotspots(records, limit, profile);
   }
 
   getDueErrorCards(todayDateStr: string): ErrorCardSummary[] {
-    const index = this.plugin.indexService;
-    if (!index) return [];
-    const nodes: KnowledgeNodeViewModel[] = typeof index.listAllIndexedFiles === "function"
-      ? index.listAllIndexedFiles()
-      : index.listFilesRecursive([GEWUYUAN_ROOT_PATH]).map((file: any) => ({
-          path: file.path,
-          title: file.basename,
-          frontmatter: file.frontmatter,
-        }));
-    return selectDueErrorCards(nodes, todayDateStr);
+    return selectDueErrorCards(this.listCandidateNodes(), todayDateStr);
+  }
+
+  getAllErrorCards(todayDateStr: string): ErrorCardSummary[] {
+    return this.listCandidateNodes()
+      .filter(node => isErrorCardFrontmatter(this.getNoteFrontmatter(node), node.path))
+      .map(node => toErrorCardSummary({ ...node, frontmatter: this.getNoteFrontmatter(node) }, todayDateStr));
+  }
+
+  getSubjectStudySummaries(): SubjectStudySummary[] {
+    const profile = this.getStudyProfile();
+    const nodes = this.listCandidateNodes().map(node => ({
+      path: node.path,
+      frontmatter: this.getNoteFrontmatter(node),
+    }));
+    return summarizeSubjectStudyProgress(nodes, profile.studyRootPath);
   }
 
   getTodayErrorProgress(todayDateStr: string): TodayErrorProgress {
-    const index = this.plugin.indexService;
-    if (!index) return { clearedCount: 0, dueCount: 0, totalCount: 0 };
-    const nodes: KnowledgeNodeViewModel[] = typeof index.listAllIndexedFiles === "function"
-      ? index.listAllIndexedFiles()
-      : index.listFilesRecursive([GEWUYUAN_ROOT_PATH]).map((file: any) => ({
-          path: file.path,
-          title: file.basename,
-          frontmatter: file.frontmatter,
-        }));
-    const enriched = nodes.map(node => ({
+    const enriched = this.listCandidateNodes().map(node => ({
       path: node.path,
       frontmatter: this.getNoteFrontmatter(node),
     }));
@@ -291,7 +302,7 @@ export class StudyProgressService {
       return null;
     }
     const cacheFm = (this.app.metadataCache.getFileCache(file)?.frontmatter ?? {}) as Record<string, unknown>;
-    const progression = computeErrorReviewDecision(cacheFm, todayDateStr, decision);
+    const progression = computeErrorReviewDecision(cacheFm, todayDateStr, decision, this.getStudyProfile());
     await this.app.fileManager.processFrontMatter(file, frontmatter => {
       frontmatter.review_count = progression.review_count;
       frontmatter.mastery_status = progression.mastery_status;

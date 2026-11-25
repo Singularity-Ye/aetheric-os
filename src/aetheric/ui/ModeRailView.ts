@@ -13,6 +13,7 @@ export const MODULES: ReadonlyArray<{ id: AethericModule; label: string; icon: s
   { id: "overview", label: "总览", icon: "layout-dashboard" },
   { id: "schedule", label: "日程", icon: "calendar-days" },
   { id: "navigation", label: "导航", icon: "compass" },
+  { id: "study", label: "研学", icon: "graduation-cap" },
   { id: "collection", label: "采集", icon: "radio-tower" },
   { id: "tasks", label: "任务", icon: "clipboard-list" },
   { id: "intelligence", label: "情报", icon: "chart-no-axes-combined" },
@@ -30,19 +31,18 @@ export interface ModeRailViewContext {
   isInspirationRecycleOpen: () => boolean;
   openInspirationRecycleBin: () => void;
   getErrorReviewCount?: () => number;
-  openErrorReviewHub?: () => void;
   onHiddenActiveModule: () => void;
 }
 
 /**
  * ModeRailView manages the persistent left navigation rail: module routing,
- * error-review modal trigger, recycle-bin entry, shortcut help modal, and drag-and-drop layout customization.
+ * recycle-bin entry, shortcut help modal, and drag-and-drop layout customization.
  */
 export class ModeRailView {
   private moduleLayoutEditing = false;
   private draggedModule: AethericModule | null = null;
-  private errorReviewLabelEl: HTMLSpanElement | null = null;
-  private errorReviewButtonEl: HTMLButtonElement | null = null;
+  private studyLabelEl: HTMLSpanElement | null = null;
+  private studyButtonEl: HTMLButtonElement | null = null;
 
   constructor(private readonly ctx: ModeRailViewContext) {}
 
@@ -51,22 +51,20 @@ export class ModeRailView {
   }
 
   updateErrorReviewBadge(): void {
-    if (!this.errorReviewLabelEl || !this.errorReviewButtonEl || !this.ctx.getErrorReviewCount) return;
+    if (!this.studyLabelEl || !this.studyButtonEl || !this.ctx.getErrorReviewCount) return;
     const dueCount = this.ctx.getErrorReviewCount();
-    const nextText = dueCount > 0 ? `错题 ${dueCount}` : "错题";
-    if (this.errorReviewLabelEl.textContent !== nextText) {
-      this.errorReviewLabelEl.setText(nextText);
+    const nextText = dueCount > 0 ? `研学 ${dueCount}` : "研学";
+    if (this.studyLabelEl.textContent !== nextText) {
+      this.studyLabelEl.setText(nextText);
     }
-    this.errorReviewButtonEl.classList.toggle("has-due", dueCount > 0);
-    this.errorReviewButtonEl.setAttribute(
-      "aria-label",
-      dueCount > 0 ? `错题回炉 · ${dueCount} 道今日待刷` : "打开错题回炉台",
-    );
+    this.studyButtonEl.classList.toggle("has-due", dueCount > 0);
   }
 
   render(): void {
     const modeRail = this.ctx.container;
     modeRail.empty();
+    this.studyLabelEl = null;
+    this.studyButtonEl = null;
     const state = this.ctx.plugin.store.getSnapshot();
     const layout = normalizeModuleLayout(state.moduleLayout);
     const active = state.activeModule;
@@ -97,7 +95,13 @@ export class ModeRailView {
       }
       const icon = button.createSpan({ cls: "aos-mode-icon" });
       setIcon(icon, module.icon);
-      button.createSpan({ cls: "aos-mode-label", text: module.label });
+      const labelSpan = button.createSpan({ cls: "aos-mode-label", text: module.label });
+      if (module.id === "study") {
+        button.classList.add("aos-mode-error-button");
+        this.studyButtonEl = button;
+        this.studyLabelEl = labelSpan;
+        this.updateErrorReviewBadge();
+      }
       button.addEventListener("click", () => this.ctx.switchModule(module.id));
 
       if (this.moduleLayoutEditing && !CORE_MODULES.includes(module.id)) {
@@ -114,28 +118,6 @@ export class ModeRailView {
       }
 
       if (this.moduleLayoutEditing) this.bindModuleDrag(item, module.id);
-    }
-
-    if (this.ctx.openErrorReviewHub) {
-      const dueCount = this.ctx.getErrorReviewCount?.() ?? 0;
-      const errorItem = modeRail.createDiv({ cls: "aos-mode-item aos-mode-error-item" });
-      const errorButton = errorItem.createEl("button", {
-        cls: "aos-mode-button aos-mode-error-button",
-        attr: {
-          "aria-label": dueCount > 0 ? `错题回炉 · ${dueCount} 道今日待刷` : "打开错题回炉台",
-          "data-tooltip-position": "right",
-          title: "打开错题回炉台（查看今日待刷清单、薄弱考点与盲刷抽认卡）",
-        },
-      });
-      const errorIcon = errorButton.createSpan({ cls: "aos-mode-icon" });
-      setIcon(errorIcon, "brain");
-      this.errorReviewLabelEl = errorButton.createSpan({
-        cls: "aos-mode-label",
-        text: dueCount > 0 ? `错题 ${dueCount}` : "错题",
-      });
-      this.errorReviewButtonEl = errorButton;
-      errorButton.classList.toggle("has-due", dueCount > 0);
-      errorButton.addEventListener("click", () => this.ctx.openErrorReviewHub?.());
     }
 
     const recycleCount = this.ctx.getInspirationRecycleCount();

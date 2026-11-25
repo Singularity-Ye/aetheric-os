@@ -30,7 +30,7 @@ import { TopBarView } from "./ui/TopBarView";
 import { MODULES, ModeRailView } from "./ui/ModeRailView";
 import { NoteVaultActions } from "./ui/NoteVaultActions";
 import { StudyProgressService } from "./services/StudyProgressService";
-import { ErrorReviewModal } from "./pages/ErrorReviewModal";
+import { StudyPage } from "./pages/StudyPage";
 import { formatLocalDate } from "./pages/ScheduleModals";
 import { moduleUsesContextPane } from "./ModuleSurfacePolicy";
 import {
@@ -105,6 +105,7 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
   private imageGovernancePanel: ImageGovernancePanel | null = null;
   private navigationPage: NavigationPage | null = null;
   private inspirationPage: InspirationPage | null = null;
+  private studyPage: StudyPage | null = null;
   private studyProgressService: StudyProgressService | null = null;
   private get inspirationRecycleOpen(): boolean {
     return this.getInspirationPage().isRecycleOpen;
@@ -193,6 +194,7 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
       const navigatorChanged = change.structureChanged;
       const listChanged = state.activeModule === "navigation" && (change.structureChanged || change.contentChanged);
       const mainChanged = (state.activeModule === "overview" && (change.structureChanged || change.contentChanged))
+        || (state.activeModule === "study" && (change.structureChanged || change.contentChanged || change.relationsChanged))
         || (state.activeModule === "knowledge" && (change.structureChanged || change.contentChanged || change.relationsChanged));
       const contextChanged = state.activeModule === "navigation"
         && (change.structureChanged || change.contentChanged || (change.relationsChanged && this.contextTab === "relations"));
@@ -207,6 +209,7 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
       this.updateIndexStatus();
       if (navigatorChanged) this.renderNavigator();
       if (state.activeModule === "overview" && mainChanged) this.renderOverview();
+      if (state.activeModule === "study" && mainChanged) this.studyPage?.refresh();
       if (state.activeModule === "knowledge" && mainChanged) this.scheduleKnowledgeGraphRefresh();
       if (contextChanged) this.renderContext();
     });
@@ -252,6 +255,8 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     this.inspirationPage?.attachInFlight.clear();
     this.inspirationPage?.unmount();
     this.inspirationPage = null;
+    this.studyPage?.unmount();
+    this.studyPage = null;
     this.atlasPage?.destroy();
     this.atlasPage = null;
     this.collectionPage?.dispose();
@@ -520,7 +525,6 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
         isInspirationRecycleOpen: () => this.inspirationRecycleOpen,
         openInspirationRecycleBin: () => this.getInspirationPage().openRecycleBin(),
         getErrorReviewCount: () => this.getDueErrorReviewCount(),
-        openErrorReviewHub: () => this.openErrorReviewHub(),
         onHiddenActiveModule: () => {
           this.renderMain();
           this.renderContext();
@@ -622,10 +626,14 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
       if (module !== "inspiration") {
         this.inspirationPage?.unmount();
       }
+      if (module !== "study") {
+        this.studyPage?.unmount();
+      }
       this.mainPane.empty();
 
       if (module === "navigation") this.renderNavigation();
       else if (module === "knowledge") this.renderKnowledgeAtlas();
+      else if (module === "study") this.renderStudyPage();
       else if (module === "schedule") this.renderSchedule();
       else if (module === "collection") this.renderCollection();
       else if (module === "tasks") this.renderTasks();
@@ -1214,35 +1222,46 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     return this.getStudyProgressService().getTodayErrorProgress(todayIso).dueCount;
   }
 
-  private openErrorReviewHub(): void {
-    const todayIso = formatLocalDate(new Date());
-    const studyService = this.getStudyProgressService();
-    new ErrorReviewModal(this.app, studyService, todayIso, {
-      initialMode: "overview",
-      onOpenNote: (path, newTab) => this.openFileByPath(path, { newTab }),
-      onAttachToSchedule: async card => {
-        const existing = await this.plugin.planLedger.findPlanItemBySource(card.path);
-        if (existing) {
-          new Notice(existing.status === "done" ? "该错题已对应一条完成计划" : "该错题已在日程候选任务中");
-          return;
-        }
-        await this.plugin.planLedger.createPlanItem({
-          title: `错题复盘｜${card.title}`,
-          kind: "micro_task",
-          date: todayIso,
-          scheduled: false,
-          start: "09:00",
-          end: "10:00",
-          sourceNotePath: card.path,
-        });
-        new Notice("已加入日程候选任务");
-        this.refreshScheduleIfActive();
-      },
-      onChanged: () => {
-        this.updateIndexStatus();
-        this.refreshScheduleIfActive();
-      },
-    }).open();
+  private getStudyPage(): StudyPage {
+    if (!this.studyPage) {
+      this.studyPage = new StudyPage({
+        app: this.app,
+        studyProgressService: this.getStudyProgressService(),
+        openFileByPath: (path, options) => this.openFileByPath(path, options),
+        selectFolderAndNavigate: folderPath => {
+          this.selectFolder(folderPath);
+          this.switchModule("navigation");
+        },
+        attachErrorCardToSchedule: async (card, todayIso) => {
+          const existing = await this.plugin.planLedger.findPlanItemBySource(card.path);
+          if (existing) {
+            new Notice(existing.status === "done" ? "该错题已对应一条完成计划" : "该错题已在日程候选任务中");
+            return;
+          }
+          await this.plugin.planLedger.createPlanItem({
+            title: `错题复盘｜${card.title}`,
+            kind: "micro_task",
+            date: todayIso,
+            scheduled: false,
+            start: "09:00",
+            end: "10:00",
+            sourceNotePath: card.path,
+          });
+          new Notice("已加入日程候选任务");
+          this.refreshScheduleIfActive();
+        },
+        onStudyChanged: () => {
+          this.updateIndexStatus();
+          this.refreshScheduleIfActive();
+        },
+        onSwitchToSchedule: () => this.switchModule("schedule"),
+      });
+    }
+    return this.studyPage;
+  }
+
+  private renderStudyPage(): void {
+    this.getStudyPage().mount(this.mainPane);
   }
 
   private updateIndexStatus(): void {

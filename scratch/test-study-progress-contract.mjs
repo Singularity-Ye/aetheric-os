@@ -66,13 +66,16 @@ assert.equal(s4.mastery_status, "已掌握");
 // 4. Transpile & UI integration contract check
 for (const rel of [
   "../src/aetheric/services/StudyProgressService.ts",
+  "../src/aetheric/pages/ErrorRecallDeck.ts",
   "../src/aetheric/pages/ErrorReviewModal.ts",
+  "../src/aetheric/pages/StudyPage.ts",
   "../src/aetheric/pages/ScheduleModals.ts",
   "../src/aetheric/pages/SchedulePage.ts",
   "../src/aetheric/pages/NavigationPage.ts",
   "../src/aetheric/ui/TopBarView.ts",
   "../src/aetheric/ui/ModeRailView.ts",
   "../src/aetheric/ui/ContextPaneView.ts",
+  "../src/settings.ts",
 ]) {
   const src = fs.readFileSync(new URL(rel, import.meta.url), "utf8");
   const diags = ts.transpileModule(src, {
@@ -83,16 +86,20 @@ for (const rel of [
 }
 
 const scheduleSrc = fs.readFileSync(new URL("../src/aetheric/pages/SchedulePage.ts", import.meta.url), "utf8");
+const deckSrc = fs.readFileSync(new URL("../src/aetheric/pages/ErrorRecallDeck.ts", import.meta.url), "utf8");
 const modalSrc = fs.readFileSync(new URL("../src/aetheric/pages/ErrorReviewModal.ts", import.meta.url), "utf8");
+const studyPageSrc = fs.readFileSync(new URL("../src/aetheric/pages/StudyPage.ts", import.meta.url), "utf8");
 const railSrc = fs.readFileSync(new URL("../src/aetheric/ui/ModeRailView.ts", import.meta.url), "utf8");
 const shellSrc = fs.readFileSync(new URL("../src/aetheric/AethericShellView.ts", import.meta.url), "utf8");
 const navSrc = fs.readFileSync(new URL("../src/aetheric/pages/NavigationPage.ts", import.meta.url), "utf8");
 const contextSrc = fs.readFileSync(new URL("../src/aetheric/ui/ContextPaneView.ts", import.meta.url), "utf8");
 assert.ok(!scheduleSrc.includes("错题回炉 · 今日到期"), "Error review list must stay decoupled from SchedulePage sidebar");
-assert.ok(railSrc.includes("openErrorReviewHub"));
-assert.ok(shellSrc.includes("openErrorReviewHub"));
-assert.ok(modalSrc.includes("AosUI.segmentedControl"));
-assert.ok(modalSrc.includes("aos-workbench-action"));
+assert.ok(railSrc.includes('id: "study"'));
+assert.ok(!railSrc.includes("openErrorReviewHub"), "Hardcoded error hub icon removed in favor of reorderable Study module");
+assert.ok(shellSrc.includes("renderStudyPage"));
+assert.ok(studyPageSrc.includes("AosUI.segmentedControl"));
+assert.ok(deckSrc.includes("aos-workbench-action"));
+assert.ok(modalSrc.includes("ErrorRecallDeck"));
 assert.ok(scheduleSrc.includes("ErrorReviewModal"));
 assert.ok(scheduleSrc.includes("sourceStudyStageLabel"));
 assert.ok(scheduleSrc.includes("聚焦单日"));
@@ -276,5 +283,40 @@ const parsedInline = policy.splitErrorCardRecallSections(inlineSpoilerMd);
 assert.ok(!parsedInline.maskedPromptMarkdown.includes("误把 Hub 猜成应用层"));
 assert.ok(parsedInline.maskedPromptMarkdown.includes("三类设备分层与隔离"));
 assert.ok(parsedInline.mistakeHintsMarkdown.includes("误把 Hub 猜成应用层"));
+
+// 9. Configurable StudyProfileConfig & Subject progress summary
+assert.ok(policy.DEFAULT_STUDY_PROFILE.studyRootPath.includes("格物院"));
+const customProfile = policy.resolveStudyProfile({
+  studyRootPath: "CS-Study/",
+  studyTags: ["cs-track"],
+  excludedHubNames: ["CS-Master-Hub"],
+});
+assert.equal(
+  policy.isStudyTrackableNote("CS-Study/OS/note.md", undefined, ["cs-track"], customProfile),
+  true,
+);
+assert.equal(
+  policy.isStudyTrackableNote("01_藏经阁/格物院/计网/note.md", undefined, ["408"], customProfile),
+  false,
+);
+assert.equal(policy.isStudyConceptHubExcluded("01_藏经阁（知识库）"), true);
+assert.equal(policy.isStudyConceptHubExcluded("CS-Master-Hub", undefined, customProfile), true);
+assert.equal(policy.isStudyConceptHubExcluded("01_藏经阁（知识库）", undefined, customProfile), false);
+
+const summaries = policy.summarizeSubjectStudyProgress([
+  { path: "CS-Study/计网/n1.md", frontmatter: { study_stage: 1 } },
+  { path: "CS-Study/计网/n2.md", frontmatter: { study_stage: 3 } },
+  { path: "CS-Study/计网/n3.md", frontmatter: { study_stage: 4 } },
+  { path: "CS-Study/计组/n4.md", frontmatter: { study_stage: 2 } },
+  { path: "CS-Study/index.md", frontmatter: { study_stage: 1 } },
+], "CS-Study");
+assert.equal(summaries.length, 2);
+const netSummary = summaries.find((s) => s.subject === "计网");
+assert.ok(netSummary);
+assert.equal(netSummary.total, 3);
+assert.equal(netSummary.stage1, 1);
+assert.equal(netSummary.stage2, 0);
+assert.equal(netSummary.stage3, 1);
+assert.equal(netSummary.stage4, 1);
 
 console.log("Study progress & schedule layout contract: all assertions passed");

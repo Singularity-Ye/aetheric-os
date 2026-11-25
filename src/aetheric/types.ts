@@ -2,6 +2,7 @@ export type AethericModule =
   | "overview"
   | "schedule"
   | "navigation"
+  | "study"
   | "collection"
   | "tasks"
   | "intelligence"
@@ -22,6 +23,7 @@ export const DEFAULT_MODULE_ORDER: AethericModule[] = [
   "overview",
   "schedule",
   "navigation",
+  "study",
   "collection",
   "tasks",
   "intelligence",

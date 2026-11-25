@@ -15,6 +15,7 @@ export interface ModuleSurfacePolicy {
 export const MODULE_SURFACE_POLICY: Readonly<Record<AethericModule, ModuleSurfacePolicy>> = {
   overview: { contextPane: "hidden" },
   navigation: { contextPane: "node" },
+  study: { contextPane: "hidden" },
   schedule: { contextPane: "hidden" },
   collection: { contextPane: "hidden" },
   tasks: { contextPane: "hidden" },

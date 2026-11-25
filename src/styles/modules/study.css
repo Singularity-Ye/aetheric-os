@@ -1,0 +1,115 @@
+/* StudyPage ("研学"): Dedicated personal learning & error-review workspace */
+.aos-study-page {
+  gap: 12px;
+}
+
+.aos-study-deck-host {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.aos-study-error-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(260px, 0.95fr);
+  gap: 12px;
+  align-items: start;
+}
+
+@media (max-width: 960px) {
+  .aos-study-error-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.aos-study-side-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.aos-study-mini-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.aos-study-mini-metrics .aos-metric-card {
+  min-height: 68px;
+  padding: 10px 11px;
+}
+
+.aos-study-mini-metrics .aos-metric-value {
+  font-size: 18px;
+}
+
+.aos-study-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 10px;
+}
+
+.aos-study-subject-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px;
+}
+
+.aos-study-subject-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.aos-study-subject-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.aos-study-subject-title {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--aos-ink);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.aos-study-stage-bar {
+  display: flex;
+  height: 7px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--aos-paper-strong);
+  gap: 1px;
+}
+
+.aos-study-stage-seg {
+  height: 100%;
+  transition: width 240ms var(--aos-ease-paper, ease);
+}
+
+.aos-study-stage-seg.is-s4 { background: var(--aos-green); }
+.aos-study-stage-seg.is-s3 { background: var(--aos-gold); }
+.aos-study-stage-seg.is-s2 { background: var(--aos-cyan); }
+.aos-study-stage-seg.is-s1 { background: var(--aos-gold-soft); }
+.aos-study-stage-seg.is-unset { background: rgba(118, 107, 96, 0.22); }
+
+.aos-study-subject-legend {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 10.5px;
+  color: var(--aos-ink-muted);
+}
+
+.aos-study-config-actions {
+  margin-top: 10px;
+  display: flex;
+  gap: 8px;
+}

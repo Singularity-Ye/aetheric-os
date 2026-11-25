@@ -18,25 +18,69 @@ export const STUDY_STAGES: readonly StudyStageSpec[] = [
 
 export const GEWUYUAN_ROOT_PATH = "01_藏经阁（知识库）/格物院（课程与学科）";
 
-const STUDY_TAGS = new Set([
-  "2028考研",
-  "考研",
-  "11408",
-  "408",
-  "数学一",
-  "高数",
-  "高等数学",
-  "线代",
-  "线性代数",
-  "概率论",
-  "数据结构",
-  "计组",
-  "计算机组成原理",
-  "操作系统",
-  "计算机网络",
-  "格物院",
-  "错题",
-]);
+export interface StudyProfileConfig {
+  /** Vault-relative folder scanned for subject study notes & 4-stage progress. */
+  studyRootPath: string;
+  /** Tags that automatically enable 4-stage tracking outside studyRootPath. */
+  studyTags: string[];
+  /** Exact hub/MOC basenames excluded from weak-concept hotspot aggregation. */
+  excludedHubNames: string[];
+  /** Spaced repetition day intervals before advancing to mastered. */
+  reviewIntervalsDays: number[];
+}
+
+export const DEFAULT_STUDY_PROFILE: StudyProfileConfig = {
+  studyRootPath: GEWUYUAN_ROOT_PATH,
+  studyTags: [
+    "2028考研",
+    "考研",
+    "11408",
+    "408",
+    "数学一",
+    "高数",
+    "高等数学",
+    "线代",
+    "线性代数",
+    "概率论",
+    "数据结构",
+    "计组",
+    "计算机组成原理",
+    "操作系统",
+    "计算机网络",
+    "格物院",
+    "错题",
+  ],
+  excludedHubNames: [
+    "2028考研总控台",
+    "格物院_索引",
+    "格物院总览",
+    "丹炉间总览",
+    "00_松果池（收件箱）",
+    "01_藏经阁（知识库）",
+    "02_丹炉间（项目区）",
+    "03_生活簿（生活区）",
+  ],
+  reviewIntervalsDays: [2, 5, 12],
+};
+
+export function resolveStudyProfile(override?: Partial<StudyProfileConfig> | null): StudyProfileConfig {
+  const root = normalizeText(override?.studyRootPath).replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
+  const studyTags = Array.isArray(override?.studyTags) && override.studyTags.length > 0
+    ? override.studyTags.map(v => normalizeText(v)).filter(Boolean)
+    : [...DEFAULT_STUDY_PROFILE.studyTags];
+  const excludedHubNames = Array.isArray(override?.excludedHubNames) && override.excludedHubNames.length > 0
+    ? override.excludedHubNames.map(v => normalizeText(v)).filter(Boolean)
+    : [...DEFAULT_STUDY_PROFILE.excludedHubNames];
+  const reviewIntervalsDays = Array.isArray(override?.reviewIntervalsDays) && override.reviewIntervalsDays.length > 0
+    ? override.reviewIntervalsDays.map(n => Math.max(1, Math.floor(Number(n)))).filter(n => Number.isFinite(n) && n > 0)
+    : [...DEFAULT_STUDY_PROFILE.reviewIntervalsDays];
+  return {
+    studyRootPath: root || DEFAULT_STUDY_PROFILE.studyRootPath,
+    studyTags,
+    excludedHubNames,
+    reviewIntervalsDays: reviewIntervalsDays.length > 0 ? reviewIntervalsDays : [...DEFAULT_STUDY_PROFILE.reviewIntervalsDays],
+  };
+}
 
 function normalizeText(value: unknown): string {
   if (typeof value === "string") return value.trim();
@@ -80,16 +124,18 @@ export function isStudyTrackableNote(
   path: string,
   frontmatter: Record<string, unknown> | undefined,
   tags: readonly string[] = [],
+  profile: StudyProfileConfig = DEFAULT_STUDY_PROFILE,
 ): boolean {
   if (!path || isTemplatePath(path)) return false;
   if (parseStudyStage(frontmatter) !== null) return true;
-  if (path.startsWith(`${GEWUYUAN_ROOT_PATH}/`)) return true;
+  if (profile.studyRootPath && path.startsWith(`${profile.studyRootPath}/`)) return true;
   const fmType = normalizeText(frontmatter?.type).toLowerCase();
   if (fmType === "error_card" || fmType === "mock_exam") return true;
   if (normalizeText(frontmatter?.subject)) return true;
+  const tagSet = new Set(profile.studyTags.map(normalizeTag));
   const fmTags = Array.isArray(frontmatter?.tags) ? frontmatter.tags : [];
   const allTags = [...tags, ...fmTags].map(normalizeTag);
-  return allTags.some(tag => STUDY_TAGS.has(tag));
+  return allTags.some(tag => tagSet.has(tag));
 }
 
 export interface ErrorCardSummary {
@@ -498,18 +544,20 @@ export function splitErrorCardRecallSections(rawMarkdown: string): ErrorCardReca
 }
 
 /**
- * Advance error card review state along `+2d -> +5d -> +12d -> 已掌握`.
+ * Advance error card review state along configured `reviewIntervalsDays` -> 已掌握.
  */
 export function computeNextErrorReviewState(
   frontmatter: Record<string, unknown> | undefined,
   todayDateStr: string,
+  profile: StudyProfileConfig = DEFAULT_STUDY_PROFILE,
 ): ErrorReviewProgression {
+  const intervals = profile.reviewIntervalsDays.length > 0 ? profile.reviewIntervalsDays : [2, 5, 12];
   const countRaw = Number(frontmatter?.review_count);
   const currentCount = Number.isFinite(countRaw) && countRaw >= 0 ? Math.floor(countRaw) : 0;
   const nextCount = currentCount + 1;
 
-  if (currentCount < ERROR_REVIEW_INTERVALS_DAYS.length) {
-    const intervalDays = ERROR_REVIEW_INTERVALS_DAYS[currentCount];
+  if (currentCount < intervals.length) {
+    const intervalDays = intervals[currentCount];
     return {
       review_count: nextCount,
       mastery_status: currentCount === 0 ? "待二刷" : "待三刷",
@@ -535,6 +583,7 @@ export function computeErrorReviewDecision(
   frontmatter: Record<string, unknown> | undefined,
   todayDateStr: string,
   decision: ErrorReviewDecision,
+  profile: StudyProfileConfig = DEFAULT_STUDY_PROFILE,
 ): ErrorReviewProgression {
   if (decision === "again") {
     return {
@@ -556,19 +605,8 @@ export function computeErrorReviewDecision(
       interval_days: null,
     };
   }
-  return computeNextErrorReviewState(frontmatter, todayDateStr);
+  return computeNextErrorReviewState(frontmatter, todayDateStr, profile);
 }
-
-const HUB_EXCLUDED_EXACT_NAMES = new Set([
-  "2028考研总控台",
-  "格物院_索引",
-  "格物院总览",
-  "丹炉间总览",
-  "00_松果池（收件箱）",
-  "01_藏经阁（知识库）",
-  "02_丹炉间（项目区）",
-  "03_生活簿（生活区）",
-]);
 
 const HUB_EXCLUDED_BASENAME_PATTERN = /^(?:00_|模板_)|(?:总控台|总览|主导图|路线图|快速通关地图|_索引|随堂测验|全真精解|摸底测验|模考复盘)$/i;
 const HUB_EXCLUDED_ROLES = new Set(["hub", "moc", "index", "roadmap", "quiz", "error_card", "mock_exam"]);
@@ -589,6 +627,7 @@ function extractTargetBasename(target: string): string {
 export function isStudyConceptHubExcluded(
   targetPathOrTitle: string,
   targetFrontmatter?: Record<string, unknown>,
+  profile: StudyProfileConfig = DEFAULT_STUDY_PROFILE,
 ): boolean {
   const raw = targetPathOrTitle.trim().replace(/\\/g, "/");
   if (!raw) return true;
@@ -601,7 +640,8 @@ export function isStudyConceptHubExcluded(
 
   const basename = extractTargetBasename(cleanNoAnchor);
   if (!basename) return true;
-  if (HUB_EXCLUDED_EXACT_NAMES.has(basename)) return true;
+  const excludedSet = new Set(profile.excludedHubNames.map(name => extractTargetBasename(name)));
+  if (excludedSet.has(basename)) return true;
   if (HUB_EXCLUDED_BASENAME_PATTERN.test(basename)) return true;
 
   const fmType = normalizeText(targetFrontmatter?.type).toLowerCase();
@@ -643,6 +683,7 @@ export interface WeakConceptHotspot {
 export function aggregateWeakConceptHotspots(
   records: readonly ErrorCardConceptLinkInput[],
   limit = 10,
+  profile: StudyProfileConfig = DEFAULT_STUDY_PROFILE,
 ): WeakConceptHotspot[] {
   const buckets = new Map<string, {
     key: string;
@@ -660,7 +701,7 @@ export function aggregateWeakConceptHotspots(
 
     for (const target of record.targets) {
       const targetId = target.path || target.title;
-      if (isStudyConceptHubExcluded(targetId, target.frontmatter)) continue;
+      if (isStudyConceptHubExcluded(targetId, target.frontmatter, profile)) continue;
 
       const title = extractTargetBasename(target.title || targetId);
       if (!title) continue;
@@ -705,4 +746,66 @@ export function aggregateWeakConceptHotspots(
       return left.title.localeCompare(right.title, "zh-CN");
     })
     .slice(0, Math.max(0, limit));
+}
+
+export interface SubjectStudySummary {
+  subject: string;
+  folderPath: string;
+  total: number;
+  stage1: number;
+  stage2: number;
+  stage3: number;
+  stage4: number;
+  unset: number;
+}
+
+/**
+ * Summarize 4-stage mastery distribution per top-level folder under `studyRootPath`.
+ */
+export function summarizeSubjectStudyProgress(
+  nodes: readonly Pick<KnowledgeNodeViewModel, "path" | "frontmatter">[],
+  studyRootPath = DEFAULT_STUDY_PROFILE.studyRootPath,
+): SubjectStudySummary[] {
+  const prefix = studyRootPath ? `${studyRootPath.replace(/\/+$/, "")}/` : "";
+  if (!prefix) return [];
+  const buckets = new Map<string, SubjectStudySummary>();
+
+  for (const node of nodes) {
+    if (!node.path.startsWith(prefix) || isTemplatePath(node.path)) continue;
+    if (isErrorCardFrontmatter(node.frontmatter, node.path)) continue;
+    const relative = node.path.slice(prefix.length);
+    const slashIdx = relative.indexOf("/");
+    if (slashIdx === -1) continue; // skip root-level index files directly under studyRootPath
+    const subjectFolder = relative.slice(0, slashIdx);
+    const folderPath = `${prefix}${subjectFolder}`;
+
+    let bucket = buckets.get(subjectFolder);
+    if (!bucket) {
+      bucket = {
+        subject: subjectFolder,
+        folderPath,
+        total: 0,
+        stage1: 0,
+        stage2: 0,
+        stage3: 0,
+        stage4: 0,
+        unset: 0,
+      };
+      buckets.set(subjectFolder, bucket);
+    }
+    bucket.total += 1;
+    const stage = parseStudyStage(node.frontmatter);
+    if (stage === 1) bucket.stage1 += 1;
+    else if (stage === 2) bucket.stage2 += 1;
+    else if (stage === 3) bucket.stage3 += 1;
+    else if (stage === 4) bucket.stage4 += 1;
+    else bucket.unset += 1;
+  }
+
+  return [...buckets.values()].sort((left, right) => {
+    const leftTracked = left.stage1 + left.stage2 + left.stage3 + left.stage4;
+    const rightTracked = right.stage1 + right.stage2 + right.stage3 + right.stage4;
+    if (leftTracked !== rightTracked) return rightTracked - leftTracked;
+    return right.total - left.total;
+  });
 }
