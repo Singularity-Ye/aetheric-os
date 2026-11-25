@@ -20,8 +20,6 @@ export interface TopBarViewContext {
   selectFolder: (folderPath: string) => void;
   selectNode: (node: KnowledgeNodeViewModel) => void;
   openGlobalAgentDock: () => Promise<boolean>;
-  openErrorReviewHub?: () => void;
-  getErrorReviewStatus?: () => { text: string; hasDue: boolean };
   executeSearchQuery: (query: string) => void;
 }
 
@@ -32,8 +30,6 @@ export interface TopBarViewContext {
  */
 export class TopBarView {
   private indexStatusEl!: HTMLSpanElement;
-  private errorReviewBtnEl: HTMLButtonElement | null = null;
-  private errorReviewLabelEl: HTMLSpanElement | null = null;
   private commandInputEl!: HTMLInputElement;
   private commandResultsEl!: HTMLDivElement;
   private commandMatches: KnowledgeNodeViewModel[] = [];
@@ -85,23 +81,6 @@ export class TopBarView {
     this.indexStatusEl = status.createSpan({ cls: "aos-index-status" });
 
     const actions = topbar.createDiv({ cls: "aos-topbar-actions" });
-    if (this.ctx.openErrorReviewHub) {
-      const errorButton = actions.createEl("button", {
-        cls: "aos-topbar-button aos-error-review-top-btn",
-        attr: {
-          type: "button",
-          "aria-label": "打开错题回炉台",
-          title: "查看今日到期错题与关联薄弱考点，随时进入盲刷回忆",
-        },
-      });
-      const errorIcon = errorButton.createSpan({ cls: "aos-topbar-button-icon" });
-      setIcon(errorIcon, "brain");
-      this.errorReviewLabelEl = errorButton.createSpan({ cls: "aos-topbar-button-label", text: "错题回炉" });
-      this.errorReviewBtnEl = errorButton;
-      errorButton.addEventListener("click", () => this.ctx.openErrorReviewHub?.());
-      this.updateErrorReviewBadge();
-    }
-
     const agentButton = actions.createEl("button", {
       cls: "aos-topbar-button aos-global-agent-button",
       attr: {
@@ -136,15 +115,6 @@ export class TopBarView {
 
   getIndexStatusEl(): HTMLSpanElement {
     return this.indexStatusEl;
-  }
-
-  updateErrorReviewBadge(): void {
-    if (!this.errorReviewBtnEl || !this.errorReviewLabelEl || !this.ctx.getErrorReviewStatus) return;
-    const status = this.ctx.getErrorReviewStatus();
-    if (this.errorReviewLabelEl.textContent !== status.text) {
-      this.errorReviewLabelEl.setText(status.text);
-    }
-    this.errorReviewBtnEl.classList.toggle("has-due", status.hasDue);
   }
 
   clearCommandInput(): void {

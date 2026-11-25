@@ -499,8 +499,6 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
       selectFolder: folderPath => this.selectFolder(folderPath),
       selectNode: node => this.selectNode(node),
       openGlobalAgentDock: () => this.openGlobalAgentDock(),
-      openErrorReviewHub: () => this.openErrorReviewHub(),
-      getErrorReviewStatus: () => this.getTopBarErrorReviewStatus(),
       executeSearchQuery: query => {
         this.switchModule("navigation");
         this.plugin.store.patch({ searchQuery: query }, false);
@@ -521,6 +519,8 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
         getInspirationRecycleCount: () => this.getInspirationPage().getInspirationRecycleFiles().length,
         isInspirationRecycleOpen: () => this.inspirationRecycleOpen,
         openInspirationRecycleBin: () => this.getInspirationPage().openRecycleBin(),
+        getErrorReviewCount: () => this.getDueErrorReviewCount(),
+        openErrorReviewHub: () => this.openErrorReviewHub(),
         onHiddenActiveModule: () => {
           this.renderMain();
           this.renderContext();
@@ -1208,17 +1208,10 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     return this.plugin.indexService.isReady() ? `索引 ${this.plugin.indexService.getFileCount().toLocaleString()}` : "索引准备中";
   }
 
-  private getTopBarErrorReviewStatus(): { text: string; hasDue: boolean } {
-    if (!this.plugin.indexService.isReady()) return { text: "错题回炉", hasDue: false };
+  private getDueErrorReviewCount(): number {
+    if (!this.plugin.indexService.isReady()) return 0;
     const todayIso = formatLocalDate(new Date());
-    const progress = this.getStudyProgressService().getTodayErrorProgress(todayIso);
-    if (progress.dueCount > 0) {
-      return { text: `错题 · ${progress.dueCount}`, hasDue: true };
-    }
-    if (progress.clearedCount > 0) {
-      return { text: "错题 · 已清", hasDue: false };
-    }
-    return { text: "错题回炉", hasDue: false };
+    return this.getStudyProgressService().getTodayErrorProgress(todayIso).dueCount;
   }
 
   private openErrorReviewHub(): void {
@@ -1256,7 +1249,7 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     if (!this.indexStatus) return;
     const nextText = this.showIndexStatusText();
     if (this.indexStatus.textContent !== nextText) this.indexStatus.textContent = nextText;
-    this.topBarView?.updateErrorReviewBadge();
+    this.modeRailView?.updateErrorReviewBadge();
   }
 
   private getWorkspace(): AethericWorkspace | null {

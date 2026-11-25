@@ -54,8 +54,9 @@
   border-bottom: 1px solid var(--aos-border);
   background: color-mix(in srgb, var(--aos-surface) 94%, transparent);
   backdrop-filter: blur(18px);
-  z-index: 4;
-  overflow: hidden;
+  position: relative;
+  z-index: 30;
+  overflow: visible;
 }
 
 .aos-brand { display: flex; align-items: center; gap: 10px; min-width: 0; flex-shrink: 0; }
@@ -527,6 +528,7 @@ button.aos-chat-send-btn:active {
 }
 .aos-mode-button:hover { color: var(--aos-gold); background: rgba(169, 111, 23, .06); }
 .aos-mode-button.is-active { color: var(--aos-gold); border-color: var(--aos-border); background: linear-gradient(135deg, rgba(169,111,23,.12), rgba(255,255,255,.35)); }
+.aos-mode-error-button.has-due .aos-mode-icon { color: var(--aos-gold); }
 .aos-mode-item > .aos-mode-button { flex: 1; }
 .aos-mode-drag-handle {
   position: absolute;

@@ -29,21 +29,39 @@ export interface ModeRailViewContext {
   getInspirationRecycleCount: () => number;
   isInspirationRecycleOpen: () => boolean;
   openInspirationRecycleBin: () => void;
+  getErrorReviewCount?: () => number;
+  openErrorReviewHub?: () => void;
   onHiddenActiveModule: () => void;
 }
 
 /**
  * ModeRailView manages the persistent left navigation rail: module routing,
- * recycle-bin entry, shortcut help modal, and drag-and-drop layout customization.
+ * error-review modal trigger, recycle-bin entry, shortcut help modal, and drag-and-drop layout customization.
  */
 export class ModeRailView {
   private moduleLayoutEditing = false;
   private draggedModule: AethericModule | null = null;
+  private errorReviewLabelEl: HTMLSpanElement | null = null;
+  private errorReviewButtonEl: HTMLButtonElement | null = null;
 
   constructor(private readonly ctx: ModeRailViewContext) {}
 
   getVisibleModuleOrder(layout = normalizeModuleLayout(this.ctx.plugin.store.getSnapshot().moduleLayout)): AethericModule[] {
     return layout.order.filter(id => !layout.hidden.includes(id));
+  }
+
+  updateErrorReviewBadge(): void {
+    if (!this.errorReviewLabelEl || !this.errorReviewButtonEl || !this.ctx.getErrorReviewCount) return;
+    const dueCount = this.ctx.getErrorReviewCount();
+    const nextText = dueCount > 0 ? `错题 ${dueCount}` : "错题";
+    if (this.errorReviewLabelEl.textContent !== nextText) {
+      this.errorReviewLabelEl.setText(nextText);
+    }
+    this.errorReviewButtonEl.classList.toggle("has-due", dueCount > 0);
+    this.errorReviewButtonEl.setAttribute(
+      "aria-label",
+      dueCount > 0 ? `错题回炉 · ${dueCount} 道今日待刷` : "打开错题回炉台",
+    );
   }
 
   render(): void {
@@ -96,6 +114,28 @@ export class ModeRailView {
       }
 
       if (this.moduleLayoutEditing) this.bindModuleDrag(item, module.id);
+    }
+
+    if (this.ctx.openErrorReviewHub) {
+      const dueCount = this.ctx.getErrorReviewCount?.() ?? 0;
+      const errorItem = modeRail.createDiv({ cls: "aos-mode-item aos-mode-error-item" });
+      const errorButton = errorItem.createEl("button", {
+        cls: "aos-mode-button aos-mode-error-button",
+        attr: {
+          "aria-label": dueCount > 0 ? `错题回炉 · ${dueCount} 道今日待刷` : "打开错题回炉台",
+          "data-tooltip-position": "right",
+          title: "打开错题回炉台（查看今日待刷清单、薄弱考点与盲刷抽认卡）",
+        },
+      });
+      const errorIcon = errorButton.createSpan({ cls: "aos-mode-icon" });
+      setIcon(errorIcon, "brain");
+      this.errorReviewLabelEl = errorButton.createSpan({
+        cls: "aos-mode-label",
+        text: dueCount > 0 ? `错题 ${dueCount}` : "错题",
+      });
+      this.errorReviewButtonEl = errorButton;
+      errorButton.classList.toggle("has-due", dueCount > 0);
+      errorButton.addEventListener("click", () => this.ctx.openErrorReviewHub?.());
     }
 
     const recycleCount = this.ctx.getInspirationRecycleCount();
