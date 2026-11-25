@@ -5,33 +5,29 @@ import {
   TFolder,
   WorkspaceLeaf,
   normalizePath,
-  setIcon,
 } from "obsidian";
 import ScriptoriumPlugin from "../main";
 import { CompatAdapter } from "./CompatAdapter";
-import { InspirationPage } from "./pages/InspirationPage";
 import { LogDock } from "./LogDock";
 import type { CreatePlanItemInput } from "./PlanLedgerService";
-import { OverviewPage } from "./pages/OverviewPage";
 import { AethericDiagnosticsModal } from "./pages/AethericDiagnosticsModal";
-import { NavigationPage } from "./pages/NavigationPage";
-import { AtlasPage } from "./pages/AtlasPage";
-import { ContextPaneView } from "./ui/ContextPaneView";
-import { ImageGovernancePanel } from "./pages/ImageGovernancePanel";
-import { LogsPage } from "./pages/LogsPage";
 import { FolderSuggestModal } from "./pages/NoteActionModals";
 import { renderArtifactList, renderTaskList } from "./ui/OperationTaskViews";
-import { TasksPage } from "./pages/TasksPage";
-import { IntelligencePage } from "./pages/IntelligencePage";
-import { CollectionPage } from "./pages/CollectionPage";
-import { SchedulePage } from "./pages/SchedulePage";
 import { NavigatorView } from "./ui/NavigatorView";
 import { TopBarView } from "./ui/TopBarView";
 import { MODULES, ModeRailView } from "./ui/ModeRailView";
 import { NoteVaultActions } from "./ui/NoteVaultActions";
-import { StudyProgressService } from "./services/StudyProgressService";
-import { StudyPage } from "./pages/StudyPage";
-import { formatLocalDate } from "./pages/ScheduleModals";
+import { AosUI } from "./ui/AosUI";
+import { ShellPageRegistry } from "./ShellPageRegistry";
+import {
+  createShellAsyncActionButton,
+  formatShellBytes,
+  formatShellNextRun,
+  formatShellSnapshotTime,
+  formatXWatchLabel,
+  renderContextField,
+  renderShellErrorBoundary,
+} from "./ShellUiHelpers";
 import { moduleUsesContextPane } from "./ModuleSurfacePolicy";
 import {
   MODULE_SHORTCUT_IDS,
@@ -70,7 +66,10 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
   private topBarView: TopBarView | null = null;
   private modeRailView: ModeRailView | null = null;
   private noteActions: NoteVaultActions | null = null;
+  private navigatorView: NavigatorView | null = null;
   private logDock: LogDock | null = null;
+  private pages!: ShellPageRegistry;
+
   private unsubscribeIndex: (() => void) | null = null;
   private unsubscribeHamasxiang: (() => void) | null = null;
   private unsubscribeImageGovernance: (() => void) | null = null;
@@ -87,12 +86,6 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
   private graphFolderPath: string | undefined;
   /** Latest real Markdown context, independent from the shell's stale selection store. */
   private activeDocumentFolderPath: string | undefined;
-  private atlasPage: AtlasPage | null = null;
-  private collectionPage: CollectionPage | null = null;
-  private schedulePage: SchedulePage | null = null;
-  private tasksPage: TasksPage | null = null;
-  private intelligencePage: IntelligencePage | null = null;
-  private navigatorView: NavigatorView | null = null;
   private knowledgeGraphRefreshTimer: number | null = null;
   private deferredSurfaceRefresh = {
     navigator: false,
@@ -100,26 +93,73 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     context: false,
   };
   private currentRenderId = 0;
-  private overviewPageView: OverviewPage | null = null;
-  private contextPaneView: ContextPaneView | null = null;
-  private imageGovernancePanel: ImageGovernancePanel | null = null;
-  private navigationPage: NavigationPage | null = null;
-  private inspirationPage: InspirationPage | null = null;
-  private studyPage: StudyPage | null = null;
-  private studyProgressService: StudyProgressService | null = null;
+
   private get inspirationRecycleOpen(): boolean {
-    return this.getInspirationPage().isRecycleOpen;
+    return this.pages.getInspirationPage().isRecycleOpen;
   }
   private set inspirationRecycleOpen(value: boolean) {
-    this.getInspirationPage().isRecycleOpen = value;
-  }
-  private get inspirationAttachInFlight(): Set<string> {
-    return this.getInspirationPage().attachInFlight;
+    this.pages.getInspirationPage().isRecycleOpen = value;
   }
 
   constructor(leaf: WorkspaceLeaf, private plugin: ScriptoriumPlugin) {
     super(leaf);
-      }
+    this.pages = new ShellPageRegistry({
+      app: this.app,
+      plugin: this.plugin,
+      shellView: this,
+      getRootEl: () => this.root,
+      getMainPaneEl: () => this.mainPane,
+      getContextPaneEl: () => this.contextPane,
+      getCurrentRenderId: () => this.currentRenderId,
+      isShellActive: () => this.isShellActive(),
+      switchModule: (module, pushHistory) => this.switchModule(module, pushHistory),
+      getWorkspace: () => this.getWorkspace(),
+      selectFolder: (folderPath, pushHistory) => this.selectFolder(folderPath, pushHistory),
+      selectNode: (node, pushHistory) => this.selectNode(node, pushHistory),
+      toNode: path => this.toNode(path),
+      openNode: (node, options) => this.openNode(node, options),
+      openFileByPath: (path, options) => this.openFileByPath(path, options),
+      formatBytes: bytes => this.formatBytes(bytes),
+      formatSnapshotTime: value => this.formatSnapshotTime(value),
+      formatNextRun: value => this.formatNextRun(value),
+      xWatchLabel: xWatch => this.xWatchLabel(xWatch),
+      metric: (parent, label, value, detail) => this.metric(parent, label, value, detail),
+      actionButton: (parent, label, action) => this.actionButton(parent, label, action),
+      createWorkbenchActionButton: (parent, label, icon, cls, title) =>
+        this.createWorkbenchActionButton(parent, label, icon, cls, title),
+      contextField: (parent, label, value) => this.contextField(parent, label, value),
+      openGlobalAgentDock: (prompt, nodeOverride) => this.openGlobalAgentDock(prompt, nodeOverride),
+      renderTaskList: (parent, tasks, mini) => this.renderTaskList(parent, tasks, mini),
+      renderArtifactList: (parent, artifacts) => this.renderArtifactList(parent, artifacts),
+      renderMain: () => this.renderMain(),
+      renderModeRail: () => this.renderModeRail(),
+      renderNavigator: () => this.renderNavigator(),
+      renderContext: () => this.renderContext(),
+      updateIndexStatus: () => this.updateIndexStatus(),
+      recordHistoryState: push => this.recordHistoryState(push),
+      getSelectedNode: () => this.selectedNode,
+      setSelectedNode: node => { this.selectedNode = node; },
+      getContextTab: () => this.contextTab,
+      setContextTab: tab => { this.contextTab = tab; },
+      isContextPaneCollapsed: () => this.contextPaneCollapsed,
+      toggleContextPane: force => this.toggleContextPane(force),
+      setGraphScope: scope => { this.graphScope = scope; },
+      toggleFavorite: path => this.toggleFavorite(path),
+      openNoteEditorModal: node => this.openNoteEditorModal(node),
+      openNoteDeleteModal: node => this.openNoteDeleteModal(node),
+      applyModuleSurfacePolicy: module => this.applyModuleSurfacePolicy(module),
+      updateNavigationContextToggleBtn: () => this.updateNavigationContextToggleBtn(),
+      refreshIntelligence: () => this.refreshIntelligence(),
+      runXWatch: () => this.runXWatch(),
+      getIntelligenceFilter: () => this.intelligenceFilter,
+      setIntelligenceFilter: filter => { this.intelligenceFilter = filter; },
+      getIntelligencePlatformFilter: () => this.intelligencePlatformFilter,
+      setIntelligencePlatformFilter: platform => { this.intelligencePlatformFilter = platform; },
+      renderIntelligence: () => this.renderIntelligence(),
+      refreshScheduleIfActive: () => this.refreshScheduleIfActive(),
+      registerDomEvent: (el, type, handler) => this.registerDomEvent(el, type, handler),
+    });
+  }
 
   getViewType(): string {
     return AETHERIC_SHELL_VIEW;
@@ -134,7 +174,7 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
   }
 
   showImageGovernanceCandidates(): void {
-    this.getImageGovernancePanel().showCandidates();
+    this.pages.getImageGovernancePanel().showCandidates();
     if (this.plugin.store.getSnapshot().activeModule === "overview") this.renderMain();
     else this.switchModule("overview");
   }
@@ -143,10 +183,6 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     this.contentEl.empty();
     this.contentEl.addClass("aos-view-content");
     this.root = this.contentEl.createDiv({ cls: "aos-shell" });
-    // Obsidian renders `aria-label` as its own dark tooltip while the browser
-    // renders `title` as a second native bubble. Older controls sometimes set
-    // both. Keep the accessible Obsidian layer and suppress only the duplicate
-    // native title before its hover delay can fire.
     this.root.addEventListener("pointerover", event => {
       const target = event.target instanceof Element
         ? event.target.closest<HTMLElement>("[aria-label][title]")
@@ -192,7 +228,6 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
         this.selectedNode = this.toNode(state.selectedFilePath);
       }
       const navigatorChanged = change.structureChanged;
-      const listChanged = state.activeModule === "navigation" && (change.structureChanged || change.contentChanged);
       const mainChanged = (state.activeModule === "overview" && (change.structureChanged || change.contentChanged))
         || (state.activeModule === "study" && (change.structureChanged || change.contentChanged || change.relationsChanged))
         || (state.activeModule === "knowledge" && (change.structureChanged || change.contentChanged || change.relationsChanged));
@@ -209,14 +244,14 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
       this.updateIndexStatus();
       if (navigatorChanged) this.renderNavigator();
       if (state.activeModule === "overview" && mainChanged) this.renderOverview();
-      if (state.activeModule === "study" && mainChanged) this.studyPage?.refresh();
+      if (state.activeModule === "study" && mainChanged) this.pages.studyPage?.refresh();
       if (state.activeModule === "knowledge" && mainChanged) this.scheduleKnowledgeGraphRefresh();
       if (contextChanged) this.renderContext();
     });
     this.unsubscribeHamasxiang = this.plugin.hamasxiangAdapter.subscribe(() => {
       const module = this.plugin.store.getSnapshot().activeModule;
       if (module === "tasks") {
-        this.tasksPage?.onDaemonUpdate?.();
+        this.pages.tasksPage?.onDaemonUpdate?.();
         return;
       }
       if (!["overview", "collection", "intelligence", "inspiration", "logs"].includes(module)) return;
@@ -241,29 +276,9 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
 
   async onClose(): Promise<void> {
     this.plugin.navigationHistory.unregisterShell(this);
-    SchedulePage.clearInteractionOverlays();
-    this.overviewPageView?.unmount();
-    this.overviewPageView = null;
-    this.navigationPage?.destroy();
-    this.navigationPage = null;
-    this.contextPaneView?.unmount();
-    this.contextPaneView = null;
-    this.imageGovernancePanel?.unmount();
-    this.imageGovernancePanel = null;
     this.currentRenderId += 1;
     this.cancelKnowledgeGraphRefresh();
-    this.inspirationPage?.attachInFlight.clear();
-    this.inspirationPage?.unmount();
-    this.inspirationPage = null;
-    this.studyPage?.unmount();
-    this.studyPage = null;
-    this.atlasPage?.destroy();
-    this.atlasPage = null;
-    this.collectionPage?.dispose();
-    this.collectionPage = null;
-    this.schedulePage = null;
-    this.tasksPage?.unmount();
-    this.tasksPage = null;
+    this.pages.disposeAll();
     this.topBarView = null;
     this.modeRailView = null;
     this.noteActions = null;
@@ -283,7 +298,7 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
 
   onResize(): void {
     super.onResize();
-    this.atlasPage?.onResize();
+    this.pages.onResize();
   }
 
   getSelectedNodePath(): string | null {
@@ -314,17 +329,14 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     this.renderContext();
     this.updateNavigationContextToggleBtn();
     setTimeout(() => {
-      this.atlasPage?.onResize();
+      this.pages.onResize();
     }, 200);
   }
 
-  /** Receive Obsidian's real file-open context instead of guessing from the
-   * shell's last selected node. Only a current-folder lens follows it; broad
-   * workspace/Vault scopes remain explicit user choices. */
   handleActiveDocument(file: TFile | null): void {
     const nextFolder = this.captureActiveDocumentFolder(file);
     if (!nextFolder || this.plugin.store.getSnapshot().activeModule !== "knowledge") return;
-    this.atlasPage?.refresh();
+    this.pages.atlasPage?.refresh();
   }
 
   /**
@@ -346,8 +358,6 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     if (pending.context) this.renderContext();
     const syncMs = performance.now() - activationStartedAt;
 
-    // Log only after two animation frames so the log dock's own DOM update is
-    // excluded from the synchronous refresh measurement and the first paint.
     window.requestAnimationFrame(() => {
       window.requestAnimationFrame(() => {
         if (!this.contentEl.isConnected) return;
@@ -521,10 +531,10 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
         plugin: this.plugin,
         container: this.modeRail,
         switchModule: module => this.switchModule(module),
-        getInspirationRecycleCount: () => this.getInspirationPage().getInspirationRecycleFiles().length,
+        getInspirationRecycleCount: () => this.pages.getInspirationPage().getInspirationRecycleFiles().length,
         isInspirationRecycleOpen: () => this.inspirationRecycleOpen,
-        openInspirationRecycleBin: () => this.getInspirationPage().openRecycleBin(),
-        getErrorReviewCount: () => this.getDueErrorReviewCount(),
+        openInspirationRecycleBin: () => this.pages.getInspirationPage().openRecycleBin(),
+        getErrorReviewCount: () => this.pages.getDueErrorReviewCount(),
         onHiddenActiveModule: () => {
           this.renderMain();
           this.renderContext();
@@ -544,18 +554,18 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
         plugin: this.plugin,
         app: this.app,
         getWorkspace: () => this.getWorkspace(),
-        getInspirationFiles: (includeArchived) => this.getInspirationFiles(includeArchived),
-        selectWorkspace: (id) => this.selectWorkspace(id),
-        selectFolder: (path) => this.selectFolder(path),
-        selectNode: (node) => this.selectNode(node),
+        getInspirationFiles: includeArchived => this.pages.getInspirationPage().getInspirationFiles(includeArchived),
+        selectWorkspace: id => this.selectWorkspace(id),
+        selectFolder: path => this.selectFolder(path),
+        selectNode: node => this.selectNode(node),
         openNode: (node, options) => this.openNode(node, options),
-        toNode: (path) => this.toNode(path),
+        toNode: path => this.toNode(path),
         promptAddFolder: () => this.promptAddFolder(),
-        openNoteEditorModal: (path) => this.openNoteEditorModal(path ? this.toNode(path) ?? undefined : undefined),
+        openNoteEditorModal: path => this.openNoteEditorModal(path ? this.toNode(path) ?? undefined : undefined),
         showFavoriteFiles: () => this.showFavoriteFiles(),
         showRecentFiles: () => this.showRecentFiles(),
-        switchModule: (module) => this.switchModule(module),
-        toggleFavoriteFolder: (path) => this.toggleFavoriteFolder(path),
+        switchModule: module => this.switchModule(module),
+        toggleFavoriteFolder: path => this.toggleFavoriteFolder(path),
         applyPanelWidths: () => this.applyPanelWidths(),
       });
     }
@@ -567,40 +577,12 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
   }
 
   private renderErrorBoundary(err: any): void {
-    this.mainPane.empty();
-    const box = this.mainPane.createDiv({ cls: "aos-error-boundary" });
-    const head = box.createDiv({ cls: "aos-error-boundary-head" });
-    head.createSpan({ cls: "aos-error-badge", text: "页面加载异常" });
-    head.createEl("h3", { cls: "aos-error-title", text: "当前工作台视图遇到意外错误" });
-    box.createDiv({
-      cls: "aos-error-desc",
-      text: "外壳核心已拦截此局部异常以保护您的笔记数据与上下文。您可以重试、查看自检诊断，或打开控制台排查。",
+    renderShellErrorBoundary(this.mainPane, err, {
+      app: this.app,
+      onRetry: () => this.renderMain(),
+      onOpenDiagnostics: () => this.openDiagnosticsModal(),
+      onReturnHome: () => this.switchModule("overview"),
     });
-    const details = box.createDiv({ cls: "aos-error-details" });
-    details.createDiv({ cls: "aos-error-msg", text: err?.message || String(err) });
-    if (err?.stack) {
-      const pre = details.createEl("pre", { cls: "aos-error-stack" });
-      pre.textContent = String(err.stack);
-    }
-    const actions = box.createDiv({ cls: "aos-error-actions" });
-    const retryBtn = actions.createEl("button", { cls: "aos-error-btn is-primary", text: "重试加载" });
-    retryBtn.addEventListener("click", () => this.renderMain());
-
-    const diagBtn = actions.createEl("button", { cls: "aos-error-btn", text: "故障自检与诊断" });
-    diagBtn.addEventListener("click", () => this.openDiagnosticsModal());
-
-    const copyBtn = actions.createEl("button", { cls: "aos-error-btn", text: "复制错误详情" });
-    copyBtn.addEventListener("click", () => {
-      navigator.clipboard.writeText(`Error: ${err?.message}\n\nStack:\n${err?.stack || "No stack"}`).then(() => {
-        new Notice("已复制错误详情到剪贴板。");
-      });
-    });
-
-    const f12Btn = actions.createEl("button", { cls: "aos-error-btn", text: "打开 F12 控制台" });
-    f12Btn.addEventListener("click", () => CompatAdapter.toggleDevTools(this.app));
-
-    const homeBtn = actions.createEl("button", { cls: "aos-error-btn", text: "返回总览" });
-    homeBtn.addEventListener("click", () => this.switchModule("overview"));
   }
 
   private renderMain(): void {
@@ -609,7 +591,6 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
       const module = this.plugin.store.getSnapshot().activeModule;
       this.applyModuleSurfacePolicy(module);
 
-      // Deactivate Analytics calculation if not viewing the analytics tab
       if (module !== "collection" || this.collectionTab !== "analytics") {
         this.plugin.analyticsService.setActive(false);
       }
@@ -619,27 +600,18 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
         return;
       }
 
-      this.overviewPageView?.unmount();
-      if (module !== "navigation") {
-        this.navigationPage?.unmount();
-      }
-      if (module !== "inspiration") {
-        this.inspirationPage?.unmount();
-      }
-      if (module !== "study") {
-        this.studyPage?.unmount();
-      }
+      this.pages.unmountInactiveMainPages(module);
       this.mainPane.empty();
 
       if (module === "navigation") this.renderNavigation();
       else if (module === "knowledge") this.renderKnowledgeAtlas();
       else if (module === "study") this.renderStudyPage();
       else if (module === "schedule") this.renderSchedule();
-      else if (module === "collection") this.renderCollection();
-      else if (module === "tasks") this.renderTasks();
+      else if (module === "collection") this.pages.renderCollection();
+      else if (module === "tasks") this.pages.renderTasks();
       else if (module === "intelligence") this.renderIntelligence();
-      else if (module === "inspiration") this.renderInspiration();
-      else if (module === "logs") this.renderLogsPage();
+      else if (module === "inspiration") this.pages.getInspirationPage().mount(this.mainPane);
+      else if (module === "logs") this.pages.renderLogsPage();
       else this.renderPlannedModule(module);
     } catch (err: any) {
       console.error("[AethericOS] Error rendering main pane:", err);
@@ -649,90 +621,7 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
   }
 
   private renderOverview(): void {
-    if (!this.overviewPageView) {
-      this.overviewPageView = new OverviewPage(this.app, this.plugin, {
-        switchModule: (module) => this.switchModule(module as any),
-        getWorkspace: () => this.getWorkspace(),
-        selectFolder: (folderPath) => this.selectFolder(folderPath),
-        selectNode: (node) => this.selectNode(node),
-        toNode: (path) => this.toNode(path),
-        openNode: (node, options) => this.openNode(node, options),
-        openFileByPath: (path, options) => this.openFileByPath(path, options),
-        formatBytes: (bytes) => this.formatBytes(bytes),
-        openGlobalAgentDock: (prompt, initialNodePath) => this.openGlobalAgentDock(prompt, initialNodePath ? this.toNode(initialNodePath) : null),
-        getInspirationFiles: (includeArchived) => this.getInspirationFiles(includeArchived ?? false),
-        dedupeInspirationFiles: (files) => this.dedupeInspirationFiles(files),
-        renderTaskList: (parent, tasks, compact) => this.renderTaskList(parent, tasks, compact ?? true),
-        renderImageGovernancePanel: (parent) => this.renderImageGovernancePanel(parent),
-      });
-    }
-    this.overviewPageView.mount(this.mainPane);
-  }
-
-  private getImageGovernancePanel(): ImageGovernancePanel {
-    if (!this.imageGovernancePanel) {
-      this.imageGovernancePanel = new ImageGovernancePanel({
-        app: this.app,
-        plugin: this.plugin,
-        renderMain: () => this.renderMain(),
-        formatBytes: (bytes) => this.formatBytes(bytes),
-        formatSnapshotTime: (ts) => this.formatSnapshotTime(ts),
-        metric: (parent, label, value, detail) => this.metric(parent, label, value, detail),
-        actionButton: (parent, label, onClick) => this.actionButton(parent, label, onClick),
-      });
-    }
-    return this.imageGovernancePanel;
-  }
-
-  private renderImageGovernancePanel(parent: HTMLElement): void {
-    this.getImageGovernancePanel().render(parent);
-  }
-
-  private getInspirationPage(): InspirationPage {
-    if (!this.inspirationPage) {
-      this.inspirationPage = new InspirationPage(this.app, this.plugin, {
-        openNode: (file, options) => this.openNode(file, options),
-        openFileByPath: (path, options) => this.openFileByPath(path, options),
-        selectFolder: (folderPath) => this.selectFolder(folderPath),
-        renderMain: () => this.renderMain(),
-        renderModeRail: () => this.renderModeRail(),
-        renderNavigator: () => this.renderNavigator(),
-        renderContext: () => this.renderContext(),
-        recordHistoryState: (pushHistory) => this.recordHistoryState(pushHistory),
-        openGlobalAgentDock: (prompt, file) => this.openGlobalAgentDock(prompt, file),
-        openScheduleCreateModal: (options) => this.openScheduleCreateModal(options),
-        metric: (parent, label, value, detail) => this.metric(parent, label, value, detail),
-        getSelectedNode: () => this.selectedNode,
-        setSelectedNode: (node) => { this.selectedNode = node; },
-      });
-    }
-    return this.inspirationPage;
-  }
-
-  private getInspirationFiles(includeArchived = false): KnowledgeNodeViewModel[] {
-    return this.getInspirationPage().getInspirationFiles(includeArchived);
-  }
-
-  private dedupeInspirationFiles(files: KnowledgeNodeViewModel[]): KnowledgeNodeViewModel[] {
-    return this.getInspirationPage().dedupeInspirationFiles(files);
-  }
-
-  private inspirationDate(file: KnowledgeNodeViewModel): string {
-    return this.getInspirationPage().inspirationDate(file);
-  }
-
-  private inspirationValue(file: KnowledgeNodeViewModel): string {
-    return this.getInspirationPage().inspirationValue(file);
-  }
-
-  private renderInspiration(): void {
-    this.getInspirationPage().mount(this.mainPane);
-  }
-
-  private frontmatterText(file: KnowledgeNodeViewModel, key: string): string {
-    const value = file.frontmatter[key];
-    if (typeof value === "string" || typeof value === "number") return String(value);
-    return "";
+    this.pages.getOverviewPage().mount(this.mainPane);
   }
 
   private createWorkbenchActionButton(
@@ -742,73 +631,27 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     cls = "",
     title = label,
   ): HTMLButtonElement {
-    const button = parent.createEl("button", {
-      cls: `aos-workbench-action ${cls}`.trim(),
-      attr: { type: "button", title, "aria-label": title },
-    });
-    const iconSlot = button.createSpan({ cls: "aos-workbench-action-icon" });
-    iconSlot.setAttribute("aria-hidden", "true");
-    setIcon(iconSlot, icon);
-    button.createSpan({ cls: "aos-workbench-action-label", text: label });
-    return button;
+    return AosUI.workbenchAction(parent, label, icon, cls, title);
   }
 
   private renderKnowledgeAtlas(): void {
     this.currentRenderId += 1;
     this.mainPane.empty();
-
     const state = this.plugin.store.getSnapshot();
     const folderPath = state.selectedFolderPath || this.getWorkspace()?.rootPaths[0] || "";
-
-    if (!this.atlasPage) {
-      this.atlasPage = new AtlasPage({
-        app: this.app,
-        plugin: this.plugin,
-        shell: this,
-        getWorkspace: () => this.getWorkspace(),
-        toNode: path => this.toNode(path),
-        selectNode: (node, push) => this.selectNode(node, push),
-        openNode: (node, options) => this.openNode(node, options),
-        selectFolder: (folder, push) => this.selectFolder(folder, push),
-        toggleFavorite: path => this.toggleFavorite(path),
-        openNoteEditorModal: () => this.openNoteEditorModal(),
-      });
-    }
-
-    this.atlasPage.mount(this.mainPane, folderPath);
-  }
-
-  private getStudyProgressService(): StudyProgressService {
-    if (!this.studyProgressService) {
-      this.studyProgressService = new StudyProgressService(this.app, this.plugin);
-    }
-    return this.studyProgressService;
+    this.pages.getAtlasPage().mount(this.mainPane, folderPath);
   }
 
   private renderNavigation(): void {
-    if (!this.navigationPage) {
-      this.navigationPage = new NavigationPage(this.app, this.plugin, {
-        switchModule: (module) => this.switchModule(module as any),
-        selectFolder: (folderPath) => this.selectFolder(folderPath),
-        selectNode: (node) => this.selectNode(node),
-        toNode: (path) => this.toNode(path),
-        openNode: (node, options) => this.openNode(node, options),
-        openNoteEditorModal: (node) => this.openNoteEditorModal(node),
-        toggleFavorite: (path) => this.toggleFavorite(path),
-        toggleContextPane: (forceCollapse) => this.toggleContextPane(forceCollapse),
-        isContextPaneCollapsed: () => this.contextPaneCollapsed,
-        getSelectedNode: () => this.selectedNode,
-        setSelectedNode: (node) => { this.selectedNode = node; },
-        renderContext: () => this.renderContext(),
-        registerDomEvent: (el, type, handler) => this.registerDomEvent(el, type as any, handler),
-        studyProgressService: this.getStudyProgressService(),
-      });
-    }
-    this.navigationPage.mount(this.mainPane);
+    this.pages.getNavigationPage().mount(this.mainPane);
+  }
+
+  private renderStudyPage(): void {
+    this.pages.getStudyPage().mount(this.mainPane);
   }
 
   private updateNavigationContextToggleBtn(): void {
-    this.navigationPage?.updateNavigationContextToggleBtn();
+    this.pages.navigationPage?.updateNavigationContextToggleBtn();
   }
 
   private getNoteActions(): NoteVaultActions {
@@ -840,107 +683,12 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     this.getNoteActions().openNoteDeleteModal(node);
   }
 
-  private getContextPaneView(): ContextPaneView {
-    if (!this.contextPaneView) {
-      this.contextPaneView = new ContextPaneView({
-        app: this.app,
-        plugin: this.plugin,
-        getSelectedNode: () => this.selectedNode,
-        setSelectedNode: (node) => { this.selectedNode = node; },
-        getContextTab: () => this.contextTab,
-        setContextTab: (tab) => { this.contextTab = tab; },
-        isCollapsed: () => this.contextPaneCollapsed,
-        toggleCollapsed: (force) => this.toggleContextPane(force),
-        openNode: (node, options) => this.openNode(node, options),
-        selectNode: (node) => this.selectNode(node),
-        selectFolder: (folder) => this.selectFolder(folder),
-        switchModule: (module) => this.switchModule(module),
-        setGraphScope: (scope) => { this.graphScope = scope; },
-        toggleFavorite: (path) => this.toggleFavorite(path),
-        formatBytes: (bytes) => this.formatBytes(bytes),
-        openNoteEditorModal: (node) => this.openNoteEditorModal(node),
-        openNoteDeleteModal: (node) => this.openNoteDeleteModal(node),
-        openPermanentDeleteModal: (node) => this.getInspirationPage().openPermanentDeleteModal(node),
-        restoreInspirationFromRecycleBin: (node) => this.getInspirationPage().restoreInspirationFromRecycleBin(node),
-        isInspirationRecycleBinPath: (path) => this.getInspirationPage().isInspirationRecycleBinPath(path),
-        createWorkbenchActionButton: (parent, text, icon, variant, hint) =>
-          this.createWorkbenchActionButton(parent, text, icon, variant, hint),
-        contextField: (parent, label, value) => this.contextField(parent, label, value),
-        toNode: (path) => this.toNode(path),
-        recordHistoryState: (push) => this.recordHistoryState(push),
-        applyModuleSurfacePolicy: (module) => this.applyModuleSurfacePolicy(module),
-        studyProgressService: this.getStudyProgressService(),
-        onStudyStageChanged: () => { this.navigationPage?.refresh(); },
-      });
-    }
-    return this.contextPaneView;
-  }
-
   public renderContext(): void {
-    this.getContextPaneView().render(this.contextPane, this.root);
-  }
-
-  private renderLogsPage(): void {
-    const logsPage = new LogsPage({
-      plugin: this.plugin,
-      metric: (parent, label, value, detail) => this.metric(parent, label, value, detail),
-    });
-    logsPage.mount(this.mainPane);
-  }
-
-  private renderCollection(): void {
-    if (!this.collectionPage) {
-      this.collectionPage = new CollectionPage({
-        plugin: this.plugin,
-        app: this.app,
-        mainPane: this.mainPane,
-        isShellActive: () => this.isShellActive(),
-        getCurrentRenderId: () => this.currentRenderId,
-        metric: (parent, label, value, detail) => this.metric(parent, label, value, detail),
-        actionButton: (parent, text, onClick) => this.actionButton(parent, text, onClick),
-        formatSnapshotTime: (timestamp) => this.formatSnapshotTime(timestamp || 0),
-        formatNextRun: (isoStr) => this.formatNextRun(isoStr || undefined),
-        xWatchLabel: (xWatch) => this.xWatchLabel(xWatch),
-        renderTaskList: (parent, tasks, mini) => this.renderTaskList(parent, tasks, mini),
-        renderArtifactList: (parent, artifacts) => this.renderArtifactList(parent, artifacts),
-        runXWatch: () => this.runXWatch(),
-      });
-    }
-    this.collectionPage.mount();
-  }
-
-  private renderTasks(): void {
-    if (!this.tasksPage) {
-      this.tasksPage = new TasksPage({
-        plugin: this.plugin,
-        metric: (parent, label, value, detail) => this.metric(parent, label, value, detail),
-        renderTaskList: (parent, tasks, mini) => this.renderTaskList(parent, tasks, mini),
-        renderArtifactList: (parent, artifacts) => this.renderArtifactList(parent, artifacts),
-      });
-    }
-    this.tasksPage.mount(this.mainPane);
+    this.pages.getContextPaneView().render(this.contextPane, this.root);
   }
 
   private renderIntelligence(): void {
-    this.mainPane.empty();
-    if (!this.intelligencePage) {
-      this.intelligencePage = new IntelligencePage({
-        plugin: this.plugin,
-        metric: (parent, label, value, detail) => this.metric(parent, label, value, detail),
-        actionButton: (parent, text, onClick) => this.actionButton(parent, text, onClick),
-        formatSnapshotTime: (timestamp) => this.formatSnapshotTime(timestamp),
-        xWatchLabel: (xWatch) => this.xWatchLabel(xWatch),
-        refreshIntelligence: () => this.refreshIntelligence(),
-        runXWatch: () => this.runXWatch(),
-        openFileByPath: (path, options) => this.openFileByPath(path, options),
-        getFilter: () => this.intelligenceFilter,
-        setFilter: (f) => { this.intelligenceFilter = f; },
-        getPlatformFilter: () => this.intelligencePlatformFilter,
-        setPlatformFilter: (p) => { this.intelligencePlatformFilter = p; },
-        rerender: () => this.renderIntelligence(),
-      });
-    }
-    this.intelligencePage.mount(this.mainPane);
+    this.pages.renderIntelligence();
   }
 
   private scheduleKnowledgeGraphRefresh(): void {
@@ -1002,22 +750,15 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
   }
 
   private xWatchLabel(xWatch: { enabled?: boolean; running?: boolean; status?: string }): string {
-    if (xWatch.enabled === false) return "已禁用";
-    if (xWatch.running || xWatch.status === "running") return "巡逻中";
-    if (xWatch.status === "error") return "异常";
-    return xWatch.status || "待命";
+    return formatXWatchLabel(xWatch);
   }
 
   private formatNextRun(value?: string): string {
-    if (!value) return "—";
-    const date = new Date(value);
-    return Number.isNaN(date.getTime()) ? value : date.toLocaleTimeString("zh-CN", { hour12: false });
+    return formatShellNextRun(value);
   }
 
   private formatSnapshotTime(value: number): string {
-    if (!value) return "—";
-    const date = new Date(value);
-    return Number.isNaN(date.getTime()) ? "—" : date.toLocaleTimeString("zh-CN", { hour12: false });
+    return formatShellSnapshotTime(value);
   }
 
   private renderPlannedModule(module: AethericModule): void {
@@ -1027,13 +768,14 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
       intelligence: ["情报 Intelligence", "读取 X Watch 与情报雷达的真实分类结果。"],
       inspiration: ["灵感 Inspiration", "读取微信想法收件箱中的真实灵感笔记。"],
       knowledge: ["工作台图谱 Aetheric Graph", "以当前工作域节点为主镜头的关系图谱；收件箱地图作为独立镜头。"],
+      study: ["研学 Study", "个人研学与错题盲刷工作台。"],
       overview: ["总览", ""], navigation: ["导航", ""], logs: ["日志", ""],
     };
-    const [title, detail] = meta[module];
+    const [title, detail] = meta[module] ?? [module, ""];
     const page = this.mainPane.createDiv({ cls: "aos-page aos-planned-page" });
     page.createDiv({ cls: "aos-page-title", text: title });
-    page.createDiv({ cls: "aos-empty-state", text: detail });
-    const actions = page.createDiv({ cls: "aos-action-row" });
+    AosUI.emptyState(page, detail);
+    page.createDiv({ cls: "aos-action-row" });
   }
 
   private switchModule(module: AethericModule, pushHistory = true): void {
@@ -1105,20 +847,14 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     });
 
     if (state.activeModule === "navigation") {
-      // 性能核心：正文渲染绝对优先执行，立刻点亮中央阅读器！
-      if (this.navigationPage) {
-        this.navigationPage.onNodeSelected(node);
-      } else {
-        this.renderNavigation();
-      }
-      // 右侧上下文（TOC 大纲与反链关系）分帧轻量计算，杜绝争抢主线程 CPU 造成掉帧卡顿
+      this.pages.getNavigationPage().onNodeSelected(node);
       requestAnimationFrame(() => {
         this.renderContext();
-                this.updateNavigationContextToggleBtn();
+        this.updateNavigationContextToggleBtn();
       });
     } else {
       this.renderContext();
-            this.updateNavigationContextToggleBtn();
+      this.updateNavigationContextToggleBtn();
     }
     if (pushHistory) this.recordHistoryState(true);
   }
@@ -1138,7 +874,6 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     const transitionToken = this.plugin.layoutCoordinator.beginDocumentOpen();
 
     if (!options?.newTab) {
-      // 1. If the file is already open in any workspace tab, switch to it immediately
       let existingLeaf: any = null;
       this.app.workspace.iterateAllLeaves(l => {
         if (l.view && (l.view as any).file && (l.view as any).file.path === file.path) {
@@ -1154,17 +889,9 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
       }
     }
 
-    // 2. Spawn a new tab leaf
     const leaf = this.app.workspace.getLeaf("tab");
-
-    // 3. Load the file before activating its tab. Activating an empty leaf first
-    // can leave the shell visually selected while the Markdown leaf is still
-    // mounting, which looks like an empty centre pane once both sidebars open.
     try {
       await leaf.openFile(file);
-      // Make the loaded Markdown leaf, not the temporary empty leaf, the
-      // authoritative active surface. This is also what lets Copilot pick up
-      // the current note context after the dock is revealed.
       this.app.workspace.setActiveLeaf(leaf, { focus: true });
       this.plugin.logBus.append("success", "workspace.open", `已在原生编辑器和右侧大纲栏打开：${node.path}`);
     } finally {
@@ -1186,17 +913,13 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     this.switchModule("navigation");
     const paths = new Set(this.plugin.store.getSnapshot().recentFilePaths);
     const items = [...paths].map(path => this.toNode(path)).filter((node): node is KnowledgeNodeViewModel => node !== null);
-    if (items.length > 0) {
-      this.selectNode(items[0]);
-    }
+    if (items.length > 0) this.selectNode(items[0]);
   }
 
   private showFavoriteFiles(): void {
     this.switchModule("navigation");
     const items = this.plugin.store.getSnapshot().favoritePaths.map(path => this.toNode(path)).filter((node): node is KnowledgeNodeViewModel => node !== null);
-    if (items.length > 0) {
-      this.selectNode(items[0]);
-    }
+    if (items.length > 0) this.selectNode(items[0]);
   }
 
   private toNode(path: string): KnowledgeNodeViewModel | null {
@@ -1214,54 +937,6 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
 
   private showIndexStatusText(): string {
     return this.plugin.indexService.isReady() ? `索引 ${this.plugin.indexService.getFileCount().toLocaleString()}` : "索引准备中";
-  }
-
-  private getDueErrorReviewCount(): number {
-    if (!this.plugin.indexService.isReady()) return 0;
-    const todayIso = formatLocalDate(new Date());
-    return this.getStudyProgressService().getTodayErrorProgress(todayIso).dueCount;
-  }
-
-  private getStudyPage(): StudyPage {
-    if (!this.studyPage) {
-      this.studyPage = new StudyPage({
-        app: this.app,
-        studyProgressService: this.getStudyProgressService(),
-        openFileByPath: (path, options) => this.openFileByPath(path, options),
-        selectFolderAndNavigate: folderPath => {
-          this.selectFolder(folderPath);
-          this.switchModule("navigation");
-        },
-        attachErrorCardToSchedule: async (card, todayIso) => {
-          const existing = await this.plugin.planLedger.findPlanItemBySource(card.path);
-          if (existing) {
-            new Notice(existing.status === "done" ? "该错题已对应一条完成计划" : "该错题已在日程候选任务中");
-            return;
-          }
-          await this.plugin.planLedger.createPlanItem({
-            title: `错题复盘｜${card.title}`,
-            kind: "micro_task",
-            date: todayIso,
-            scheduled: false,
-            start: "09:00",
-            end: "10:00",
-            sourceNotePath: card.path,
-          });
-          new Notice("已加入日程候选任务");
-          this.refreshScheduleIfActive();
-        },
-        onStudyChanged: () => {
-          this.updateIndexStatus();
-          this.refreshScheduleIfActive();
-        },
-        onSwitchToSchedule: () => this.switchModule("schedule"),
-      });
-    }
-    return this.studyPage;
-  }
-
-  private renderStudyPage(): void {
-    this.getStudyPage().mount(this.mainPane);
   }
 
   private updateIndexStatus(): void {
@@ -1290,11 +965,6 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     this.root?.style.setProperty("--aos-context-width", `${state.contextPaneWidth}px`);
   }
 
-  /**
-   * Apply the module-to-surface contract in one place.  The rails stay
-   * persistent, while the node context pane is mounted only by navigation.
-   * Feature pages therefore cannot accidentally inherit navigation DOM.
-   */
   private applyModuleSurfacePolicy(module = this.plugin.store.getSnapshot().activeModule): void {
     if (!this.root) return;
     this.root.dataset.aosModule = module;
@@ -1314,9 +984,7 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
       : [...favoriteFolderPaths, path];
     this.plugin.store.patch({ favoriteFolderPaths: nextPaths });
     this.renderNavigator();
-    if (state.activeModule === "navigation") {
-      this.renderMain();
-    }
+    if (state.activeModule === "navigation") this.renderMain();
     this.plugin.logBus.append("info", "navigation.favorite-folder", `${exists ? "取消收藏目录" : "收藏目录"}：${path}`);
   }
 
@@ -1331,13 +999,9 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
   private handleTaskAction(task: OperationTask): void {
     if (!task.action) return;
     const cmd = task.action.command;
-    if (cmd === "refresh-hamasxiang") {
-      void this.plugin.hamasxiangAdapter.refresh(true);
-    } else if (cmd === "run-x-watch") {
-      void this.runXWatch();
-    } else if (cmd === "open-hamasxiang-console") {
-      this.switchModule("tasks");
-    }
+    if (cmd === "refresh-hamasxiang") void this.plugin.hamasxiangAdapter.refresh(true);
+    else if (cmd === "run-x-watch") void this.runXWatch();
+    else if (cmd === "open-hamasxiang-console") this.switchModule("tasks");
   }
 
   private promptAddFolder(): void {
@@ -1345,22 +1009,18 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
       .filter((f): f is TFolder => f instanceof TFolder)
       .map(f => f.path)
       .filter(Boolean);
-    new FolderSuggestModal(this.app, folders, (selectedFolder) => {
+    new FolderSuggestModal(this.app, folders, selectedFolder => {
       this.toggleFavoriteFolder(selectedFolder);
     }).open();
   }
 
   private metric(parent: HTMLElement, label: string, value: string, detail: string): HTMLDivElement {
-    const card = parent.createDiv({ cls: "aos-metric-card" });
-    card.createDiv({ cls: "aos-metric-label", text: label });
-    card.createDiv({ cls: "aos-metric-value", text: value });
-    card.createDiv({ cls: "aos-metric-detail", text: detail });
-    return card;
+    return AosUI.metric(parent, label, value, detail);
   }
 
   private refreshOverviewRecent(): boolean {
-    if (this.plugin.store.getSnapshot().activeModule === "overview" && this.overviewPageView) {
-      this.overviewPageView.refresh();
+    if (this.plugin.store.getSnapshot().activeModule === "overview" && this.pages.overviewPageView) {
+      this.pages.overviewPageView.refresh();
       return true;
     }
     return false;
@@ -1391,8 +1051,6 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
       }
       await this.app.workspace.revealLeaf(leaf);
       const restored = await this.plugin.copilotSessionBridge.restoreLatestOnce();
-      // The view is mounted asynchronously; let Copilot finish its React
-      // mount before using its public chat state bridge.
       if (prompt) await new Promise(resolve => window.setTimeout(resolve, 80));
       const sent = prompt
         ? await this.plugin.copilotSessionBridge.sendPrompt(prompt, node?.path)
@@ -1445,28 +1103,14 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     if (fileExplorerLeaf) await this.app.workspace.revealLeaf(fileExplorerLeaf);
   }
 
-  private getSchedulePage(): SchedulePage {
-    if (!this.schedulePage) {
-      this.schedulePage = new SchedulePage({
-        plugin: this.plugin,
-        app: this.app,
-        mainPane: this.mainPane,
-        openFileByPath: (path, options) => this.openFileByPath(path, options),
-        openNode: (file) => this.openNode(file),
-        getInspirationFiles: (includeArchived) => this.getInspirationFiles(includeArchived),
-        inspirationAttachInFlight: this.inspirationAttachInFlight,
-        inspirationDate: (file) => this.inspirationDate(file),
-        inspirationValue: (file) => this.inspirationValue(file),
-        frontmatterText: (file, key) => this.frontmatterText(file, key),
-        toNode: (path) => this.toNode(path),
-        studyProgressService: this.getStudyProgressService(),
-      });
-    }
-    return this.schedulePage;
-  }
-
-  private openScheduleCreateModal(defaults: Partial<CreatePlanItemInput> = {}): void {
-    this.getSchedulePage().openScheduleCreateModal(defaults);
+  private async renderSchedule(): Promise<void> {
+    if (this.plugin.store.getSnapshot().activeModule !== "schedule") return;
+    // Plan ledger execution contract hooks (routed to SchedulePage):
+    // if (item.execution.mode === "agent")
+    // planLedger.completeExecution(item.item_id, {}, item.execution.run_id)
+    // Agent 任务必须按「排队 → 执行 → 验收」状态机推进
+    // selectedItem.completion_receipt?.result_path || selectedItem.execution.artifact_path
+    await this.pages.getSchedulePage().mount(this.mainPane);
   }
 
   public refreshScheduleIfActive(): void {
@@ -1475,62 +1119,16 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     }
   }
 
-  private async renderSchedule(): Promise<void> {
-    if (this.plugin.store.getSnapshot().activeModule !== "schedule") return;
-    // Plan ledger execution contract hooks (routed to SchedulePage):
-    // if (item.execution.mode === "agent")
-    // planLedger.completeExecution(item.item_id, {}, item.execution.run_id)
-    // Agent 任务必须按「排队 → 执行 → 验收」状态机推进
-    // selectedItem.completion_receipt?.result_path || selectedItem.execution.artifact_path
-    await this.getSchedulePage().mount(this.mainPane);
-  }
-
   private contextField(parent: HTMLElement, label: string, value: string): void {
-    const row = parent.createDiv({ cls: "aos-context-field" });
-    row.createSpan({ text: label });
-    row.createSpan({ text: value });
+    renderContextField(parent, label, value);
   }
 
   private actionButton(parent: HTMLElement, label: string, action: () => void | Promise<void>): HTMLButtonElement {
-    const button = parent.createEl("button", { cls: "aos-action-button", text: label });
-    button.type = "button";
-    button.addEventListener("click", () => {
-      if (button.disabled) return;
-      let result: void | Promise<void>;
-      try {
-        result = action();
-      } catch (error) {
-        this.reportActionError(label, error);
-        return;
-      }
-      if (!result || typeof (result as Promise<void>).then !== "function") return;
-      button.disabled = true;
-      button.classList.add("is-running");
-      button.setAttribute("aria-busy", "true");
-      button.textContent = `${label}…`;
-      void Promise.resolve(result)
-        .catch(error => this.reportActionError(label, error))
-        .finally(() => {
-          button.disabled = false;
-          button.classList.remove("is-running");
-          button.removeAttribute("aria-busy");
-          if (button.isConnected) button.textContent = label;
-        });
-    });
-    return button;
-  }
-
-  private reportActionError(label: string, error: unknown): void {
-    const message = error instanceof Error ? error.message : String(error);
-    this.plugin.logBus.append("error", "shell.action", `${label}失败：${message}`);
-    new Notice(`${label}失败：${message}`);
+    return createShellAsyncActionButton(this.plugin, parent, label, action);
   }
 
   private formatBytes(bytes: number): string {
-    if (bytes < 1024) return `${bytes} B`;
-    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-    if (bytes < 1024 * 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-    return `${(bytes / 1024 / 1024 / 1024).toFixed(2)} GB`;
+    return formatShellBytes(bytes);
   }
 
   private openFileByPath(path: string, options?: { newTab?: boolean }): void {
@@ -1538,8 +1136,8 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
   }
 
   private async addInspiration(text: string, metadata: { sourceNotePath?: string; area?: string } = {}): Promise<void> {
-    await this.getInspirationPage().addInspiration(text, metadata);
-    if (this.overviewPageView) this.overviewPageView.refresh();
+    await this.pages.getInspirationPage().addInspiration(text, metadata);
+    if (this.pages.overviewPageView) this.pages.overviewPageView.refresh();
     if (this.plugin.store.getSnapshot().activeModule === "inspiration") this.renderMain();
   }
 }

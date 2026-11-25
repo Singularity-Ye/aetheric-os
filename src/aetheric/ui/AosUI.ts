@@ -13,6 +13,51 @@ export interface AosButtonOptions {
   onClick?: (event: MouseEvent) => void;
 }
 
+export type AosWorkbenchTone = "default" | "primary" | "quiet" | "danger";
+
+export interface AosWorkbenchButtonOptions {
+  label?: string;
+  icon?: string;
+  tone?: AosWorkbenchTone;
+  isDisabled?: boolean;
+  title?: string;
+  className?: string;
+  onClick?: (event: MouseEvent) => void;
+}
+
+export interface AosBadgeOptions {
+  label: string;
+  tone?: "neutral" | "gold" | "danger" | "success" | "info";
+  icon?: string;
+  dotClass?: string;
+  title?: string;
+  className?: string;
+}
+
+export interface AosChipOptions {
+  label: string;
+  icon?: string;
+  dotClass?: string;
+  active?: boolean;
+  title?: string;
+  className?: string;
+  onClick?: (event: MouseEvent) => void;
+}
+
+export interface AosProgressSegment {
+  ratio: number;
+  tone?: "gold" | "green" | "cyan" | "gold-soft" | "muted";
+  className?: string;
+  title?: string;
+}
+
+export interface AosProgressBarOptions {
+  value?: number;
+  segments?: readonly AosProgressSegment[];
+  height?: "sm" | "md";
+  className?: string;
+}
+
 export interface AosNoteCardOptions {
   title: string;
   icon?: string;
@@ -181,6 +226,151 @@ export class AosUI {
     }
 
     return btn;
+  }
+
+  /**
+   * Standard workbench action button (`.aos-workbench-action`).
+   * Primary/quiet/danger tones share the restrained warm-paper aesthetic.
+   */
+  static workbenchButton(parent: HTMLElement, options: AosWorkbenchButtonOptions): HTMLButtonElement {
+    const toneClass = options.tone && options.tone !== "default" ? `is-${options.tone}` : "";
+    const extraClass = options.className || "";
+    const btn = parent.createEl("button", {
+      cls: `aos-workbench-action ${toneClass} ${extraClass}`.trim(),
+      attr: {
+        type: "button",
+        ...(options.title ? { title: options.title, "aria-label": options.title } : {}),
+      },
+    });
+    if (options.isDisabled) {
+      btn.disabled = true;
+    }
+    if (options.icon) {
+      const iconSlot = btn.createSpan({ cls: "aos-workbench-action-icon" });
+      iconSlot.setAttribute("aria-hidden", "true");
+      setIcon(iconSlot, options.icon);
+    }
+    if (options.label) {
+      btn.createSpan({ cls: "aos-workbench-action-label", text: options.label });
+    }
+    if (options.onClick) {
+      btn.addEventListener("click", event => {
+        if (!btn.disabled) options.onClick!(event);
+      });
+    }
+    return btn;
+  }
+
+  /**
+   * Shorthand adapter for callers passing legacy class tokens (`is-primary` / `is-quiet` / `is-danger`).
+   */
+  static workbenchAction(
+    parent: HTMLElement,
+    label: string,
+    icon?: string | null,
+    cls = "",
+    title = label,
+  ): HTMLButtonElement {
+    const tokens = cls.split(/\s+/).filter(Boolean);
+    const tone: AosWorkbenchTone = tokens.includes("is-primary")
+      ? "primary"
+      : tokens.includes("is-danger")
+        ? "danger"
+        : tokens.includes("is-quiet")
+          ? "quiet"
+          : "default";
+    const extraClasses = tokens.filter(t => t !== "is-primary" && t !== "is-danger" && t !== "is-quiet").join(" ");
+    return AosUI.workbenchButton(parent, {
+      label: label || undefined,
+      icon: icon ?? undefined,
+      tone,
+      className: extraClasses || undefined,
+      title: title || undefined,
+    });
+  }
+
+  /**
+   * Standard restrained warm-paper dashed empty container (`.aos-empty-state`).
+   */
+  static emptyState(parent: HTMLElement, text: string, className = ""): HTMLElement {
+    return parent.createDiv({
+      cls: `aos-empty-state ${className}`.trim(),
+      text,
+    });
+  }
+
+  /**
+   * Standard quiet status badge pill (`.aos-badge`).
+   */
+  static badge(parent: HTMLElement, options: AosBadgeOptions): HTMLSpanElement {
+    const toneClass = options.tone && options.tone !== "neutral" ? `is-${options.tone}` : "";
+    const el = parent.createSpan({
+      cls: `aos-badge ${toneClass} ${options.className || ""}`.trim(),
+      attr: options.title ? { title: options.title } : undefined,
+    });
+    if (options.dotClass) {
+      const dot = el.createSpan({ cls: options.dotClass });
+      dot.setAttribute("aria-hidden", "true");
+    }
+    if (options.icon) {
+      const ico = el.createSpan({ cls: "aos-badge-icon" });
+      setIcon(ico, options.icon);
+    }
+    el.createSpan({ text: options.label });
+    return el;
+  }
+
+  /**
+   * Standard interactive warm-paper chip / filter pill (`.aos-chip`).
+   */
+  static chip(parent: HTMLElement, options: AosChipOptions): HTMLButtonElement {
+    const activeClass = options.active ? "is-active" : "";
+    const btn = parent.createEl("button", {
+      cls: `aos-chip ${activeClass} ${options.className || ""}`.trim(),
+      attr: {
+        type: "button",
+        ...(options.title ? { title: options.title, "aria-label": options.title } : {}),
+      },
+    });
+    if (options.dotClass) {
+      const dot = btn.createSpan({ cls: options.dotClass });
+      dot.setAttribute("aria-hidden", "true");
+    }
+    if (options.icon) {
+      const ico = btn.createSpan({ cls: "aos-chip-icon" });
+      setIcon(ico, options.icon);
+    }
+    btn.createSpan({ cls: "aos-chip-label", text: options.label });
+    if (options.onClick) {
+      btn.addEventListener("click", event => options.onClick!(event));
+    }
+    return btn;
+  }
+
+  /**
+   * Standard progress bar supporting single percentage (`value` 0..100) or multi-segments.
+   */
+  static progressBar(parent: HTMLElement, options: AosProgressBarOptions): HTMLDivElement {
+    const sizeCls = options.height === "md" ? "is-md" : "is-sm";
+    const track = parent.createDiv({
+      cls: `aos-progress-track ${sizeCls} ${options.className || ""}`.trim(),
+    });
+    if (options.segments && options.segments.length > 0) {
+      for (const seg of options.segments) {
+        if (seg.ratio <= 0) continue;
+        const toneCls = seg.tone ? `is-${seg.tone}` : "";
+        const segEl = track.createDiv({
+          cls: `aos-progress-seg ${toneCls} ${seg.className || ""}`.trim(),
+          attr: seg.title ? { title: seg.title } : undefined,
+        });
+        segEl.style.width = `${Math.max(0, Math.min(100, seg.ratio * 100))}%`;
+      }
+      return track;
+    }
+    const pct = Math.max(0, Math.min(100, Number(options.value) || 0));
+    const fill = track.createDiv({ cls: "aos-progress-fill" });
+    fill.style.width = `${pct}%`;
+    return track;
   }
 
   /**

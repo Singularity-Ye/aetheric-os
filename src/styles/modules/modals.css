@@ -434,11 +434,11 @@
   background: var(--aos-gold);
 }
 
-.aos-schedule-error-dot.is-tone-net { background: #2698c8; }
-.aos-schedule-error-dot.is-tone-arch { background: #c58122; }
-.aos-schedule-error-dot.is-tone-os { background: #2e9b65; }
-.aos-schedule-error-dot.is-tone-ds { background: #c8564e; }
-.aos-schedule-error-dot.is-tone-math { background: #7866d7; }
+.aos-schedule-error-dot.is-tone-net { background: var(--aos-cyan); }
+.aos-schedule-error-dot.is-tone-arch { background: var(--aos-gold); }
+.aos-schedule-error-dot.is-tone-os { background: var(--aos-green); }
+.aos-schedule-error-dot.is-tone-ds { background: var(--aos-red); }
+.aos-schedule-error-dot.is-tone-math { background: var(--aos-purple); }
 
 .aos-recall-overview-list {
   display: flex;
@@ -499,20 +499,6 @@
   padding-right: 4px;
 }
 
-.aos-recall-progress-track {
-  height: 5px;
-  border-radius: 999px;
-  background: var(--aos-paper-strong);
-  overflow: hidden;
-}
-
-.aos-recall-progress-fill {
-  height: 100%;
-  border-radius: 999px;
-  background: linear-gradient(90deg, var(--aos-gold) 0%, var(--aos-green) 100%);
-  transition: width 240ms var(--aos-ease-paper, ease);
-}
-
 .aos-recall-header {
   display: flex;
   align-items: center;
@@ -526,46 +512,6 @@
   align-items: center;
   gap: 6px;
   min-width: 0;
-}
-
-.aos-recall-subject-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 3px 9px;
-  border-radius: 999px;
-  border: 1px solid var(--aos-border-strong);
-  background: var(--aos-paper);
-  color: var(--aos-ink);
-  font-size: 11px;
-  font-weight: 800;
-}
-
-.aos-recall-progress-pill,
-.aos-recall-meta-pill {
-  display: inline-flex;
-  align-items: center;
-  padding: 3px 8px;
-  border-radius: 999px;
-  font-size: 10px;
-  font-weight: 800;
-}
-
-.aos-recall-progress-pill {
-  background: rgba(169, 111, 23, 0.12);
-  color: var(--aos-gold);
-}
-
-.aos-recall-meta-pill {
-  border: 1px solid var(--aos-border);
-  background: var(--aos-surface-muted);
-  color: var(--aos-ink-muted);
-}
-
-.aos-recall-meta-pill.is-overdue {
-  border-color: rgba(200, 86, 78, 0.38);
-  background: rgba(200, 86, 78, 0.1);
-  color: #b4423b;
 }
 
 .aos-recall-nav-actions {
@@ -678,16 +624,6 @@
   font-size: 15.5px;
   line-height: 1.35;
   color: var(--aos-ink);
-}
-
-.aos-recall-error-type-pill {
-  padding: 2px 8px;
-  border-radius: 999px;
-  border: 1px solid rgba(200, 86, 78, 0.35);
-  background: rgba(200, 86, 78, 0.1);
-  color: #b4423b;
-  font-size: 10px;
-  font-weight: 800;
 }
 
 .aos-recall-compare-box {

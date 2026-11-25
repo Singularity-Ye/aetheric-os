@@ -675,6 +675,98 @@ button.aos-chat-send-btn:active {
 .aos-action-button.is-primary { background: var(--aos-gold); border-color: var(--aos-gold); color: #fffaf0; }
 .aos-empty-state { padding: 22px 12px; text-align: center; color: var(--aos-ink-muted); font-size: 11px; border: 1px dashed var(--aos-border); border-radius: var(--aos-radius-sm); }
 
+/* Shared AosUI Badges, Chips & Progress Bars */
+.aos-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: var(--aos-radius-pill);
+  border: 1px solid var(--aos-border);
+  background: var(--aos-surface-muted);
+  color: var(--aos-ink-muted);
+  font-size: var(--aos-text-xs);
+  font-weight: 700;
+  line-height: 1.2;
+}
+.aos-badge.is-gold {
+  border-color: var(--aos-border-strong);
+  background: color-mix(in srgb, var(--aos-gold-soft) 14%, var(--aos-paper));
+  color: var(--aos-gold);
+}
+.aos-badge.is-danger {
+  border-color: color-mix(in srgb, var(--aos-red) 38%, transparent);
+  background: color-mix(in srgb, var(--aos-red) 10%, transparent);
+  color: var(--aos-red);
+}
+.aos-badge.is-success {
+  border-color: color-mix(in srgb, var(--aos-green) 36%, transparent);
+  background: color-mix(in srgb, var(--aos-green) 10%, transparent);
+  color: var(--aos-green);
+}
+.aos-badge.is-info {
+  border-color: color-mix(in srgb, var(--aos-cyan) 36%, transparent);
+  background: color-mix(in srgb, var(--aos-cyan) 10%, transparent);
+  color: var(--aos-cyan);
+}
+.aos-badge-icon { display: inline-flex; align-items: center; }
+.aos-badge-icon svg { width: 11px; height: 11px; }
+
+button.aos-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: var(--aos-btn-h-sm);
+  padding: 0 10px;
+  border-radius: var(--aos-radius-pill);
+  border: 1px solid var(--aos-border);
+  background: color-mix(in srgb, var(--aos-surface) 88%, transparent);
+  color: var(--aos-ink-muted);
+  font-size: var(--aos-text-xs);
+  font-weight: 700;
+  cursor: pointer;
+  transition: border-color var(--aos-dur-micro) ease, color var(--aos-dur-micro) ease, background-color var(--aos-dur-micro) ease;
+}
+button.aos-chip:hover {
+  border-color: var(--aos-gold-soft);
+  color: var(--aos-gold);
+  background: var(--aos-paper);
+}
+button.aos-chip.is-active {
+  border-color: var(--aos-border-strong);
+  color: var(--aos-gold);
+  background: color-mix(in srgb, var(--aos-gold-soft) 14%, var(--aos-paper));
+}
+.aos-chip-icon { display: inline-flex; align-items: center; }
+.aos-chip-icon svg { width: 12px; height: 12px; }
+.aos-chip-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.aos-progress-track {
+  display: flex;
+  width: 100%;
+  border-radius: var(--aos-radius-pill);
+  background: var(--aos-paper-strong);
+  overflow: hidden;
+  gap: 1px;
+}
+.aos-progress-track.is-sm { height: 5px; }
+.aos-progress-track.is-md { height: 7px; }
+.aos-progress-fill {
+  height: 100%;
+  border-radius: var(--aos-radius-pill);
+  background: color-mix(in srgb, var(--aos-gold) 78%, var(--aos-green));
+  transition: width var(--aos-dur-base) var(--aos-ease-paper);
+}
+.aos-progress-seg {
+  height: 100%;
+  transition: width var(--aos-dur-base) var(--aos-ease-paper);
+}
+.aos-progress-seg.is-green { background: var(--aos-green); }
+.aos-progress-seg.is-gold { background: var(--aos-gold); }
+.aos-progress-seg.is-cyan { background: var(--aos-cyan); }
+.aos-progress-seg.is-gold-soft { background: var(--aos-gold-soft); }
+.aos-progress-seg.is-muted { background: color-mix(in srgb, var(--aos-ink-muted) 24%, transparent); }
+
 /* Status Dot Extra Styling */
 .aos-status-dot.is-running {
   background: var(--aos-cyan);

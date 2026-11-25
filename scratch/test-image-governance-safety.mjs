@@ -157,9 +157,24 @@ assert.ok(
   "All service entry points must share the plugin data.json batch ledger",
 );
 
+const serviceTypesCompiled = compileCommonJs(new URL("../src/aetheric/ImageGovernanceTypes.ts", import.meta.url), name => {
+  if (name === "obsidian") return { TFile: MockTFile };
+  throw new Error(`Unexpected types dependency: ${name}`);
+});
+const serviceRewriterCompiled = compileCommonJs(new URL("../src/aetheric/ImageReferenceRewriter.ts", import.meta.url), name => {
+  if (name === "obsidian") return { TFile: MockTFile };
+  if (name === "./ImageGovernanceTypes") return serviceTypesCompiled.exports;
+  throw new Error(`Unexpected rewriter dependency: ${name}`);
+});
+const serviceCloudCompiled = compileCommonJs(new URL("../src/aetheric/ImageCloudSyncHelper.ts", import.meta.url), name => {
+  throw new Error(`Unexpected cloud helper dependency: ${name}`);
+});
 const serviceCompiled = compileCommonJs(new URL("../src/aetheric/ImageGovernanceService.ts", import.meta.url), name => {
   if (name === "obsidian") return { TFile: MockTFile };
   if (name === "./LogBus") return {};
+  if (name === "./ImageGovernanceTypes") return serviceTypesCompiled.exports;
+  if (name === "./ImageReferenceRewriter") return serviceRewriterCompiled.exports;
+  if (name === "./ImageCloudSyncHelper") return serviceCloudCompiled.exports;
   throw new Error(`Unexpected service dependency: ${name}`);
 });
 const {

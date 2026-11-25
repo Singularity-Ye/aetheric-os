@@ -10,7 +10,7 @@ import type { HamasxiangRefinementReceipt } from "../HamasxiangAdapter";
 import { buildInspirationDecision } from "../InspirationDecisionPolicy";
 import { ensureVaultFolder } from "../VaultFsUtils";
 import { attachHorizontalDragScroll } from "../ui/DragScrollHelper";
-import { attachMiddleClickOpen } from "../ui/AosUI";
+import { AosUI, attachMiddleClickOpen } from "../ui/AosUI";
 import { InspirationRecycleService } from "../services/InspirationRecycleService";
 import {
   buildInspirationPrompt as formatInspirationPrompt,
@@ -675,15 +675,7 @@ export class InspirationPage {
     cls = "",
     title = label,
   ): HTMLButtonElement {
-    const button = parent.createEl("button", {
-      cls: `aos-workbench-action ${cls}`.trim(),
-      attr: { type: "button", title, "aria-label": title },
-    });
-    const iconSlot = button.createSpan({ cls: "aos-workbench-action-icon" });
-    iconSlot.setAttribute("aria-hidden", "true");
-    setIcon(iconSlot, icon);
-    button.createSpan({ cls: "aos-workbench-action-label", text: label });
-    return button;
+    return AosUI.workbenchAction(parent, label, icon, cls, title);
   }
 
   private renderInspirationCard(track: HTMLDivElement, file: KnowledgeNodeViewModel): void {

@@ -1,4 +1,4 @@
-import { App, Notice, setIcon } from "obsidian";
+import { App } from "obsidian";
 import type { ErrorCardSummary } from "../StudyProgressPolicy";
 import type { StudyProgressService } from "../services/StudyProgressService";
 import { AosUI } from "../ui/AosUI";
@@ -124,29 +124,26 @@ export class StudyPage {
         const panel = AosUI.panel(grid, { className: "aos-study-subject-card" }).panelEl;
         const head = panel.createDiv({ cls: "aos-study-subject-head" });
         head.createDiv({ cls: "aos-study-subject-title", text: item.subject });
-        const navBtn = head.createEl("button", {
-          type: "button",
-          cls: "aos-workbench-action is-quiet",
-          attr: { title: `在「导航」中打开 ${item.folderPath}` },
+        AosUI.workbenchButton(head, {
+          label: "浏览",
+          icon: "folder-open",
+          tone: "quiet",
+          title: `在「导航」中打开 ${item.folderPath}`,
+          onClick: () => this.ctx.selectFolderAndNavigate(item.folderPath),
         });
-        const ico = navBtn.createSpan({ cls: "aos-workbench-action-icon" });
-        setIcon(ico, "folder-open");
-        navBtn.createSpan({ cls: "aos-workbench-action-label", text: "浏览" });
-        navBtn.addEventListener("click", () => this.ctx.selectFolderAndNavigate(item.folderPath));
 
         const tracked = item.stage1 + item.stage2 + item.stage3 + item.stage4;
-        const bar = panel.createDiv({ cls: "aos-study-stage-bar" });
         const denom = Math.max(item.total, 1);
-        const addSeg = (count: number, cls: string, label: string): void => {
-          if (count <= 0) return;
-          const seg = bar.createDiv({ cls: `aos-study-stage-seg ${cls}`, attr: { title: `${label}: ${count} 篇` } });
-          seg.style.width = `${(count / denom) * 100}%`;
-        };
-        addSeg(item.stage4, "is-s4", "4 真题母题过关");
-        addSeg(item.stage3, "is-s3", "3 二刷错题");
-        addSeg(item.stage2, "is-s2", "2 刷完基础题");
-        addSeg(item.stage1, "is-s1", "1 听课过概念");
-        addSeg(item.unset, "is-unset", "未标定阶段");
+        AosUI.progressBar(panel, {
+          height: "md",
+          segments: [
+            { ratio: item.stage4 / denom, tone: "green", title: `4 真题母题过关: ${item.stage4} 篇` },
+            { ratio: item.stage3 / denom, tone: "gold", title: `3 二刷错题: ${item.stage3} 篇` },
+            { ratio: item.stage2 / denom, tone: "cyan", title: `2 刷完基础题: ${item.stage2} 篇` },
+            { ratio: item.stage1 / denom, tone: "gold-soft", title: `1 听课过概念: ${item.stage1} 篇` },
+            { ratio: item.unset / denom, tone: "muted", title: `未标定阶段: ${item.unset} 篇` },
+          ],
+        });
 
         const legend = panel.createDiv({ cls: "aos-study-subject-legend" });
         legend.createSpan({ text: `共 ${item.total} 篇 · 已追踪 ${tracked} 篇` });
@@ -161,12 +158,11 @@ export class StudyPage {
       note: `当前扫描目录「${profile.studyRootPath}」，聚合薄弱考点时自动忽略 ${profile.excludedHubNames.length} 个枢纽/索引页；可在 Obsidian「设置 → Scriptorium」修改，或点击左侧「编辑布局」隐藏整个研学模块。`,
     }).panelEl;
     const footerActions = configPanel.createDiv({ cls: "aos-study-config-actions" });
-    const jumpScheduleBtn = footerActions.createEl("button", {
-      type: "button",
-      cls: "aos-workbench-action is-quiet",
+    AosUI.workbenchButton(footerActions, {
+      label: "前往日程时间轴",
+      icon: "calendar-days",
+      tone: "quiet",
+      onClick: () => this.ctx.onSwitchToSchedule(),
     });
-    setIcon(jumpScheduleBtn.createSpan({ cls: "aos-workbench-action-icon" }), "calendar-days");
-    jumpScheduleBtn.createSpan({ cls: "aos-workbench-action-label", text: "前往日程时间轴" });
-    jumpScheduleBtn.addEventListener("click", () => this.ctx.onSwitchToSchedule());
   }
 }

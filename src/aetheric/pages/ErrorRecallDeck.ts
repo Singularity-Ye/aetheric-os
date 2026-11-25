@@ -128,21 +128,7 @@ export class ErrorRecallDeck {
     cls: string,
     title?: string,
   ): HTMLButtonElement {
-    const btn = parent.createEl("button", {
-      cls: `aos-workbench-action ${cls}`.trim(),
-      attr: {
-        type: "button",
-        ...(title ? { title, "aria-label": title } : {}),
-      },
-    });
-    if (icon) {
-      const ico = btn.createSpan({ cls: "aos-workbench-action-icon" });
-      setIcon(ico, icon);
-    }
-    if (label) {
-      btn.createSpan({ cls: "aos-workbench-action-label", text: label });
-    }
-    return btn;
+    return AosUI.workbenchAction(parent, label, icon, cls, title ?? label);
   }
 
   private getFilteredCards(cards: ErrorCardSummary[]): ErrorCardSummary[] {
@@ -225,9 +211,7 @@ export class ErrorRecallDeck {
         cls: "aos-recall-summary-headline",
         text: `今日清零进度 · ${todayProgress.clearedCount} / ${todayProgress.totalCount} (${pct}%)`,
       });
-      const track = progressMeta.createDiv({ cls: "aos-recall-progress-track" });
-      const fill = track.createDiv({ cls: "aos-recall-progress-fill" });
-      fill.style.width = `${pct}%`;
+      AosUI.progressBar(progressMeta, { value: pct, height: "sm" });
     } else {
       progressMeta.createDiv({
         cls: "aos-recall-summary-headline",
@@ -267,20 +251,14 @@ export class ErrorRecallDeck {
     if (subjectCounts.size > 1) {
       const filterRow = container.createDiv({ cls: "aos-recall-filter-bar" });
       const makeFilter = (label: string, count: number, value: string, tone?: string): void => {
-        const active = this.subjectFilter === value;
-        const btn = this.createWorkbenchButton(
-          filterRow,
-          `${label} (${count})`,
-          null,
-          active ? "is-primary" : "is-quiet",
-        );
-        if (tone) {
-          const dot = btn.createSpan({ cls: `aos-schedule-error-dot is-tone-${tone}` });
-          btn.prepend(dot);
-        }
-        btn.addEventListener("click", () => {
-          this.subjectFilter = value;
-          void this.render();
+        AosUI.chip(filterRow, {
+          label: `${label} (${count})`,
+          dotClass: tone ? `aos-schedule-error-dot is-tone-${tone}` : undefined,
+          active: this.subjectFilter === value,
+          onClick: () => {
+            this.subjectFilter = value;
+            void this.render();
+          },
         });
       };
       makeFilter("全部", dueCards.length, "全部");
@@ -393,22 +371,19 @@ export class ErrorRecallDeck {
     } else {
       const chipWrap = hotspotPanel.createDiv({ cls: "aos-schedule-weak-concept-chips" });
       for (const hotspot of weakHotspots) {
-        const chip = chipWrap.createEl("button", {
-          type: "button",
-          cls: `aos-workbench-action is-quiet aos-recall-concept-btn ${hotspot.resolved ? "" : "is-unresolved"}`.trim(),
-          attr: {
-            title: hotspot.resolved
-              ? `打开原子考点「${hotspot.title}」（关联 ${hotspot.errorCount} 道未掌握错题）`
-              : `「${hotspot.title}」为待沉淀原子笔记（已有 ${hotspot.errorCount} 道错题指向此红链）`,
+        AosUI.chip(chipWrap, {
+          label: `${hotspot.title} · ${hotspot.errorCount}题`,
+          className: `aos-recall-concept-btn ${hotspot.resolved ? "" : "is-unresolved"}`.trim(),
+          title: hotspot.resolved
+            ? `打开原子考点「${hotspot.title}」（关联 ${hotspot.errorCount} 道未掌握错题）`
+            : `「${hotspot.title}」为待沉淀原子笔记（已有 ${hotspot.errorCount} 道错题指向此红链）`,
+          onClick: () => {
+            if (hotspot.path) {
+              this.options.onOpenNote?.(hotspot.path, false);
+            } else {
+              new Notice(`「${hotspot.title}」尚未创建笔记，可从对应错题正文的红链点击新建`);
+            }
           },
-        });
-        chip.createSpan({ cls: "aos-workbench-action-label", text: `${hotspot.title} · ${hotspot.errorCount}题` });
-        chip.addEventListener("click", () => {
-          if (hotspot.path) {
-            this.options.onOpenNote?.(hotspot.path, false);
-          } else {
-            new Notice(`「${hotspot.title}」尚未创建笔记，可从对应错题正文的红链点击新建`);
-          }
         });
       }
     }
@@ -422,9 +397,10 @@ export class ErrorRecallDeck {
   ): Promise<void> {
     const pct = Math.min(100, Math.round((this.completedCount / this.initialTotal) * 100));
     const progressStrip = container.createDiv({ cls: "aos-recall-progress-strip" });
-    const progressTrack = progressStrip.createDiv({ cls: "aos-recall-progress-track" });
-    const progressFill = progressTrack.createDiv({ cls: "aos-recall-progress-fill" });
-    progressFill.style.width = `${this.queue.length ? Math.max(6, pct) : 100}%`;
+    AosUI.progressBar(progressStrip, {
+      value: this.queue.length ? Math.max(6, pct) : 100,
+      height: "sm",
+    });
 
     if (!this.queue.length) {
       const emptyPanel = AosUI.panel(container, { className: "aos-recall-complete is-entering" }).panelEl;
@@ -469,18 +445,17 @@ export class ErrorRecallDeck {
         void this.render();
       });
     }
-    const subjBadge = metaLeft.createSpan({ cls: "aos-recall-subject-pill" });
-    subjBadge.createSpan({ cls: `aos-schedule-error-dot is-tone-${tone}` });
-    subjBadge.createSpan({
-      text: [card.subject, card.chapter, card.source].filter(Boolean).join(" · "),
+    AosUI.badge(metaLeft, {
+      label: [card.subject, card.chapter, card.source].filter(Boolean).join(" · "),
+      dotClass: `aos-schedule-error-dot is-tone-${tone}`,
     });
-    metaLeft.createSpan({
-      cls: `aos-recall-meta-pill ${card.overdueDays > 0 ? "is-overdue" : ""}`.trim(),
-      text: card.overdueDays > 0 ? `逾期 ${card.overdueDays} 天` : card.masteryStatus,
+    AosUI.badge(metaLeft, {
+      label: card.overdueDays > 0 ? `逾期 ${card.overdueDays} 天` : card.masteryStatus,
+      tone: card.overdueDays > 0 ? "danger" : "neutral",
     });
-    metaLeft.createSpan({
-      cls: "aos-recall-progress-pill",
-      text: `${this.currentIndex + 1} / ${this.queue.length}${this.completedCount > 0 ? ` · 本轮已完成 ${this.completedCount}` : ""}`,
+    AosUI.badge(metaLeft, {
+      label: `${this.currentIndex + 1} / ${this.queue.length}${this.completedCount > 0 ? ` · 本轮已完成 ${this.completedCount}` : ""}`,
+      tone: "gold",
     });
 
     const navActions = header.createDiv({ cls: "aos-recall-nav-actions" });
@@ -585,7 +560,7 @@ export class ErrorRecallDeck {
     const backHead = cardShell.createDiv({ cls: "aos-recall-back-head" });
     backHead.createEl("h2", { cls: "aos-recall-back-title", text: compactTitle });
     if (card.errorType) {
-      backHead.createSpan({ cls: "aos-recall-error-type-pill", text: `错因 · ${card.errorType}` });
+      AosUI.badge(backHead, { label: `错因 · ${card.errorType}`, tone: "danger" });
     }
 
     if (sections.hasMistakeHints) {
