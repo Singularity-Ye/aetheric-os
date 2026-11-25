@@ -232,6 +232,7 @@ export function collectQuestionBankFacets(questions: readonly QuestionItem[]): Q
     if (q.year > 0) yearsSet.add(q.year);
     if (q.chapter) chapterCounts.set(q.chapter, (chapterCounts.get(q.chapter) ?? 0) + 1);
     for (const tag of q.knowledge_tags) {
+      if (tag === q.subject) continue;
       tagCounts.set(tag, (tagCounts.get(tag) ?? 0) + 1);
     }
   }

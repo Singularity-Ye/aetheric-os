@@ -36,6 +36,7 @@ export class QuestionBankView {
   private filter: QuestionBankFilter = { status: "all", year: "all", chapter: "全部", knowledgeTag: "全部", query: "" };
   private selectedQuestionId = "";
   private listLimit = PAGE_BATCH_SIZE;
+  private tagsExpanded = false;
   private revealedQuestionIds = new Set<string>();
   private loading = false;
   private loadSeq = 0;
@@ -129,6 +130,7 @@ export class QuestionBankView {
     this.filter = { status: "all", year: "all", chapter: "全部", knowledgeTag: "全部", query: "" };
     this.selectedQuestionId = "";
     this.listLimit = PAGE_BATCH_SIZE;
+    this.tagsExpanded = false;
     this.loading = true;
     this.renderShell();
 
@@ -246,7 +248,7 @@ export class QuestionBankView {
     }
 
     const facets = collectQuestionBankFacets(this.subjectQuestions);
-    if (facets.years.length > 0 || facets.chapters.length > 0) {
+    if (facets.years.length > 0 || facets.chapters.length > 0 || facets.knowledgeTags.length > 0) {
       const selectsRow = filterPanel.createDiv({ cls: "aos-qbank-select-row" });
       if (facets.years.length > 0) {
         const yearSel = selectsRow.createEl("select", { cls: "aos-qbank-select" });
@@ -274,6 +276,19 @@ export class QuestionBankView {
           void this.renderFilteredSplit();
         });
       }
+      if (facets.knowledgeTags.length > 0) {
+        const tagSel = selectsRow.createEl("select", { cls: "aos-qbank-select" });
+        tagSel.createEl("option", { value: "全部", text: `全部考点专题 (${facets.knowledgeTags.length})` });
+        for (const t of facets.knowledgeTags) {
+          tagSel.createEl("option", { value: t.name, text: `${t.name} (${t.count})` });
+        }
+        tagSel.value = this.filter.knowledgeTag || "全部";
+        tagSel.addEventListener("change", () => {
+          this.filter.knowledgeTag = tagSel.value;
+          this.listLimit = PAGE_BATCH_SIZE;
+          this.renderShell();
+        });
+      }
       if (this.filter.knowledgeTag && this.filter.knowledgeTag !== "全部") {
         AosUI.workbenchButton(selectsRow, {
           label: `清除考点「${this.filter.knowledgeTag}」`,
@@ -289,13 +304,25 @@ export class QuestionBankView {
 
     if (facets.knowledgeTags.length > 0) {
       const tagBar = filterPanel.createDiv({ cls: "aos-qbank-tag-bar" });
-      for (const tag of facets.knowledgeTags.slice(0, 14)) {
+      const visibleTags = this.tagsExpanded ? facets.knowledgeTags : facets.knowledgeTags.slice(0, 14);
+      for (const tag of visibleTags) {
         AosUI.chip(tagBar, {
           label: `${tag.name} · ${tag.count}`,
           active: this.filter.knowledgeTag === tag.name,
           onClick: () => {
             this.filter.knowledgeTag = this.filter.knowledgeTag === tag.name ? "全部" : tag.name;
             this.listLimit = PAGE_BATCH_SIZE;
+            this.renderShell();
+          },
+        });
+      }
+      if (facets.knowledgeTags.length > 14) {
+        AosUI.chip(tagBar, {
+          label: this.tagsExpanded ? "收起考点" : `展开全部 ${facets.knowledgeTags.length} 个考点`,
+          icon: this.tagsExpanded ? "chevron-up" : "chevron-down",
+          active: this.tagsExpanded,
+          onClick: () => {
+            this.tagsExpanded = !this.tagsExpanded;
             this.renderShell();
           },
         });
@@ -452,9 +479,10 @@ export class QuestionBankView {
 
     panel.createEl("h3", { cls: "aos-qbank-detail-title", text: question.title_summary });
 
-    if (question.knowledge_tags.length > 0) {
+    const detailTags = question.knowledge_tags.filter(t => t !== question.subject);
+    if (detailTags.length > 0) {
       const tagWrap = panel.createDiv({ cls: "aos-qbank-detail-tags" });
-      for (const tag of question.knowledge_tags) {
+      for (const tag of detailTags) {
         AosUI.chip(tagWrap, {
           label: tag,
           active: this.filter.knowledgeTag === tag,

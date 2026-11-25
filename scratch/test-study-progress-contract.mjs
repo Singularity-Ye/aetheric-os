@@ -396,6 +396,12 @@ assert.equal(qb.filterQuestionBankItems(shard.questions, ledger.records, { knowl
 assert.equal(qb.filterQuestionBankItems(shard.questions, ledger.records, { status: "unseen" }).length, 1);
 assert.equal(qb.filterQuestionBankItems(shard.questions, ledger.records, { query: "cwnd" }).length, 1);
 
+const facets = qb.collectQuestionBankFacets([
+  ...shard.questions,
+  { ...shard.questions[0], question_id: "408-fallback", knowledge_tags: ["408-计网"] },
+]);
+assert.equal(facets.knowledgeTags.some(t => t.name === "408-计网"), false, "Subject self-tag must not pollute topic facets");
+
 const qbStats = qb.computeQuestionBankStats(shard.questions, ledger.records);
 assert.equal(qbStats.total, 2);
 assert.equal(qbStats.errored, 1);
