@@ -93,7 +93,7 @@ export class CloudBotService {
     try {
       if (typeof window !== "undefined" && (window as any).require) {
         const { execFile } = (window as any).require("child_process");
-        const scriptPath = "d:\\Yhx06\\Documents\\仙术工坊——项目集\\hamaxiang-system\\deploy\\sync_cloud_bot_data.py";
+        const scriptPath = "d:\\Yhx06\\Documents\\aetheric-workspace\\hamaxiang-system\\deploy\\sync_cloud_bot_data.py";
 
         await new Promise<void>((resolve) => {
           execFile("python", [scriptPath], { timeout: 10000 }, (err: any, stdout: string, stderr: string) => {
