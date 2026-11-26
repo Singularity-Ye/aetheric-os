@@ -342,6 +342,52 @@
   stroke-width: 2;
 }
 
+/* Full-Page Centered Segmented Tab Bar (Collection / Study) */
+.aos-page-tabs-bar {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  margin: 2px 0 14px;
+}
+.aos-hermes-tabs.aos-hermes-tabs--page {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px;
+  border-radius: var(--aos-radius);
+  border: 1px solid var(--aos-border);
+  background: var(--aos-surface-muted);
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--aos-ink) 5%, transparent);
+}
+.aos-hermes-tabs--page .aos-hermes-tab-btn {
+  flex: 0 0 auto;
+  min-width: 136px;
+  height: 36px;
+  padding: 0 20px;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  color: var(--aos-ink-muted);
+}
+.aos-hermes-tabs--page .aos-hermes-tab-btn:hover:not(.is-active) {
+  color: var(--aos-ink);
+  background: color-mix(in srgb, var(--aos-surface) 64%, transparent);
+}
+.aos-hermes-tabs--page .aos-hermes-tab-btn.is-active {
+  background: var(--aos-surface);
+  color: var(--aos-gold);
+  border-color: var(--aos-border-strong);
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--aos-gold) 15%, transparent);
+}
+.aos-hermes-tabs--page .aos-hermes-tab-icon,
+.aos-hermes-tabs--page .aos-hermes-tab-icon svg {
+  width: 15px;
+  height: 15px;
+}
+
 /* 侧边栏列表项目 */
 .aos-hermes-session-list {
   flex: 1;

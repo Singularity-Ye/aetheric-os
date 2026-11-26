@@ -155,6 +155,7 @@ export type OperationTaskStatus = "online" | "offline" | "queued" | "running" | 
 
 export interface OperationTask {
   id: string;
+  kind?: string;
   title: string;
   source: string;
   status: OperationTaskStatus;
@@ -163,6 +164,8 @@ export interface OperationTask {
   updatedAt: number;
   startedAt?: number;
   nextRunAt?: number;
+  vaultPath?: string;
+  sourceUrl?: string;
   action?: {
     label: string;
     command: "refresh-hamasxiang" | "run-x-watch" | "open-hamasxiang-console";

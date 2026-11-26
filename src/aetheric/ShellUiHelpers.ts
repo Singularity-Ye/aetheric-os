@@ -1,6 +1,7 @@
 import { Notice } from "obsidian";
 import { CompatAdapter } from "./CompatAdapter";
 import type ScriptoriumPlugin from "../main";
+import type { OperationTask } from "./types";
 import { AosUI } from "./ui/AosUI";
 
 export function formatShellBytes(bytes: number): string {
@@ -114,4 +115,43 @@ export function renderShellErrorBoundary(
   });
   AosUI.workbenchButton(actions, { label: "打开 F12 控制台", icon: "terminal", tone: "quiet", onClick: () => CompatAdapter.toggleDevTools(callbacks.app) });
   AosUI.workbenchButton(actions, { label: "返回总览", icon: "home", tone: "quiet", onClick: callbacks.onReturnHome });
+}
+
+export function handleDaemonTaskAction(
+  task: OperationTask,
+  handlers: {
+    app: any;
+    refresh: () => void;
+    runXWatch: () => void;
+    openFileByPath: (path: string) => void;
+    switchToTasks: () => void;
+  },
+): void {
+  if (!task.action) return;
+  const cmd = task.action.command;
+  if (cmd === "refresh-hamasxiang") {
+    handlers.refresh();
+    return;
+  }
+  if (cmd === "run-x-watch") {
+    handlers.runXWatch();
+    return;
+  }
+  if (cmd === "open-hamasxiang-console") {
+    if (task.vaultPath) {
+      const basePath = (handlers.app.vault.adapter as { getBasePath?: () => string })?.getBasePath?.() || "";
+      const normBase = basePath.replace(/\\/g, "/").replace(/\/+$/, "");
+      const normTarget = task.vaultPath.replace(/\\/g, "/");
+      const relPath = normBase && normTarget.toLowerCase().startsWith(normBase.toLowerCase() + "/")
+        ? normTarget.slice(normBase.length + 1)
+        : normTarget;
+      handlers.openFileByPath(relPath);
+      return;
+    }
+    if (task.sourceUrl) {
+      window.open(task.sourceUrl, "_blank", "noopener");
+      return;
+    }
+    handlers.switchToTasks();
+  }
 }

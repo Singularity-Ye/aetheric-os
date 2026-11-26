@@ -745,25 +745,6 @@ export class ScriptoriumSettingTab extends PluginSettingTab {
       });
 
     new Setting(containerEl)
-      .setName("云端边缘去重 Worker Token")
-      .setDesc("仅保存在本地，用于远端边缘去重锁 (如 /toggle-dedup) 的鉴权凭证。")
-      .addText(text => {
-        text.inputEl.type = "password";
-        const hasToken = !!this.plugin.settings.hamasxiangWorkerToken;
-        text.setPlaceholder(hasToken ? "•••••••• (已配置，隐藏)" : "与 Cloudflare Worker 密钥一致");
-        text.setValue("");
-        text.onChange(async value => {
-          const val = value.trim();
-          if (val) {
-            this.plugin.settings.hamasxiangWorkerToken = val;
-            await this.plugin.saveSettings();
-            text.setPlaceholder("•••••••• (已配置，隐藏)");
-            text.setValue("");
-          }
-        });
-      });
-
-    new Setting(containerEl)
       .setName("静态博客工程本地路径")
       .setDesc("本地静态博客项目目录，运行博客构建与预览命令时使用。")
       .addText(text => text

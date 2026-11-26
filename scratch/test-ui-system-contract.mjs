@@ -109,4 +109,22 @@ assert.ok(read("../src/aetheric/ImageGovernanceTypes.ts").includes("classifyImag
 assert.ok(read("../src/aetheric/ImageReferenceRewriter.ts").includes("rewriteVaultImageReferences"));
 assert.ok(read("../src/aetheric/ImageCloudSyncHelper.ts").includes("refreshRegistryAndCloudSnapshots"));
 
+// 6. Collection & Study centered tabs, warm terminal theme, and legacy control retirement
+const collectionPageSrc = read("../src/aetheric/pages/CollectionPage.ts");
+assert.ok(collectionPageSrc.includes("aos-page-tabs-bar"), "CollectionPage must use centered .aos-page-tabs-bar");
+assert.ok(collectionPageSrc.includes("aos-hermes-tabs--page"), "CollectionPage must use large .aos-hermes-tabs--page");
+assert.ok(collectionPageSrc.includes('t.kind === "capture-job"'), "CollectionPage queue must filter strictly to capture-job");
+assert.equal(collectionPageSrc.includes("workerControl"), false, "CollectionPage must not reference retired workerControl");
+assert.equal(collectionPageSrc.includes("巡逻 X"), false, "CollectionPage must not show disabled X patrol button");
+
+assert.ok(studyPageSrc.includes("aos-page-tabs-bar"), "StudyPage must use centered .aos-page-tabs-bar");
+assert.ok(studyPageSrc.includes("aos-hermes-tabs--page"), "StudyPage must use large .aos-hermes-tabs--page");
+
+const collectionConfigSrc = read("../src/aetheric/pages/collection/CollectionConfigTab.ts");
+assert.equal(collectionConfigSrc.includes("DEEPSEEK_API_KEY"), false, "CollectionConfigTab must not render retired DEEPSEEK_API_KEY input");
+assert.equal(collectionConfigSrc.includes('type: "password"'), false, "CollectionConfigTab must not render editable API key password inputs");
+
+const collectionOpsCss = read("../src/styles/modules/collection-ops.css");
+assert.equal(collectionOpsCss.includes("#1e1e1e"), false, "Warm parchment terminal must not use dark #1e1e1e background");
+
 console.log("UI system & architecture hygiene contract: all assertions passed");

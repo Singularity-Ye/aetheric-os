@@ -26,6 +26,7 @@ import {
   formatShellNextRun,
   formatShellSnapshotTime,
   formatXWatchLabel,
+  handleDaemonTaskAction,
   renderContextField,
   renderShellErrorBoundary,
 } from "./ShellUiHelpers";
@@ -993,11 +994,13 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
   }
 
   private handleTaskAction(task: OperationTask): void {
-    if (!task.action) return;
-    const cmd = task.action.command;
-    if (cmd === "refresh-hamasxiang") void this.plugin.hamasxiangAdapter.refresh(true);
-    else if (cmd === "run-x-watch") void this.runXWatch();
-    else if (cmd === "open-hamasxiang-console") this.switchModule("tasks");
+    handleDaemonTaskAction(task, {
+      app: this.app,
+      refresh: () => void this.plugin.hamasxiangAdapter.refresh(true),
+      runXWatch: () => void this.runXWatch(),
+      openFileByPath: relPath => void this.openFileByPath(relPath),
+      switchToTasks: () => this.switchModule("tasks"),
+    });
   }
 
   private promptAddFolder(): void {

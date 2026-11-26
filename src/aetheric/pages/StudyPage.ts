@@ -84,14 +84,15 @@ export class StudyPage {
       text: "个人研学模块：错题间隔盲刷、冷仓真题刷题与学科四阶进度（支持在「编辑布局」隐藏或于设置更换目录）",
     });
 
-    const headingActions = heading.createDiv({ cls: "aos-page-heading-actions" });
+    const tabsBar = page.createDiv({ cls: "aos-page-tabs-bar" });
     const dueCount = this.ctx.studyProgressService.getDueErrorCards(todayIso).length;
     const tabs = [
       { id: "error_review", label: dueCount > 0 ? `错题回炉 (${dueCount})` : "错题回炉", icon: "brain" },
       ...(bankEnabled ? [{ id: "question_bank", label: "真题刷题", icon: "book-open-check" }] : []),
       { id: "progress", label: "学科四阶进度", icon: "graduation-cap" },
     ];
-    AosUI.segmentedControl(headingActions, {
+    AosUI.segmentedControl(tabsBar, {
+      className: "aos-hermes-tabs--page",
       activeId: this.activeTab,
       tabs,
       onChange: tabId => {

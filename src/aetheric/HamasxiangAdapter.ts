@@ -384,21 +384,24 @@ export class HamasxiangAdapter {
       },
     ];
 
-    const xWatchStatus = this.mapXWatchStatus(snapshot.xWatch);
-    tasks.push({
-      id: "hamaxiang-x-watch",
-      title: "X Watch 巡逻",
-      source: "hamaxiang",
-      status: snapshot.online ? xWatchStatus : "offline",
-      detail: this.describeXWatch(snapshot.xWatch),
-      progress: xWatchStatus === "running" ? 55 : snapshot.xWatch.last_success_at ? 100 : 0,
-      updatedAt: checkedAt,
-      nextRunAt: this.parseTime(snapshot.xWatch.next_run_at),
-      action: {
-        label: snapshot.xWatch.running ? "查看来源" : "立即巡逻",
-        command: snapshot.xWatch.running ? "open-hamasxiang-console" : "run-x-watch",
-      },
-    });
+    if (snapshot.xWatch?.enabled !== false) {
+      const xWatchStatus = this.mapXWatchStatus(snapshot.xWatch);
+      tasks.push({
+        id: "hamaxiang-x-watch",
+        kind: "x-watch",
+        title: "X Watch 巡逻",
+        source: "hamaxiang",
+        status: snapshot.online ? xWatchStatus : "offline",
+        detail: this.describeXWatch(snapshot.xWatch),
+        progress: xWatchStatus === "running" ? 55 : snapshot.xWatch.last_success_at ? 100 : 0,
+        updatedAt: checkedAt,
+        nextRunAt: this.parseTime(snapshot.xWatch.next_run_at),
+        action: {
+          label: snapshot.xWatch.running ? "查看来源" : "立即巡逻",
+          command: snapshot.xWatch.running ? "open-hamasxiang-console" : "run-x-watch",
+        },
+      });
+    }
 
     return [...tasks, ...this.daemonTasks];
   }
@@ -957,6 +960,7 @@ export class HamasxiangAdapter {
     project_id?: string;
     force?: boolean;
     source?: string;
+    skip_ai?: boolean;
     raw_content?: string;
     images?: unknown[];
     cover_image?: unknown;
@@ -1215,15 +1219,23 @@ export class HamasxiangAdapter {
     if (errorText) parts.push(`问题：${errorText}`);
     if (typeof item.returncode === "number" && item.returncode !== 0) parts.push(`可重试`);
     if (!parts.length && item.url) parts.push(`来源 ${item.url}`);
+    const primaryUrl = item.url || (Array.isArray(item.source_urls) ? item.source_urls[0] : undefined);
+    const vaultPath = item.vault_path ? String(item.vault_path) : undefined;
     return {
       id: `hamaxiang-job-${item.id ?? index}`,
-      title: String(item.title || (item.kind === "asset-upload-job" ? "图片云仓上传" : "") || item.url || item.id || "Daemon 任务"),
+      kind: item.kind ? String(item.kind) : undefined,
+      title: String(item.title || (item.kind === "asset-upload-job" ? "图片云仓上传" : "") || primaryUrl || item.id || "Daemon 任务"),
       source: "hamaxiang",
       status,
       detail: parts.join(" · "),
       progress: status === "queued" ? 10 : status === "running" ? 55 : status === "awaiting_sync" ? 82 : status === "success" ? 100 : 0,
       updatedAt: this.parseTime(item.updated_at) ?? this.parseTime(item.created_at) ?? 0,
-      action: { label: "打开来源", command: "open-hamasxiang-console" },
+      vaultPath,
+      sourceUrl: primaryUrl ? String(primaryUrl) : undefined,
+      action: {
+        label: vaultPath ? "打开笔记" : primaryUrl ? "打开来源" : "查看任务",
+        command: "open-hamasxiang-console",
+      },
     };
   }
 
@@ -1247,17 +1259,18 @@ export class HamasxiangAdapter {
       analyze: "正在整理",
       analyzed: "已完成分析",
       evidence_gate: "正在核验证据",
-      vault_sync: "正在同步 Vault",
+      delivery: "正在写入本地",
+      vault_sync: "已写入 Vault",
       resume_cache: "复用本地证据",
       resume_after_restart: "等待断点续跑",
       restart_resume_queued: "断点续跑已排队",
-      resume_sync_probe: "核对既有同步回执",
+      resume_sync_probe: "核对既有入库回执",
       daemon_restart: "Daemon 重启恢复检查",
       preflight: "检查云仓配置",
       recover_leases: "恢复上传租约",
       uploading: "正在上传并验签",
       complete: "采集完成",
-      awaiting_sync: "等待同步",
+      awaiting_sync: "等待入库",
       failed: "采集失败",
     };
     return labels[stage] ?? `阶段 ${stage}`;
@@ -1332,7 +1345,8 @@ export class HamasxiangAdapter {
       "platform.douyin": "抖音适配器",
       "platform.xiaohongshu": "小红书适配器",
       "vault.worker_delivery": "收件箱投递",
-      "vault.sync": "Vault 同步",
+      "vault.local_delivery": "本地入库",
+      "vault.sync": "Vault 写入",
       "vault.inspiration": "灵感卡写入",
       "daemon.lifecycle": "Daemon 生命周期",
       "cache.evidence": "本地证据缓存",

@@ -35,23 +35,22 @@ export interface CollectionPageContext {
   runXWatch: () => void;
 }
 
-type CollectionTabId = "capture" | "sources" | "config";
+type CollectionTabId = "capture" | "maintenance";
 type TaskFilterId = "all" | "active" | "success" | "failed";
 
 /**
  * CollectionPage ("采集 · Ingest Engine"):
- * Unified 3-tab multi-platform ingestion, source/ASR maintenance, and engine config console.
+ * Streamlined 2-tab multi-platform ingestion, local Vault delivery, and adapter maintenance console.
  */
 export class CollectionPage {
   private collectionTab: CollectionTabId = "capture";
   private taskFilter: TaskFilterId = "all";
   private draftCaptureText = "";
   private forceOverwrite = false;
+  private includeAiSummary = false;
   private advancedOpen = false;
   private collectionRenderToken = 0;
   private collectionTabToken = 0;
-  private isDedupEnabled: boolean | null = null;
-  private isTogglingDedup = false;
   private unsubscribeAnalytics?: () => void;
   private processPollTimer: number | null = null;
   private operationsTab: CollectionOperationsTab | null = null;
@@ -61,14 +60,6 @@ export class CollectionPage {
 
   private get envManager(): HamasxiangEnvManager {
     return this.context.plugin.hamasxiangAdapter.envManager;
-  }
-
-  private normalizeHandlesStr(input?: string): string {
-    return this.context.normalizeHandlesStr ? this.context.normalizeHandlesStr(input) : HamasxiangEnvManager.normalizeHandlesStr(input);
-  }
-
-  private getDriftWarningText(diskHandles: string, memHandles: string, activeJobs: number, owner: string): string {
-    return this.context.getDriftWarningText ? this.context.getDriftWarningText(diskHandles, memHandles, activeJobs, owner) : HamasxiangEnvManager.getDriftWarningText(diskHandles, memHandles, activeJobs, owner);
   }
 
   private async loadEnvConfig(): Promise<void> {
@@ -135,11 +126,11 @@ export class CollectionPage {
   private scheduleProcessPoll(isCurrentCollection: () => boolean): void {
     this.clearProcessPoll();
     const activeProcs = this.context.plugin.processRegistry.list().filter((p: any) => p.taskType !== "daemon");
-    if (activeProcs.length === 0 || this.collectionTab !== "sources") return;
+    if (activeProcs.length === 0 || this.collectionTab !== "maintenance") return;
 
     this.processPollTimer = window.setTimeout(() => {
       this.processPollTimer = null;
-      if (!isCurrentCollection() || this.collectionTab !== "sources") return;
+      if (!isCurrentCollection() || this.collectionTab !== "maintenance") return;
       if (this.processHostEl?.isConnected) {
         this.getOperationsTab().populateProcessMonitor(this.processHostEl);
         this.scheduleProcessPoll(isCurrentCollection);
@@ -180,28 +171,28 @@ export class CollectionPage {
     titleBlock.createDiv({ cls: "aos-page-title", text: "采集 · Ingest Engine" });
     titleBlock.createDiv({
       cls: "aos-page-subtitle",
-      text: "多平台音视频字幕、图文卷宗与 X 巡逻摄取工作台（本地 Daemon HTTP 接口）",
+      text: "多平台音视频字幕与图文卷宗摄取工作台（本地抓包、直写 Obsidian Vault）",
     });
 
-    const headingActions = heading.createDiv({ cls: "aos-page-heading-actions" });
-    AosUI.segmentedControl(headingActions, {
+    const tabsBar = page.createDiv({ cls: "aos-page-tabs-bar" });
+    AosUI.segmentedControl(tabsBar, {
+      className: "aos-hermes-tabs--page",
       activeId: this.collectionTab,
       tabs: [
         { id: "capture", label: "采集台", icon: "radio-tower" },
-        { id: "sources", label: "源站与维护", icon: "wrench" },
-        { id: "config", label: "引擎配置", icon: "sliders" },
+        { id: "maintenance", label: "维护与诊断", icon: "wrench" },
       ],
       onChange: async nextTab => {
-        if (nextTab !== "capture" && nextTab !== "sources" && nextTab !== "config") return;
+        if (nextTab !== "capture" && nextTab !== "maintenance") return;
         if (this.collectionTab === nextTab) return;
         const tabToken = ++this.collectionTabToken;
         this.collectionTab = nextTab;
 
-        if (nextTab === "sources") {
+        if (nextTab === "maintenance") {
           this.context.plugin.analyticsService.setActive(true);
           if (!this.unsubscribeAnalytics) {
             this.unsubscribeAnalytics = this.context.plugin.analyticsService.subscribe(() => {
-              if (isCurrentCollection() && this.collectionTab === "sources") {
+              if (isCurrentCollection() && this.collectionTab === "maintenance") {
                 this.renderCollection();
               }
             });
@@ -210,7 +201,7 @@ export class CollectionPage {
           this.context.plugin.analyticsService.setActive(false);
         }
 
-        if ((nextTab === "config" || nextTab === "sources") && !this.isEnvLoaded()) {
+        if (nextTab === "maintenance" && !this.isEnvLoaded()) {
           await this.loadEnvConfig();
           this.setEnvLoaded(true);
         }
@@ -222,9 +213,8 @@ export class CollectionPage {
 
     if (!this.isEnvLoading() && !this.isEnvLoaded()) {
       this.setEnvLoaded(true);
-      const prevDrift = this.hasHandleDrift(snapshot);
       void this.loadEnvConfig().then(() => {
-        if (isCurrentCollection() && (this.collectionTab !== "capture" || this.hasHandleDrift(snapshot) !== prevDrift)) {
+        if (isCurrentCollection() && this.collectionTab !== "capture") {
           this.renderCollection();
         }
       });
@@ -232,27 +222,11 @@ export class CollectionPage {
 
     if (this.collectionTab === "capture") {
       this.renderCaptureWorkspace(page, snapshot);
-    } else if (this.collectionTab === "sources") {
-      if (this.isEnvLoading()) {
-        page.createDiv({ cls: "aos-spinner-small" });
-      } else {
-        this.renderSourcesAndMaintenance(page, snapshot, isCurrentCollection);
-      }
+    } else if (this.isEnvLoading()) {
+      page.createDiv({ cls: "aos-spinner-small" });
     } else {
-      if (this.isEnvLoading()) {
-        page.createDiv({ cls: "aos-spinner-small" });
-      } else {
-        this.getConfigTab().render(page);
-        this.getOperationsTab().renderEngineeringToolsDrawer(page);
-      }
+      this.renderSourcesAndMaintenance(page, snapshot, isCurrentCollection);
     }
-  }
-
-  private hasHandleDrift(snapshot: any): boolean {
-    if (!snapshot?.online) return false;
-    const diskHandles = this.normalizeHandlesStr(this.getEnvConfig()["X_WATCH_HANDLES"]);
-    const memHandles = this.normalizeHandlesStr(snapshot.xWatch?.handles);
-    return diskHandles !== memHandles;
   }
 
   private getOperationsTab(): CollectionOperationsTab {
@@ -291,35 +265,8 @@ export class CollectionPage {
     return this.configTab;
   }
 
-  private ensureDedupStatusProbe(snapshot: any): void {
-    if (this.isDedupEnabled === null && !this.isTogglingDedup && snapshot.online) {
-      this.isTogglingDedup = true;
-      this.context.plugin.workerControl.fetchStatus()
-        .then((enabled: any) => {
-          this.isDedupEnabled = enabled;
-          this.isTogglingDedup = false;
-          this.renderCollection();
-        })
-        .catch((err: any) => {
-          this.isTogglingDedup = false;
-          console.error("[Dedup Lock]", err.message);
-        });
-    }
-  }
-
   private renderCaptureWorkspace(page: HTMLDivElement, snapshot: any): void {
-    this.ensureDedupStatusProbe(snapshot);
     this.renderEngineStatusBar(page, snapshot);
-
-    if (this.hasHandleDrift(snapshot)) {
-      const diskHandles = this.normalizeHandlesStr(this.getEnvConfig()["X_WATCH_HANDLES"]);
-      const memHandles = this.normalizeHandlesStr(snapshot.xWatch?.handles);
-      const alertDiv = page.createDiv({ cls: "aos-confirm-block aos-drift-warning" });
-      alertDiv.createDiv({
-        cls: "confirm-message",
-        text: this.getDriftWarningText(diskHandles, memHandles, snapshot.activeJobs, this.context.plugin.daemonOwnership),
-      });
-    }
 
     const dualGrid = page.createDiv({ cls: "aos-ingest-dual-grid" });
     const leftCol = dualGrid.createDiv({ cls: "aos-ingest-col" });
@@ -358,7 +305,7 @@ export class CollectionPage {
     });
 
     const subText = snapshot.checkedAt
-      ? `${ownerText} · X Watch ${this.context.xWatchLabel(snapshot.xWatch)} · 检查于 ${this.context.formatSnapshotTime(snapshot.checkedAt)}`
+      ? `${ownerText} · 本地直写 Vault · 检查于 ${this.context.formatSnapshotTime(snapshot.checkedAt)}`
       : `${ownerText} · 尚未完成健康检查`;
     titleWrap.createDiv({ cls: "aos-ingest-status-sub", text: subText });
 
@@ -397,46 +344,6 @@ export class CollectionPage {
           this.context.plugin.hamasxiangAdapter.refresh(true),
         ]);
         new Notice("Ingest 状态与本地索引已刷新");
-      },
-    });
-    AosUI.workbenchButton(actions, {
-      label: "巡逻 X",
-      icon: "radar",
-      tone: "default",
-      title: "立即触发一轮 X / Twitter 巡逻抓取",
-      onClick: () => void this.context.runXWatch(),
-    });
-
-    const dedupText = !snapshot.online
-      ? "去重锁"
-      : this.isDedupEnabled === null
-        ? "去重锁…"
-        : this.isDedupEnabled
-          ? "去重锁 · 开"
-          : "去重锁 · 关";
-    AosUI.workbenchButton(actions, {
-      label: dedupText,
-      icon: this.isDedupEnabled ? "shield-check" : "shield-off",
-      tone: this.isDedupEnabled ? "primary" : "quiet",
-      isDisabled: !snapshot.online || this.isDedupEnabled === null || this.isTogglingDedup,
-      title: "切换 Worker 1 小时防重复抓取锁",
-      onClick: async () => {
-        if (!snapshot.online || this.isDedupEnabled === null || this.isTogglingDedup) return;
-        this.isTogglingDedup = true;
-        const originalState = this.isDedupEnabled;
-        this.isDedupEnabled = !originalState;
-        this.renderCollection();
-        try {
-          const newEnabled = await this.context.plugin.workerControl.toggleStatus(originalState);
-          this.isDedupEnabled = newEnabled;
-          new Notice(newEnabled ? "1h 去重锁已开启" : "1h 去重锁已关闭");
-        } catch (err: any) {
-          this.isDedupEnabled = originalState;
-          new Notice(err?.message ?? String(err));
-        } finally {
-          this.isTogglingDedup = false;
-          this.renderCollection();
-        }
       },
     });
 
@@ -533,6 +440,14 @@ export class CollectionPage {
       this.forceOverwrite = forceCheck.checked;
     });
 
+    const aiSummaryLabel = advBox.createEl("label", { cls: "aos-ingest-checkbox-row" });
+    const aiSummaryCheck = aiSummaryLabel.createEl("input", { attr: { type: "checkbox" } });
+    aiSummaryCheck.checked = this.includeAiSummary;
+    aiSummaryLabel.createSpan({ text: "附加本地 AI 简要概述（默认跳过，保留纯净字幕与原文直写 Vault）" });
+    aiSummaryCheck.addEventListener("change", () => {
+      this.includeAiSummary = aiSummaryCheck.checked;
+    });
+
     const receiptHost = enqueuePanel.createDiv({ cls: "aos-capture-receipt-host" });
     const previousReceipt = this.context.plugin.hamasxiangAdapter.getLastCaptureReceipt();
     if (previousReceipt) this.renderCaptureReceipt(receiptHost, previousReceipt);
@@ -568,7 +483,9 @@ export class CollectionPage {
       className: "aos-ingest-queue-panel",
     }).panelEl;
 
-    const allTasks: OperationTask[] = this.context.plugin.hamasxiangAdapter.getTasks();
+    const allTasks: OperationTask[] = this.context.plugin.hamasxiangAdapter
+      .getTasks()
+      .filter((t: OperationTask) => t.kind === "capture-job");
     const filterBar = queuePanel.createDiv({ cls: "aos-ingest-filter-chips" });
     const listHost = queuePanel.createDiv({ cls: "aos-ingest-queue-scroll" });
 
@@ -590,7 +507,7 @@ export class CollectionPage {
       listHost.empty();
       const visible = allTasks.filter(t => matchesFilter(t, this.taskFilter)).slice(0, 25);
       if (!visible.length) {
-        AosUI.empty(listHost, "当前筛选条件下暂无任务。");
+        AosUI.empty(listHost, "当前筛选条件下暂无采集任务（工作台投递与微信 Bot 任务会在此汇总）。");
         return;
       }
       this.context.renderTaskList(listHost, visible, false);
@@ -662,6 +579,7 @@ export class CollectionPage {
       source_urls: urls,
       intent: "save",
       force,
+      skip_ai: !this.includeAiSummary,
       title: urls.length > 1 ? `统一采集 · ${urls.length} 条链接` : "手动采集任务",
       source: "aetheric-workbench",
     });
@@ -680,17 +598,18 @@ export class CollectionPage {
     const leftPane = grid.createDiv({ cls: "aos-collection-left-pane" });
     const rightPane = grid.createDiv({ cls: "aos-collection-right-pane" });
 
-    this.renderXWatchSourcesPanel(leftPane, snapshot);
     this.getOperationsTab().renderMaintenancePanel(leftPane);
 
     const monitorPanel = AosUI.panel(leftPane, {
       title: "后台任务进程",
-      note: "由工作台拉起的 ASR 修复或镜像导出进程状态。",
+      note: "由工作台拉起的字幕补抓或维护进程状态。",
     }).panelEl;
     const processHost = monitorPanel.createDiv({ cls: "aos-ingest-process-host" });
     this.processHostEl = processHost;
     this.getOperationsTab().populateProcessMonitor(processHost);
     this.scheduleProcessPoll(isCurrentCollection);
+
+    this.getConfigTab().render(leftPane);
 
     this.getAnalyticsTab().render(rightPane);
 
@@ -699,114 +618,6 @@ export class CollectionPage {
       note: "最近入库的抓取摘要与来源链接。",
     }).panelEl;
     this.context.renderArtifactList(artPanel, this.context.plugin.hamasxiangAdapter.getArtifacts().slice(0, 8));
-  }
-
-  private renderXWatchSourcesPanel(parent: HTMLDivElement, snapshot: any): void {
-    const env = this.getEnvConfig();
-    const xPanel = AosUI.panel(parent, {
-      title: "X / Twitter 巡逻数据源",
-      note: "管理定时侦察的 X 账号句柄并支持单个句柄即时测试。",
-    }).panelEl;
-
-    const diskHandles = this.normalizeHandlesStr(env["X_WATCH_HANDLES"]);
-    const memHandles = this.normalizeHandlesStr(snapshot.xWatch?.handles);
-    if (snapshot.online && diskHandles !== memHandles) {
-      const alertDiv = xPanel.createDiv({ cls: "aos-confirm-block aos-drift-warning" });
-      alertDiv.createDiv({
-        cls: "confirm-message",
-        text: this.getDriftWarningText(diskHandles, memHandles, snapshot.activeJobs, this.context.plugin.daemonOwnership),
-      });
-    }
-
-    const handlesStr = env["X_WATCH_HANDLES"] || "";
-    const handles = handlesStr.split(",").map(h => h.trim()).filter(Boolean);
-    const syncState = xPanel.createDiv({ cls: "aos-source-sync-state" });
-    const diskState = syncState.createDiv({ cls: "aos-source-sync-item" });
-    diskState.createSpan({ cls: "aos-source-sync-label", text: "已保存到 .env" });
-    diskState.createSpan({
-      cls: "aos-source-sync-value",
-      text: handles.length ? `${handles.length} 个巡逻账号` : "尚未配置",
-    });
-    const runtimeState = syncState.createDiv({ cls: "aos-source-sync-item" });
-    runtimeState.createSpan({ cls: "aos-source-sync-label", text: "Daemon 当前内存" });
-    runtimeState.createSpan({
-      cls: `aos-source-sync-value ${snapshot.online && diskHandles === memHandles ? "is-current" : "is-pending"}`,
-      text: !snapshot.online
-        ? "服务未运行，启动后读取"
-        : diskHandles === memHandles
-          ? "已与 .env 一致"
-          : "仍在使用上一版配置",
-    });
-
-    const tagsContainer = xPanel.createDiv({ cls: "aos-x-handles-tags" });
-    if (handles.length === 0) {
-      AosUI.empty(tagsContainer, "当前未配置任何巡逻账号");
-    } else {
-      handles.forEach(handle => {
-        const tag = tagsContainer.createDiv({ cls: "aos-x-handle-tag" });
-        tag.createSpan({ text: `@${handle}` });
-
-        const actions = tag.createDiv({ cls: "aos-x-handle-actions" });
-        const testBtn = actions.createEl("button", {
-          cls: "aos-x-handle-action aos-x-handle-test",
-          text: "测试巡逻",
-          attr: { type: "button", "aria-label": `测试单源抓取 @${handle}`, title: `仅为 @${handle} 发起一次测试巡逻` },
-        });
-        testBtn.addEventListener("click", async e => {
-          e.stopPropagation();
-          testBtn.classList.add("is-running");
-          testBtn.disabled = true;
-          testBtn.textContent = "测试中…";
-          try {
-            await this.context.plugin.hamasxiangAdapter.runXWatch(handle);
-            new Notice(`@${handle} 单源测试巡逻已入队`);
-          } catch (err) {
-            new Notice(`测试失败：${err instanceof Error ? err.message : String(err)}`);
-          } finally {
-            testBtn.classList.remove("is-running");
-            testBtn.disabled = false;
-            testBtn.textContent = "测试巡逻";
-          }
-        });
-
-        const removeBtn = actions.createEl("button", {
-          cls: "aos-x-handle-action aos-x-handle-remove",
-          text: "移除",
-          attr: { type: "button", "aria-label": `移除 @${handle}`, title: `从 .env 移除 @${handle}` },
-        });
-        removeBtn.addEventListener("click", async () => {
-          env["X_WATCH_HANDLES"] = handles.filter(h => h !== handle).join(",");
-          await this.saveEnvConfig(env);
-          new Notice(`已移除 @${handle}`);
-          this.renderCollection();
-        });
-      });
-    }
-
-    const addForm = xPanel.createDiv({ cls: "aos-add-handle-form" });
-    const addInput = addForm.createEl("input", {
-      cls: "aos-add-handle-input",
-      attr: { placeholder: "新增巡逻账号句柄（如 karpathy）", "aria-label": "新增 X Watch 巡逻账号" },
-    });
-    AosUI.workbenchButton(addForm, {
-      label: "添加",
-      icon: "plus",
-      tone: "primary",
-      onClick: async () => {
-        const handle = addInput.value.trim().replace(/^@/, "");
-        if (!handle) return;
-        if (handles.includes(handle)) {
-          new Notice("此账号已在列表中");
-          return;
-        }
-        handles.push(handle);
-        env["X_WATCH_HANDLES"] = handles.join(",");
-        await this.saveEnvConfig(env);
-        addInput.value = "";
-        new Notice(`已添加巡逻账号 @${handle}`);
-        this.renderCollection();
-      },
-    });
   }
 
   private renderPlatformHealth(parent: HTMLElement, health: HamasxiangPlatformHealthSnapshot): void {
@@ -896,9 +707,9 @@ export class CollectionPage {
       text: `${receipt.sourceUrls.length || 1} 条链接${receipt.platform ? ` · ${receipt.platform}` : ""} · 任务 ${receipt.jobId.slice(0, 8)}`,
     });
     const humanDetail = status === "success"
-      ? "已完成；可在收件箱或灵感轨查看结果。"
+      ? "已完成并直写 Obsidian Vault，可在收件箱打开查看。"
       : status === "awaiting_sync"
-        ? "内容已抓取，正在等待 Vault / 云端同步。"
+        ? "内容已抓取，正在写入本地 Vault。"
         : status === "insufficient_evidence"
           ? "页面已访问，但正文、字幕或 ASR 证据不足，未写入正式笔记。"
           : status === "interrupted"
