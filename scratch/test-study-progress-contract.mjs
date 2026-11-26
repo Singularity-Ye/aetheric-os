@@ -433,5 +433,6 @@ const qbViewSrc = fs.readFileSync(new URL("../src/aetheric/pages/QuestionBankVie
 assert.ok(qbServiceSrc.includes("progress.json"));
 assert.ok(qbServiceSrc.includes("error_folder"));
 assert.ok(qbViewSrc.includes("原题含示意图（可查看 PDF 原卷）"));
+assert.ok(qbViewSrc.includes("savedOuterScrollTop") && qbViewSrc.includes("detailOnly"), "Selecting questions must preserve outer & inner scroll positions");
 
 console.log("Study progress & schedule layout contract: all assertions passed");

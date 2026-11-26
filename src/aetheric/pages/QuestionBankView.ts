@@ -140,9 +140,11 @@ export class QuestionBankView {
     this.renderShell();
   }
 
-  private renderShell(): void {
+  private renderShell(preserveScroll = false): void {
     const host = this.host;
     if (!host) return;
+    const outerScrollEl = preserveScroll ? host.closest<HTMLElement>(".aos-main-pane") : null;
+    const savedOuterScrollTop = outerScrollEl?.scrollTop ?? 0;
     this.unloadRenderComponent();
     host.empty();
 
@@ -323,7 +325,7 @@ export class QuestionBankView {
           active: this.tagsExpanded,
           onClick: () => {
             this.tagsExpanded = !this.tagsExpanded;
-            this.renderShell();
+            this.renderShell(true);
           },
         });
       }
@@ -334,96 +336,132 @@ export class QuestionBankView {
     this.listHostEl = AosUI.panel(split, { className: "aos-qbank-list-panel" }).panelEl;
     this.detailHostEl = AosUI.panel(split, { className: "aos-qbank-detail-panel" }).panelEl;
 
-    void this.renderFilteredSplit();
+    void this.renderFilteredSplit({ preservedOuterScrollTop: preserveScroll ? savedOuterScrollTop : undefined });
   }
 
-  private async renderFilteredSplit(): Promise<void> {
+  private async renderFilteredSplit(options?: {
+    detailOnly?: boolean;
+    preservedOuterScrollTop?: number;
+  }): Promise<void> {
     if (!this.listHostEl || !this.detailHostEl) return;
     const listPanel = this.listHostEl;
     const detailPanel = this.detailHostEl;
-    this.unloadRenderComponent();
-    listPanel.empty();
-    detailPanel.empty();
+    const outerScrollEl = this.host?.closest<HTMLElement>(".aos-main-pane") ?? null;
+    const savedOuterScrollTop = options?.preservedOuterScrollTop ?? outerScrollEl?.scrollTop ?? 0;
+    const prevListEl = listPanel.querySelector<HTMLElement>(".aos-qbank-list");
+    const savedListScrollTop = prevListEl?.scrollTop ?? 0;
 
     const filtered = filterQuestionBankItems(this.subjectQuestions, this.progress.records, this.filter);
-    listPanel.createDiv({
-      cls: "aos-panel-title",
-      text: `匹配题目 (${filtered.length})`,
-    });
-
-    if (!filtered.length) {
-      AosUI.emptyState(
-        listPanel,
-        this.subjectQuestions.length === 0
-          ? "该学科 JSON 尚无题目（等待切分脚本写入）。"
-          : "当前筛选条件下暂无匹配题目。",
-      );
-      AosUI.emptyState(detailPanel, "选择左侧任意一道真题开始交互作答与解析核对。");
-      return;
-    }
-
     let selected = filtered.find(q => q.question_id === this.selectedQuestionId);
-    if (!selected) {
+    if (!selected && filtered.length > 0) {
       selected = filtered[0];
       this.selectedQuestionId = selected.question_id;
     }
 
-    const listWrap = listPanel.createDiv({ cls: "aos-qbank-list" });
-    const slice = filtered.slice(0, this.listLimit);
-    for (const item of slice) {
-      const st = getQuestionStatus(item.question_id, this.progress.records);
-      const isSelected = item.question_id === selected.question_id;
-      const row = listWrap.createDiv({
-        cls: `aos-qbank-item-row ${isSelected ? "is-selected" : ""}`,
-        attr: { role: "button", tabindex: "0" },
+    const canReuseList = Boolean(options?.detailOnly && prevListEl && filtered.length > 0 && selected);
+    this.unloadRenderComponent();
+
+    if (canReuseList && prevListEl && selected) {
+      prevListEl.querySelectorAll<HTMLElement>(".aos-qbank-item-row").forEach(el => {
+        el.classList.toggle("is-selected", el.dataset.questionId === selected!.question_id);
       });
-      row.addEventListener("click", () => {
-        this.selectedQuestionId = item.question_id;
-        void this.renderFilteredSplit();
-      });
-      row.addEventListener("keydown", e => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          row.click();
-        }
+    } else {
+      listPanel.empty();
+      listPanel.createDiv({
+        cls: "aos-panel-title",
+        text: `匹配题目 (${filtered.length})`,
       });
 
-      const rowHead = row.createDiv({ cls: "aos-qbank-item-head" });
-      rowHead.createSpan({ cls: "aos-qbank-item-id", text: item.source || item.question_id });
-      if (st === "done") {
-        AosUI.badge(rowHead, { label: "已过关", tone: "success" });
-      } else if (st === "errored") {
-        AosUI.badge(rowHead, { label: "错题", tone: "danger" });
+      if (!filtered.length) {
+        detailPanel.empty();
+        AosUI.emptyState(
+          listPanel,
+          this.subjectQuestions.length === 0
+            ? "该学科 JSON 尚无题目（等待切分脚本写入）。"
+            : "当前筛选条件下暂无匹配题目。",
+        );
+        AosUI.emptyState(detailPanel, "选择左侧任意一道真题开始交互作答与解析核对。");
+        return;
       }
 
-      row.createDiv({
-        cls: "aos-qbank-item-title",
-        text: item.title_summary,
-      });
+      const listWrap = listPanel.createDiv({ cls: "aos-qbank-list" });
+      const slice = filtered.slice(0, this.listLimit);
+      for (const item of slice) {
+        const st = getQuestionStatus(item.question_id, this.progress.records);
+        const isSelected = item.question_id === selected!.question_id;
+        const row = listWrap.createDiv({
+          cls: `aos-qbank-item-row ${isSelected ? "is-selected" : ""}`,
+          attr: { role: "button", tabindex: "0", "data-question-id": item.question_id },
+        });
+        row.addEventListener("click", () => {
+          if (this.selectedQuestionId === item.question_id) return;
+          this.selectedQuestionId = item.question_id;
+          void this.renderFilteredSplit({ detailOnly: true });
+        });
+        row.addEventListener("keydown", e => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            row.click();
+          }
+        });
 
-      const subParts = [item.chapter, ...item.knowledge_tags.slice(0, 2)].filter(Boolean);
-      if (subParts.length > 0) {
+        const rowHead = row.createDiv({ cls: "aos-qbank-item-head" });
+        rowHead.createSpan({ cls: "aos-qbank-item-id", text: item.source || item.question_id });
+        if (st === "done") {
+          AosUI.badge(rowHead, { label: "已过关", tone: "success" });
+        } else if (st === "errored") {
+          AosUI.badge(rowHead, { label: "错题", tone: "danger" });
+        }
+
         row.createDiv({
-          cls: "aos-qbank-item-meta",
-          text: subParts.join(" · "),
+          cls: "aos-qbank-item-title",
+          text: item.title_summary,
+        });
+
+        const subParts = [item.chapter, ...item.knowledge_tags.slice(0, 2)].filter(Boolean);
+        if (subParts.length > 0) {
+          row.createDiv({
+            cls: "aos-qbank-item-meta",
+            text: subParts.join(" · "),
+          });
+        }
+      }
+
+      if (filtered.length > slice.length) {
+        const moreRow = listPanel.createDiv({ cls: "aos-qbank-more-row" });
+        AosUI.workbenchButton(moreRow, {
+          label: `继续加载剩余 ${filtered.length - slice.length} 题`,
+          icon: "chevron-down",
+          tone: "quiet",
+          onClick: () => {
+            this.listLimit += PAGE_BATCH_SIZE;
+            void this.renderFilteredSplit();
+          },
+        });
+      }
+      listWrap.scrollTop = savedListScrollTop;
+    }
+
+    if (!selected) return;
+
+    const prevDetailHeight = detailPanel.offsetHeight;
+    if (prevDetailHeight > 0) {
+      detailPanel.style.minHeight = `${prevDetailHeight}px`;
+    }
+    detailPanel.empty();
+    try {
+      await this.renderQuestionDetail(detailPanel, selected, filtered);
+    } finally {
+      detailPanel.style.minHeight = "";
+      if (outerScrollEl) {
+        outerScrollEl.scrollTop = savedOuterScrollTop;
+        window.requestAnimationFrame(() => {
+          if (outerScrollEl.isConnected) {
+            outerScrollEl.scrollTop = savedOuterScrollTop;
+          }
         });
       }
     }
-
-    if (filtered.length > slice.length) {
-      const moreRow = listPanel.createDiv({ cls: "aos-qbank-more-row" });
-      AosUI.workbenchButton(moreRow, {
-        label: `继续加载剩余 ${filtered.length - slice.length} 题`,
-        icon: "chevron-down",
-        tone: "quiet",
-        onClick: () => {
-          this.listLimit += PAGE_BATCH_SIZE;
-          void this.renderFilteredSplit();
-        },
-      });
-    }
-
-    await this.renderQuestionDetail(detailPanel, selected, filtered);
   }
 
   private async renderQuestionDetail(
@@ -462,7 +500,7 @@ export class QuestionBankView {
         onClick: () => {
           const prev = filtered[(idx - 1 + filtered.length) % filtered.length];
           this.selectedQuestionId = prev.question_id;
-          void this.renderFilteredSplit();
+          void this.renderFilteredSplit({ detailOnly: true });
         },
       });
       AosUI.workbenchButton(navActions, {
@@ -472,7 +510,7 @@ export class QuestionBankView {
         onClick: () => {
           const next = filtered[(idx + 1) % filtered.length];
           this.selectedQuestionId = next.question_id;
-          void this.renderFilteredSplit();
+          void this.renderFilteredSplit({ detailOnly: true });
         },
       });
     }
@@ -624,7 +662,7 @@ export class QuestionBankView {
   private async markStatus(question: QuestionItem, status: QuestionStatus): Promise<void> {
     this.revealedQuestionIds.add(question.question_id);
     this.progress = await this.bankService.recordAttempt(question.question_id, { status });
-    this.renderShell();
+    this.renderShell(true);
   }
 
   private async exportErrorCard(question: QuestionItem, chosenAnswer?: string): Promise<void> {
