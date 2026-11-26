@@ -25,6 +25,8 @@ assert.equal(policy.getStudyStageSpec(4)?.label, "真题母题过关");
 
 assert.equal(policy.isStudyTrackableNote("01_藏经阁（知识库）/格物院（课程与学科）/数据结构/树.md", {}), true);
 assert.equal(policy.isStudyTrackableNote("01_藏经阁（知识库）/格物院（课程与学科）/2028考研/模板/模板_考研错题卡.md", { type: "error_card" }), false);
+assert.equal(policy.isStudyTrackableNote("01_藏经阁（知识库）/archive_raw（原始证据库）/网课原档/408-计算机网络/王道_知识点精讲/王道计网精讲_P039_VLAN.md", { type: "course_raw", subject: "408-计算机网络", tags: ["408", "计算机网络"] }, ["408", "计算机网络"]), false);
+assert.equal(policy.isStudyTrackableNote("01_藏经阁（知识库）/archive_raw（原始证据库）/网课原档/408-计算机网络/王道_知识点精讲/王道计网精讲_P039_VLAN.md", { type: "course_raw", study_stage: 1 }), true);
 assert.equal(policy.isStudyTrackableNote("00_松果池（收件箱）/B站/CIDR子网划分.md", { tags: ["2028考研"] }, ["2028考研"]), true);
 assert.equal(policy.isStudyTrackableNote("03_生活簿（生活区）/游艺录（游戏与娱乐）/喵喵的结合/装备01.md", {}), false);
 

@@ -17,6 +17,7 @@ export const STUDY_STAGES: readonly StudyStageSpec[] = [
 ] as const;
 
 export const GEWUYUAN_ROOT_PATH = "01_藏经阁（知识库）/格物院（课程与学科）";
+export const ARCHIVE_RAW_ROOT_PATH = "01_藏经阁（知识库）/archive_raw（原始证据库）";
 export const DEFAULT_QUESTION_BANK_PATH = ".scriptorium-bank/2028考研题库";
 export const DEFAULT_ERROR_CARDS_ROOT_PATH = "01_藏经阁（知识库）/格物院（课程与学科）/2028考研/错题库";
 
@@ -111,6 +112,16 @@ export function isTemplatePath(path: string): boolean {
   return path.includes("/模板/") || path.startsWith("模板/");
 }
 
+export function isArchiveRawPath(path: string): boolean {
+  const normalized = path.replace(/\\/g, "/").replace(/^\/+/, "");
+  return (
+    normalized === ARCHIVE_RAW_ROOT_PATH
+    || normalized.startsWith(`${ARCHIVE_RAW_ROOT_PATH}/`)
+    || normalized.includes("/archive_raw（原始证据库）/")
+    || normalized.startsWith("archive_raw（原始证据库）/")
+  );
+}
+
 /**
  * Parse `study_stage` frontmatter (`1..4`, `"1"`, `"2-刷完基础题"`, etc.).
  */
@@ -143,6 +154,7 @@ export function isStudyTrackableNote(
 ): boolean {
   if (!path || isTemplatePath(path)) return false;
   if (parseStudyStage(frontmatter) !== null) return true;
+  if (isArchiveRawPath(path)) return false;
   if (profile.studyRootPath && path.startsWith(`${profile.studyRootPath}/`)) return true;
   const fmType = normalizeText(frontmatter?.type).toLowerCase();
   if (fmType === "error_card" || fmType === "mock_exam") return true;
