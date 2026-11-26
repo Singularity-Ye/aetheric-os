@@ -601,7 +601,7 @@ export class QuestionBankView {
       const analysisEl = answerBox.createDiv({ cls: "aos-qbank-analysis-md markdown-rendered" });
       await MarkdownRenderer.render(
         this.app,
-        question.analysis || "（暂无解析文本）",
+        question.analysis || "本题冷仓当前仅收录标准答案（原解析待补充）；点击上方「收入错题库」可自动建卡并交由学科窗口补全推导。",
         analysisEl,
         "",
         currentComp,

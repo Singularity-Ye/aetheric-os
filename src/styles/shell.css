@@ -640,20 +640,24 @@ button.aos-chat-send-btn:active {
   font-weight: 700;
 }
 
+.aos-shell .aos-workbench-action,
+.modal .aos-workbench-action,
 .aos-workbench-action {
   min-height: 32px;
+  height: auto;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  padding: 0 10px;
+  padding: 6px 12px;
   border: 1px solid color-mix(in srgb, var(--aos-border) 86%, #fff);
   border-radius: 9px;
   background: linear-gradient(145deg, var(--aos-paper), var(--aos-surface-muted));
   color: var(--aos-ink-muted);
-  font-size: 10px;
-  font-weight: 750;
-  line-height: 1;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.35;
+  white-space: nowrap;
   cursor: pointer;
   box-shadow: 0 1px 2px rgba(89, 64, 33, .07), inset 0 1px 0 rgba(255, 255, 255, .72);
   transition: border-color .14s ease, background-color .14s ease, color .14s ease, box-shadow .14s ease, transform .14s ease;
@@ -676,18 +680,22 @@ button.aos-chat-send-btn:active {
 .aos-empty-state { padding: 22px 12px; text-align: center; color: var(--aos-ink-muted); font-size: 11px; border: 1px dashed var(--aos-border); border-radius: var(--aos-radius-sm); }
 
 /* Shared AosUI Badges, Chips & Progress Bars */
+.aos-shell .aos-badge,
+.modal .aos-badge,
 .aos-badge {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 3px 8px;
+  min-height: 24px;
+  height: auto;
+  padding: 4px 10px;
   border-radius: var(--aos-radius-pill);
   border: 1px solid var(--aos-border);
   background: var(--aos-surface-muted);
   color: var(--aos-ink-muted);
   font-size: var(--aos-text-xs);
   font-weight: 700;
-  line-height: 1.2;
+  line-height: 1.35;
 }
 .aos-badge.is-gold {
   border-color: var(--aos-border-strong);
@@ -712,34 +720,45 @@ button.aos-chat-send-btn:active {
 .aos-badge-icon { display: inline-flex; align-items: center; }
 .aos-badge-icon svg { width: 11px; height: 11px; }
 
+.aos-shell button.aos-chip,
+.modal button.aos-chip,
 button.aos-chip {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  min-height: var(--aos-btn-h-sm);
-  padding: 0 10px;
+  gap: 6px;
+  min-height: 28px;
+  height: auto;
+  padding: 5px 12px;
   border-radius: var(--aos-radius-pill);
   border: 1px solid var(--aos-border);
-  background: color-mix(in srgb, var(--aos-surface) 88%, transparent);
+  background: color-mix(in srgb, var(--aos-surface) 90%, transparent);
   color: var(--aos-ink-muted);
   font-size: var(--aos-text-xs);
   font-weight: 700;
+  line-height: 1.35;
+  white-space: normal;
+  box-shadow: none;
   cursor: pointer;
   transition: border-color var(--aos-dur-micro) ease, color var(--aos-dur-micro) ease, background-color var(--aos-dur-micro) ease;
 }
+.aos-shell button.aos-chip:hover,
+.modal button.aos-chip:hover,
 button.aos-chip:hover {
   border-color: var(--aos-gold-soft);
   color: var(--aos-gold);
   background: var(--aos-paper);
+  box-shadow: none;
 }
+.aos-shell button.aos-chip.is-active,
+.modal button.aos-chip.is-active,
 button.aos-chip.is-active {
   border-color: var(--aos-border-strong);
   color: var(--aos-gold);
-  background: color-mix(in srgb, var(--aos-gold-soft) 14%, var(--aos-paper));
+  background: color-mix(in srgb, var(--aos-gold-soft) 16%, var(--aos-paper));
 }
-.aos-chip-icon { display: inline-flex; align-items: center; }
+.aos-chip-icon { display: inline-flex; align-items: center; flex: 0 0 auto; }
 .aos-chip-icon svg { width: 12px; height: 12px; }
-.aos-chip-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.aos-chip-label { line-height: 1.35; }
 
 .aos-progress-track {
   display: flex;
