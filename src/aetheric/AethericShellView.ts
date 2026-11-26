@@ -19,6 +19,7 @@ import { MODULES, ModeRailView } from "./ui/ModeRailView";
 import { NoteVaultActions } from "./ui/NoteVaultActions";
 import { AosUI } from "./ui/AosUI";
 import { ShellPageRegistry } from "./ShellPageRegistry";
+import { ModuleSlotManager } from "./ModuleSlotManager";
 import {
   createShellAsyncActionButton,
   formatShellBytes,
@@ -93,6 +94,7 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     context: false,
   };
   private currentRenderId = 0;
+  private slotManager = new ModuleSlotManager();
 
   private get inspirationRecycleOpen(): boolean {
     return this.pages.getInspirationPage().isRecycleOpen;
@@ -109,6 +111,7 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
       shellView: this,
       getRootEl: () => this.root,
       getMainPaneEl: () => this.mainPane,
+      getModuleSlotEl: module => this.slotManager.getSlot(this.mainPane, module),
       getContextPaneEl: () => this.contextPane,
       getCurrentRenderId: () => this.currentRenderId,
       isShellActive: () => this.isShellActive(),
@@ -156,6 +159,7 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
       getIntelligencePlatformFilter: () => this.intelligencePlatformFilter,
       setIntelligencePlatformFilter: platform => { this.intelligencePlatformFilter = platform; },
       renderIntelligence: () => this.renderIntelligence(),
+      markModulesDirty: (...modules) => this.slotManager.markDirty(...modules),
       refreshScheduleIfActive: () => this.refreshScheduleIfActive(),
       registerDomEvent: (el, type, handler) => this.registerDomEvent(el, type, handler),
     });
@@ -180,6 +184,7 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
   }
 
   async onOpen(): Promise<void> {
+    this.slotManager.reset();
     this.contentEl.empty();
     this.contentEl.addClass("aos-view-content");
     this.root = this.contentEl.createDiv({ cls: "aos-shell" });
@@ -224,6 +229,12 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
 
     this.unsubscribeIndex = this.plugin.indexService.subscribe(change => {
       const state = this.plugin.store.getSnapshot();
+      if (change.structureChanged || change.contentChanged) {
+        this.slotManager.markDirty("overview", "inspiration", "schedule", "intelligence");
+      }
+      if (change.structureChanged || change.contentChanged || change.relationsChanged) {
+        this.slotManager.markDirty("study", "navigation", "knowledge");
+      }
       if (state.selectedFilePath && (change.structureChanged || change.contentChanged)) {
         this.selectedNode = this.toNode(state.selectedFilePath);
       }
@@ -242,15 +253,18 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
         return;
       }
       this.updateIndexStatus();
+      this.modeRailView?.updateErrorReviewBadge();
       if (navigatorChanged) this.renderNavigator();
-      if (state.activeModule === "overview" && mainChanged) this.renderOverview();
-      if (state.activeModule === "study" && mainChanged) this.pages.studyPage?.refresh();
-      if (state.activeModule === "knowledge" && mainChanged) this.scheduleKnowledgeGraphRefresh();
+      if (state.activeModule === "overview" && mainChanged) { this.slotManager.clearDirty("overview"); this.renderOverview(); }
+      if (state.activeModule === "study" && mainChanged) { this.slotManager.clearDirty("study"); this.pages.studyPage?.refresh(); }
+      if (state.activeModule === "knowledge" && mainChanged) { this.slotManager.clearDirty("knowledge"); this.scheduleKnowledgeGraphRefresh(); }
       if (contextChanged) this.renderContext();
     });
     this.unsubscribeHamasxiang = this.plugin.hamasxiangAdapter.subscribe(() => {
+      this.slotManager.markDirty("overview", "collection", "tasks", "intelligence", "inspiration", "logs");
       const module = this.plugin.store.getSnapshot().activeModule;
       if (module === "tasks") {
+        this.slotManager.clearDirty("tasks");
         this.pages.tasksPage?.onDaemonUpdate?.();
         return;
       }
@@ -262,11 +276,13 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
       this.renderMain();
     });
     this.unsubscribeImageGovernance = this.plugin.imageGovernance.subscribe(() => {
+      this.slotManager.markDirty("overview");
       if (this.plugin.store.getSnapshot().activeModule !== "overview") return;
       if (!this.isShellActive()) {
         this.deferSurfaceRefresh({ main: true });
         return;
       }
+      this.slotManager.clearDirty("overview");
       this.renderOverview();
     });
 
@@ -279,6 +295,7 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     this.currentRenderId += 1;
     this.cancelKnowledgeGraphRefresh();
     this.pages.disposeAll();
+    this.slotManager.reset();
     this.topBarView = null;
     this.modeRailView = null;
     this.noteActions = null;
@@ -353,6 +370,7 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     const dirtySurfaces = (["navigator", "main", "context"] as const)
       .filter(surface => pending[surface]);
     this.updateIndexStatus();
+    this.modeRailView?.updateErrorReviewBadge();
     if (pending.navigator) this.renderNavigator();
     if (pending.main) this.renderMain();
     if (pending.context) this.renderContext();
@@ -485,7 +503,8 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     this.selectedNode = null;
     this.lastSelectedTargetPath = normalized;
     this.topBarView?.clearCommandInput();
-    this.renderModeRail();
+    this.slotManager.markDirty("navigation", "knowledge");
+    this.getModeRailView().syncActiveState(targetModule, this.inspirationRecycleOpen);
     this.renderNavigator();
     this.renderMain();
     this.renderContext();
@@ -496,12 +515,14 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
   refreshRecent(): void {
     const recentCount = this.navigator?.querySelector<HTMLElement>("[data-aos-quick='recent'] .aos-quick-count");
     if (recentCount) recentCount.textContent = `${this.plugin.store.getSnapshot().recentFilePaths.length}`;
+    this.slotManager.markDirty("overview");
     if (this.plugin.store.getSnapshot().activeModule !== "overview") return;
     if (this.refreshOverviewRecent()) return;
     if (!this.isShellActive()) {
       this.deferSurfaceRefresh({ main: true });
       return;
     }
+    this.slotManager.clearDirty("overview");
     this.renderOverview();
   }
 
@@ -577,7 +598,8 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
   }
 
   private renderErrorBoundary(err: any): void {
-    renderShellErrorBoundary(this.mainPane, err, {
+    const module = this.plugin.store.getSnapshot().activeModule;
+    renderShellErrorBoundary(this.slotManager.getSlot(this.mainPane, module), err, {
       app: this.app,
       onRetry: () => this.renderMain(),
       onOpenDiagnostics: () => this.openDiagnosticsModal(),
@@ -585,7 +607,7 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     });
   }
 
-  private renderMain(): void {
+  private renderMain(forceRefresh = true): void {
     try {
       this.currentRenderId += 1;
       const module = this.plugin.store.getSnapshot().activeModule;
@@ -595,24 +617,7 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
         this.plugin.analyticsService.setActive(false);
       }
 
-      if (module === "overview") {
-        this.renderOverview();
-        return;
-      }
-
-      this.pages.unmountInactiveMainPages(module);
-      this.mainPane.empty();
-
-      if (module === "navigation") this.renderNavigation();
-      else if (module === "knowledge") this.renderKnowledgeAtlas();
-      else if (module === "study") this.renderStudyPage();
-      else if (module === "schedule") this.renderSchedule();
-      else if (module === "collection") this.pages.renderCollection();
-      else if (module === "tasks") this.pages.renderTasks();
-      else if (module === "intelligence") this.renderIntelligence();
-      else if (module === "inspiration") this.pages.getInspirationPage().mount(this.mainPane);
-      else if (module === "logs") this.pages.renderLogsPage();
-      else this.renderPlannedModule(module);
+      this.pages.renderModuleMain(module, this.mainPane, this.slotManager, forceRefresh, () => this.renderSchedule(), () => { this.currentRenderId += 1; });
     } catch (err: any) {
       console.error("[AethericOS] Error rendering main pane:", err);
       this.plugin.logBus.append("error", "shell.render", `${err?.message || err}`);
@@ -621,7 +626,7 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
   }
 
   private renderOverview(): void {
-    this.pages.getOverviewPage().mount(this.mainPane);
+    this.pages.getOverviewPage().mount(this.slotManager.getSlot(this.mainPane, "overview"));
   }
 
   private createWorkbenchActionButton(
@@ -636,18 +641,19 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
 
   private renderKnowledgeAtlas(): void {
     this.currentRenderId += 1;
-    this.mainPane.empty();
+    const slot = this.slotManager.getSlot(this.mainPane, "knowledge");
+    slot.empty();
     const state = this.plugin.store.getSnapshot();
     const folderPath = state.selectedFolderPath || this.getWorkspace()?.rootPaths[0] || "";
-    this.pages.getAtlasPage().mount(this.mainPane, folderPath);
+    this.pages.getAtlasPage().mount(slot, folderPath);
   }
 
   private renderNavigation(): void {
-    this.pages.getNavigationPage().mount(this.mainPane);
+    this.pages.getNavigationPage().mount(this.slotManager.getSlot(this.mainPane, "navigation"));
   }
 
   private renderStudyPage(): void {
-    this.pages.getStudyPage().mount(this.mainPane);
+    this.pages.getStudyPage().mount(this.slotManager.getSlot(this.mainPane, "study"));
   }
 
   private updateNavigationContextToggleBtn(): void {
@@ -666,6 +672,7 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
         toNode: path => this.toNode(path),
         setSelectedNode: node => { this.selectedNode = node; },
         refreshAfterMutation: () => {
+          this.slotManager.markDirty("overview", "navigation", "inspiration", "study", "schedule", "knowledge");
           this.renderNavigator();
           this.renderMain();
           this.renderContext();
@@ -761,40 +768,27 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     return formatShellSnapshotTime(value);
   }
 
-  private renderPlannedModule(module: AethericModule): void {
-    const meta: Record<string, [string, string]> = {
-      collection: ["采集 Collection", "通过 HamasxiangAdapter 消费本地 Daemon 状态与操作入口。"],
-      tasks: ["任务 Tasks", "统一消费 Daemon 的真实任务快照；未提供的审批状态保持为空。"],
-      intelligence: ["情报 Intelligence", "读取 X Watch 与情报雷达的真实分类结果。"],
-      inspiration: ["灵感 Inspiration", "读取微信想法收件箱中的真实灵感笔记。"],
-      knowledge: ["工作台图谱 Aetheric Graph", "以当前工作域节点为主镜头的关系图谱；收件箱地图作为独立镜头。"],
-      study: ["研学 Study", "个人研学与错题盲刷工作台。"],
-      overview: ["总览", ""], navigation: ["导航", ""], logs: ["日志", ""],
-    };
-    const [title, detail] = meta[module] ?? [module, ""];
-    const page = this.mainPane.createDiv({ cls: "aos-page aos-planned-page" });
-    page.createDiv({ cls: "aos-page-title", text: title });
-    AosUI.emptyState(page, detail);
-    page.createDiv({ cls: "aos-action-row" });
-  }
-
   private switchModule(module: AethericModule, pushHistory = true): void {
     const previousModule = this.plugin.store.getSnapshot().activeModule;
     if (module === previousModule) {
       if (module === "inspiration" && this.inspirationRecycleOpen) {
         this.inspirationRecycleOpen = false;
-        this.renderModeRail();
+        this.slotManager.markDirty("inspiration");
+        this.getModeRailView().syncActiveState(module, false);
         this.renderMain();
       }
       return;
     }
     const startedAt = performance.now();
-    if (module === "inspiration") this.inspirationRecycleOpen = false;
+    if (module === "inspiration" && this.inspirationRecycleOpen) {
+      this.inspirationRecycleOpen = false;
+      this.slotManager.markDirty("inspiration");
+    }
     this.plugin.store.patch({ activeModule: module });
-    this.renderModeRail();
+    this.getModeRailView().syncActiveState(module, this.inspirationRecycleOpen);
     const navigationSurfaceChanged = previousModule === "navigation" || module === "navigation";
     if (navigationSurfaceChanged) this.renderNavigator();
-    this.renderMain();
+    this.renderMain(false);
     if (navigationSurfaceChanged) this.renderContext();
     this.plugin.logBus.append(
       "info",
@@ -826,6 +820,7 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     this.selectedNode = history?.selectedFilePath ? this.toNode(history.selectedFilePath) : null;
     this.activeDocumentFolderPath = undefined;
     this.captureActiveDocumentFolder(this.app.workspace.getActiveFile());
+    this.slotManager.markDirty("overview", "navigation", "knowledge", "inspiration", "intelligence", "study");
     this.renderNavigator();
     this.renderMain();
     this.renderContext();
@@ -983,6 +978,7 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
       ? favoriteFolderPaths.filter(item => item !== path)
       : [...favoriteFolderPaths, path];
     this.plugin.store.patch({ favoriteFolderPaths: nextPaths });
+    this.slotManager.markDirty("overview");
     this.renderNavigator();
     if (state.activeModule === "navigation") this.renderMain();
     this.plugin.logBus.append("info", "navigation.favorite-folder", `${exists ? "取消收藏目录" : "收藏目录"}：${path}`);
@@ -1020,6 +1016,7 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
 
   private refreshOverviewRecent(): boolean {
     if (this.plugin.store.getSnapshot().activeModule === "overview" && this.pages.overviewPageView) {
+      this.slotManager.clearDirty("overview");
       this.pages.overviewPageView.refresh();
       return true;
     }
@@ -1110,10 +1107,13 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     // planLedger.completeExecution(item.item_id, {}, item.execution.run_id)
     // Agent 任务必须按「排队 → 执行 → 验收」状态机推进
     // selectedItem.completion_receipt?.result_path || selectedItem.execution.artifact_path
-    await this.pages.getSchedulePage().mount(this.mainPane);
+    this.slotManager.clearDirty("schedule");
+    await this.pages.getSchedulePage().mount(this.slotManager.getSlot(this.mainPane, "schedule"));
+    this.slotManager.markMounted("schedule");
   }
 
   public refreshScheduleIfActive(): void {
+    this.slotManager.markDirty("schedule");
     if (this.plugin.store.getSnapshot().activeModule === "schedule") {
       void this.renderSchedule();
     }
@@ -1137,6 +1137,7 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
 
   private async addInspiration(text: string, metadata: { sourceNotePath?: string; area?: string } = {}): Promise<void> {
     await this.pages.getInspirationPage().addInspiration(text, metadata);
+    this.slotManager.markDirty("overview", "inspiration");
     if (this.pages.overviewPageView) this.pages.overviewPageView.refresh();
     if (this.plugin.store.getSnapshot().activeModule === "inspiration") this.renderMain();
   }

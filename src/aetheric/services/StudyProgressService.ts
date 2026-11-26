@@ -38,7 +38,19 @@ export interface StudyStageStepperOptions {
  * for 2028考研 4-stage mastery tracking and due error-card spaced repetition.
  */
 export class StudyProgressService {
+  private cachedIndexVersion = -1;
+  private cachedStudyRoot = "";
+  private candidateNodesCache: KnowledgeNodeViewModel[] | null = null;
+  private todayErrorProgressCache: { key: string; value: TodayErrorProgress } | null = null;
+
   constructor(private app: App, private plugin: any) {}
+
+  invalidateCache(): void {
+    this.cachedIndexVersion = -1;
+    this.cachedStudyRoot = "";
+    this.candidateNodesCache = null;
+    this.todayErrorProgressCache = null;
+  }
 
   getStudyProfile(): StudyProfileConfig {
     return resolveStudyProfile(this.plugin?.settings?.studyProfile);
@@ -48,13 +60,29 @@ export class StudyProgressService {
     const index = this.plugin?.indexService;
     if (!index) return [];
     const profile = this.getStudyProfile();
-    return typeof index.listAllIndexedFiles === "function"
+    const version = typeof index.getVersion === "function" ? index.getVersion() : -1;
+    if (
+      version >= 0
+      && version === this.cachedIndexVersion
+      && this.cachedStudyRoot === profile.studyRootPath
+      && this.candidateNodesCache
+    ) {
+      return this.candidateNodesCache;
+    }
+    const nodes: KnowledgeNodeViewModel[] = typeof index.listAllIndexedFiles === "function"
       ? index.listAllIndexedFiles()
       : index.listFilesRecursive([profile.studyRootPath]).map((file: any) => ({
           path: file.path,
           title: file.basename,
           frontmatter: file.frontmatter,
         }));
+    if (version >= 0) {
+      this.cachedIndexVersion = version;
+      this.cachedStudyRoot = profile.studyRootPath;
+      this.candidateNodesCache = nodes;
+      this.todayErrorProgressCache = null;
+    }
+    return nodes;
   }
 
   getNoteFrontmatter(node: Pick<KnowledgeNodeViewModel, "path" | "frontmatter">): Record<string, unknown> {
@@ -82,6 +110,7 @@ export class StudyProgressService {
       frontmatter.study_stage = stage;
       frontmatter.updated_at = new Date().toISOString();
     });
+    this.invalidateCache();
     const spec = getStudyStageSpec(stage);
     new Notice(`已更新通关进度：${spec?.badge ?? `阶段 ${stage}`}`);
     await new Promise(resolve => window.setTimeout(resolve, 90));
@@ -259,11 +288,22 @@ export class StudyProgressService {
   }
 
   getTodayErrorProgress(todayDateStr: string): TodayErrorProgress {
+    const index = this.plugin?.indexService;
+    const version = index && typeof index.getVersion === "function" ? index.getVersion() : -1;
+    const profile = this.getStudyProfile();
+    const cacheKey = `${version}::${todayDateStr}::${profile.studyRootPath}::${profile.errorCardsRootPath}`;
+    if (version >= 0 && this.todayErrorProgressCache?.key === cacheKey) {
+      return this.todayErrorProgressCache.value;
+    }
     const enriched = this.listCandidateNodes().map(node => ({
       path: node.path,
       frontmatter: this.getNoteFrontmatter(node),
     }));
-    return computeTodayErrorProgress(enriched, todayDateStr);
+    const progress = computeTodayErrorProgress(enriched, todayDateStr);
+    if (version >= 0) {
+      this.todayErrorProgressCache = { key: cacheKey, value: progress };
+    }
+    return progress;
   }
 
   async toggleErrorCardChecklistItem(path: string, itemText: string, checked: boolean): Promise<boolean> {
@@ -284,6 +324,7 @@ export class StudyProgressService {
       });
       return updated ? nextLines.join(eol) : content;
     });
+    if (updated) this.invalidateCache();
     return updated;
   }
 
@@ -314,6 +355,7 @@ export class StudyProgressService {
       }
       frontmatter.updated_at = new Date().toISOString();
     });
+    this.invalidateCache();
     if (decision === "again") {
       new Notice(`已记为「再卡一次」：阶段已重置，排期明天 (${progression.next_review}) 再刷`);
     } else if (decision === "mastered") {

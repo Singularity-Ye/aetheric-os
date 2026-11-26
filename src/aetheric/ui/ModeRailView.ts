@@ -43,11 +43,19 @@ export class ModeRailView {
   private draggedModule: AethericModule | null = null;
   private studyLabelEl: HTMLSpanElement | null = null;
   private studyButtonEl: HTMLButtonElement | null = null;
+  private moduleButtons = new Map<AethericModule, HTMLButtonElement>();
+  private recycleButtonEl: HTMLButtonElement | null = null;
+  private recycleLabelEl: HTMLSpanElement | null = null;
+  private renderedLayoutSignature: string | null = null;
 
   constructor(private readonly ctx: ModeRailViewContext) {}
 
   getVisibleModuleOrder(layout = normalizeModuleLayout(this.ctx.plugin.store.getSnapshot().moduleLayout)): AethericModule[] {
     return layout.order.filter(id => !layout.hidden.includes(id));
+  }
+
+  private buildLayoutSignature(visibleModules: readonly AethericModule[]): string {
+    return `${this.moduleLayoutEditing ? "edit" : "view"}::${visibleModules.join(",")}`;
   }
 
   updateErrorReviewBadge(): void {
@@ -60,11 +68,43 @@ export class ModeRailView {
     this.studyButtonEl.classList.toggle("has-due", dueCount > 0);
   }
 
+  updateRecycleBadge(): void {
+    if (!this.recycleButtonEl || !this.recycleLabelEl) return;
+    const recycleCount = this.ctx.getInspirationRecycleCount();
+    const nextText = recycleCount ? `回收站 ${recycleCount}` : "回收站";
+    if (this.recycleLabelEl.textContent !== nextText) {
+      this.recycleLabelEl.setText(nextText);
+    }
+    this.recycleButtonEl.setAttribute("aria-label", `回收站 · ${recycleCount} 条已回收灵感`);
+  }
+
+  syncActiveState(activeModule: AethericModule, isRecycleOpen = this.ctx.isInspirationRecycleOpen()): void {
+    const visibleModules = this.getVisibleModuleOrder();
+    const signature = this.buildLayoutSignature(visibleModules);
+    if (this.renderedLayoutSignature !== signature || this.moduleButtons.size === 0 || !this.ctx.container.isConnected) {
+      this.render();
+      return;
+    }
+    for (const [id, button] of this.moduleButtons.entries()) {
+      if (!button.isConnected) {
+        this.render();
+        return;
+      }
+      button.classList.toggle("is-active", id === activeModule);
+    }
+    this.recycleButtonEl?.classList.toggle("is-active", isRecycleOpen);
+    this.updateErrorReviewBadge();
+    this.updateRecycleBadge();
+  }
+
   render(): void {
     const modeRail = this.ctx.container;
     modeRail.empty();
     this.studyLabelEl = null;
     this.studyButtonEl = null;
+    this.moduleButtons.clear();
+    this.recycleButtonEl = null;
+    this.recycleLabelEl = null;
     const state = this.ctx.plugin.store.getSnapshot();
     const layout = normalizeModuleLayout(state.moduleLayout);
     const active = state.activeModule;
@@ -72,6 +112,7 @@ export class ModeRailView {
 
     const modulesById = new Map(MODULES.map(module => [module.id, module]));
     const visibleModules = this.getVisibleModuleOrder(layout);
+    this.renderedLayoutSignature = this.buildLayoutSignature(visibleModules);
     const shortcutSettings = normalizeWorkspaceShortcuts(this.ctx.plugin.settings.workspaceShortcuts);
 
     for (const id of visibleModules) {
@@ -83,6 +124,7 @@ export class ModeRailView {
       item.classList.toggle("is-dragging", this.draggedModule === module.id);
 
       const button = item.createEl("button", { cls: "aos-mode-button" });
+      this.moduleButtons.set(module.id, button);
       button.classList.toggle("is-active", module.id === active);
       const shortcut = shortcutSettings[MODULE_SHORTCUT_IDS[module.id]];
       const tooltip = shortcut ? `${module.label} · ${formatShortcut(shortcut)}` : module.label;
@@ -133,7 +175,8 @@ export class ModeRailView {
     recycleButton.classList.toggle("is-active", this.ctx.isInspirationRecycleOpen());
     const recycleIcon = recycleButton.createSpan({ cls: "aos-mode-icon" });
     setIcon(recycleIcon, "trash-2");
-    recycleButton.createSpan({ cls: "aos-mode-label", text: recycleCount ? `回收站 ${recycleCount}` : "回收站" });
+    this.recycleButtonEl = recycleButton;
+    this.recycleLabelEl = recycleButton.createSpan({ cls: "aos-mode-label", text: recycleCount ? `回收站 ${recycleCount}` : "回收站" });
     recycleButton.addEventListener("click", () => this.ctx.openInspirationRecycleBin());
 
     const spacer = modeRail.createDiv({ cls: "aos-mode-spacer" });

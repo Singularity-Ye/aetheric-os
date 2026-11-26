@@ -44,14 +44,16 @@ export class StudyPage {
     this.container = null;
   }
 
-  refresh(): void {
+  refresh(options?: { reloadQuestionBank?: boolean }): void {
     if (!this.container?.isConnected) return;
     if (this.activeTab === "error_review" && this.deck) {
       this.deck.refresh();
       return;
     }
     if (this.activeTab === "question_bank" && this.bankView) {
-      this.bankView.refresh();
+      if (options?.reloadQuestionBank) {
+        this.bankView.refresh();
+      }
       return;
     }
     this.render();

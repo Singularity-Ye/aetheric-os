@@ -63,4 +63,17 @@ assert.match(imageGovernanceSource, /this\.scheduleStartupScan\(\)/, "Image gove
 assert.match(imageGovernanceSource, /requestIdleCallback\(run, \{ timeout: STARTUP_SCAN_IDLE_TIMEOUT_MS \}\)/, "The startup image scan must wait for a renderer idle slot");
 assert.match(imageGovernanceSource, /scanned % READ_ONLY_SCAN_YIELD_INTERVAL === 0[\s\S]*setTimeout\(resolve, 0\)/, "Read-only image scans must yield between bounded chunks");
 
-console.log("Shell performance contract: 32/32 passed");
+const [modeRailSource, studyProgressSource, slotManagerSource, registrySource] = await Promise.all([
+  readFile("src/aetheric/ui/ModeRailView.ts", "utf8"),
+  readFile("src/aetheric/services/StudyProgressService.ts", "utf8"),
+  readFile("src/aetheric/ModuleSlotManager.ts", "utf8"),
+  readFile("src/aetheric/ShellPageRegistry.ts", "utf8"),
+]);
+assert.match(modeRailSource, /syncActiveState\(/, "ModeRailView must support in-place active state sync without rebuilding DOM");
+assert.match(shellSource, /getModeRailView\(\)\.syncActiveState\(/, "Module switching must use ModeRailView.syncActiveState instead of full rail rebuild");
+assert.match(indexSource, /getVersion\(\): number/, "VaultIndexService must expose a monotonic version counter for derived caches");
+assert.match(studyProgressSource, /todayErrorProgressCache/, "StudyProgressService must cache due error summary per index version");
+assert.match(slotManagerSource, /aos-module-slot is-hidden/, "ModuleSlotManager must preserve inactive module DOM in hidden Keep-Alive slots");
+assert.match(registrySource, /renderModuleMain\(/, "ShellPageRegistry must reuse mounted clean slots instead of destroying DOM on switch");
+
+console.log("Shell performance contract: 38/38 passed");

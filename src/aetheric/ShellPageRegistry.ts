@@ -1,5 +1,7 @@
 import { App, Notice } from "obsidian";
 import type ScriptoriumPlugin from "../main";
+import { AosUI } from "./ui/AosUI";
+import type { ModuleSlotManager } from "./ModuleSlotManager";
 import { AtlasPage } from "./pages/AtlasPage";
 import { CollectionPage } from "./pages/CollectionPage";
 import { ImageGovernancePanel } from "./pages/ImageGovernancePanel";
@@ -32,6 +34,7 @@ export interface ShellPageHost {
   shellView: any;
   getRootEl: () => HTMLDivElement;
   getMainPaneEl: () => HTMLDivElement;
+  getModuleSlotEl?: (module: AethericModule) => HTMLDivElement;
   getContextPaneEl: () => HTMLDivElement;
   getCurrentRenderId: () => number;
   isShellActive: () => boolean;
@@ -84,6 +87,7 @@ export interface ShellPageHost {
   getIntelligencePlatformFilter: () => string;
   setIntelligencePlatformFilter: (platform: string) => void;
   renderIntelligence: () => void;
+  markModulesDirty?: (...modules: AethericModule[]) => void;
   refreshScheduleIfActive: () => void;
   registerDomEvent: (el: any, type: any, handler: any) => void;
 }
@@ -110,10 +114,8 @@ export class ShellPageRegistry {
   constructor(private host: ShellPageHost) {}
 
   unmountInactiveMainPages(activeModule: AethericModule): void {
-    this.overviewPageView?.unmount();
     if (activeModule !== "navigation") this.navigationPage?.unmount();
-    if (activeModule !== "inspiration") this.inspirationPage?.unmount();
-    if (activeModule !== "study") this.studyPage?.unmount();
+    if (activeModule !== "knowledge") this.atlasPage?.unmount();
   }
 
   onResize(): void {
@@ -288,6 +290,7 @@ export class ShellPageRegistry {
         },
         onStudyChanged: () => {
           this.host.updateIndexStatus();
+          this.host.markModulesDirty?.("overview", "schedule");
           this.host.refreshScheduleIfActive();
         },
         onSwitchToSchedule: () => this.host.switchModule("schedule"),
@@ -302,7 +305,7 @@ export class ShellPageRegistry {
       this.schedulePage = new SchedulePage({
         plugin: this.host.plugin,
         app: this.host.app,
-        mainPane: this.host.getMainPaneEl(),
+        mainPane: this.host.getModuleSlotEl?.("schedule") ?? this.host.getMainPaneEl(),
         openFileByPath: (path, options) => this.host.openFileByPath(path, options),
         openNode: file => this.host.openNode(file),
         getInspirationFiles: includeArchived => insp.getInspirationFiles(includeArchived),
@@ -329,7 +332,9 @@ export class ShellPageRegistry {
       plugin: this.host.plugin,
       metric: (parent, label, value, detail) => this.host.metric(parent, label, value, detail),
     });
-    logsPage.mount(this.host.getMainPaneEl());
+    const hostEl = this.host.getModuleSlotEl?.("logs") ?? this.host.getMainPaneEl();
+    hostEl.empty();
+    logsPage.mount(hostEl);
   }
 
   renderCollection(): void {
@@ -337,7 +342,7 @@ export class ShellPageRegistry {
       this.collectionPage = new CollectionPage({
         plugin: this.host.plugin,
         app: this.host.app,
-        mainPane: this.host.getMainPaneEl(),
+        mainPane: this.host.getModuleSlotEl?.("collection") ?? this.host.getMainPaneEl(),
         isShellActive: () => this.host.isShellActive(),
         getCurrentRenderId: () => this.host.getCurrentRenderId(),
         metric: (parent, label, value, detail) => this.host.metric(parent, label, value, detail),
@@ -362,11 +367,11 @@ export class ShellPageRegistry {
         renderArtifactList: (parent, artifacts) => this.host.renderArtifactList(parent, artifacts),
       });
     }
-    this.tasksPage.mount(this.host.getMainPaneEl());
+    this.tasksPage.mount(this.host.getModuleSlotEl?.("tasks") ?? this.host.getMainPaneEl());
   }
 
   renderIntelligence(): void {
-    const mainPane = this.host.getMainPaneEl();
+    const mainPane = this.host.getModuleSlotEl?.("intelligence") ?? this.host.getMainPaneEl();
     mainPane.empty();
     if (!this.intelligencePage) {
       this.intelligencePage = new IntelligencePage({
@@ -430,5 +435,95 @@ export class ShellPageRegistry {
     if (!this.host.plugin.indexService.isReady()) return 0;
     const todayIso = formatLocalDate(new Date());
     return this.getStudyProgressService().getTodayErrorProgress(todayIso).dueCount;
+  }
+
+  renderModuleMain(
+    module: AethericModule,
+    mainPane: HTMLDivElement,
+    slotManager: ModuleSlotManager,
+    forceRefresh: boolean,
+    renderSchedule: () => Promise<void>,
+    bumpRenderId: () => void,
+  ): void {
+    const { slot, isMounted, isDirty } = slotManager.activate(mainPane, module, () => {
+      this.schedulePage?.clearScheduleInteractionOverlays();
+    });
+
+    if (module === "knowledge") {
+      this.unmountInactiveMainPages(module);
+      slotManager.clearDirty(module);
+      bumpRenderId();
+      slot.empty();
+      const state = this.host.plugin.store.getSnapshot();
+      const folderPath = state.selectedFolderPath || this.host.getWorkspace()?.rootPaths[0] || "";
+      this.getAtlasPage().mount(slot, folderPath);
+      slotManager.markMounted(module);
+      slotManager.restoreScroll(mainPane, module);
+      return;
+    }
+
+    if (module === "navigation") {
+      this.unmountInactiveMainPages(module);
+      slotManager.clearDirty(module);
+      this.getNavigationPage().mount(slot);
+      slotManager.markMounted(module);
+      return;
+    }
+
+    if (!forceRefresh && isMounted && !isDirty) {
+      this.unmountInactiveMainPages(module);
+      slotManager.restoreScroll(mainPane, module);
+      return;
+    }
+
+    slotManager.clearDirty(module);
+    this.unmountInactiveMainPages(module);
+
+    if (module === "overview") {
+      this.getOverviewPage().mount(slot);
+      slotManager.markMounted("overview");
+      if (!forceRefresh) slotManager.restoreScroll(mainPane, "overview");
+      return;
+    }
+
+    if (module === "study") {
+      if (!forceRefresh && isMounted && this.studyPage) {
+        this.studyPage.refresh();
+      } else {
+        this.getStudyPage().mount(slot);
+      }
+      slotManager.markMounted("study");
+      if (!forceRefresh) slotManager.restoreScroll(mainPane, "study");
+      return;
+    }
+
+    if (module === "schedule") void renderSchedule();
+    else if (module === "collection") this.renderCollection();
+    else if (module === "tasks") this.renderTasks();
+    else if (module === "intelligence") this.renderIntelligence();
+    else if (module === "inspiration") this.getInspirationPage().mount(slot);
+    else if (module === "logs") this.renderLogsPage();
+    else this.renderPlannedModule(module, slot);
+
+    slotManager.markMounted(module);
+    if (!forceRefresh) slotManager.restoreScroll(mainPane, module);
+  }
+
+  private renderPlannedModule(module: AethericModule, slot: HTMLDivElement): void {
+    const meta: Record<string, [string, string]> = {
+      collection: ["采集 Collection", "通过 HamasxiangAdapter 消费本地 Daemon 状态与操作入口。"],
+      tasks: ["任务 Tasks", "统一消费 Daemon 的真实任务快照；未提供的审批状态保持为空。"],
+      intelligence: ["情报 Intelligence", "读取 X Watch 与情报雷达的真实分类结果。"],
+      inspiration: ["灵感 Inspiration", "读取微信想法收件箱中的真实灵感笔记。"],
+      knowledge: ["工作台图谱 Aetheric Graph", "以当前工作域节点为主镜头的关系图谱；收件箱地图作为独立镜头。"],
+      study: ["研学 Study", "个人研学与错题盲刷工作台。"],
+      overview: ["总览", ""], navigation: ["导航", ""], logs: ["日志", ""],
+    };
+    const [title, detail] = meta[module] ?? [module, ""];
+    slot.empty();
+    const page = slot.createDiv({ cls: "aos-page aos-planned-page" });
+    page.createDiv({ cls: "aos-page-title", text: title });
+    AosUI.emptyState(page, detail);
+    page.createDiv({ cls: "aos-action-row" });
   }
 }
