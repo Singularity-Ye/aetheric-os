@@ -82,9 +82,32 @@ export class VaultIndexService {
       if (this.indexFile(file)) this.scheduleEmit({ contentChanged: true });
     }));
     this.plugin.registerEvent(this.app.metadataCache.on("resolved", () => {
+      this.reconcileLoadedFiles();
       this.scheduleRelationRebuild();
     }));
     this.plugin.register(() => this.disposePendingWork());
+  }
+
+  private reconcileLoadedFiles(): void {
+    let structureChanged = false;
+    let contentChanged = false;
+    for (const abstractFile of this.app.vault.getAllLoadedFiles()) {
+      if (
+        abstractFile instanceof TFolder
+        && isKnowledgeIndexableFolderPath(abstractFile.path)
+        && !this.foldersByPath.has(abstractFile.path)
+      ) {
+        this.foldersByPath.set(abstractFile.path, abstractFile);
+        structureChanged = true;
+      }
+      if (abstractFile instanceof TFile && this.indexFile(abstractFile)) {
+        contentChanged = true;
+      }
+    }
+    if (structureChanged) this.rebuildFolderLookup();
+    if (structureChanged || contentChanged) {
+      this.scheduleEmit({ structureChanged, contentChanged });
+    }
   }
 
   async build(): Promise<VaultIndexBuildMetrics> {

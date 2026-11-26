@@ -239,6 +239,8 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
       }
       const navigatorChanged = change.structureChanged;
       const mainChanged = (state.activeModule === "overview" && (change.structureChanged || change.contentChanged))
+        || (state.activeModule === "inspiration" && (change.structureChanged || change.contentChanged))
+        || (state.activeModule === "intelligence" && (change.structureChanged || change.contentChanged))
         || (state.activeModule === "study" && (change.structureChanged || change.contentChanged || change.relationsChanged))
         || (state.activeModule === "knowledge" && (change.structureChanged || change.contentChanged || change.relationsChanged));
       const contextChanged = state.activeModule === "navigation"
@@ -255,6 +257,8 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
       this.modeRailView?.updateErrorReviewBadge();
       if (navigatorChanged) this.renderNavigator();
       if (state.activeModule === "overview" && mainChanged) { this.slotManager.clearDirty("overview"); this.renderOverview(); }
+      if (state.activeModule === "inspiration" && mainChanged) { this.slotManager.clearDirty("inspiration"); this.renderMain(true); }
+      if (state.activeModule === "intelligence" && mainChanged) { this.slotManager.clearDirty("intelligence"); this.renderMain(true); }
       if (state.activeModule === "study" && mainChanged) { this.slotManager.clearDirty("study"); this.pages.studyPage?.refresh(); }
       if (state.activeModule === "knowledge" && mainChanged) { this.slotManager.clearDirty("knowledge"); this.scheduleKnowledgeGraphRefresh(); }
       if (contextChanged) this.renderContext();

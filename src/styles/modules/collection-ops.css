@@ -1535,4 +1535,148 @@
   }
 }
 
+/* Capture Profile Presets & Bilibili Collection Modal */
+.aos-ingest-preset-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-bottom: 6px;
+  border-bottom: 1px dashed var(--aos-border);
+}
+.aos-ingest-preset-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--aos-ink);
+}
+.aos-ingest-preset-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.aos-shell .aos-ingest-preset-btn,
+.aos-bili-collection-modal .aos-ingest-preset-btn {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 4px 10px;
+  border-radius: var(--aos-radius-sm);
+  border: 1px solid var(--aos-border);
+  background: var(--aos-surface);
+  color: var(--aos-ink-muted);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: none;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+.aos-shell .aos-ingest-preset-btn:hover,
+.aos-bili-collection-modal .aos-ingest-preset-btn:hover {
+  background: var(--aos-surface-hover, var(--aos-surface-muted));
+  border-color: var(--aos-border-strong);
+  color: var(--aos-ink);
+}
+.aos-shell .aos-ingest-preset-btn.is-active,
+.aos-bili-collection-modal .aos-ingest-preset-btn.is-active {
+  background: color-mix(in srgb, var(--aos-gold) 15%, var(--aos-surface));
+  border-color: color-mix(in srgb, var(--aos-gold) 55%, var(--aos-border));
+  color: var(--aos-gold-dark, var(--aos-gold));
+}
+.aos-ingest-preset-hint {
+  font-size: 11px;
+  color: var(--aos-ink-muted);
+}
+
+.aos-bili-collection-dialog {
+  width: min(680px, 92vw);
+}
+.aos-bili-collection-modal {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 6px 2px;
+}
+.aos-bili-modal-header h2 {
+  margin: 0 0 4px;
+  font-size: 17px;
+  color: var(--aos-ink);
+}
+.aos-bili-modal-subtitle {
+  font-size: 12px;
+  color: var(--aos-ink-muted);
+}
+.aos-bili-modal-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.aos-bili-modal-quick,
+.aos-bili-modal-range,
+.aos-bili-modal-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.aos-bili-range-input {
+  width: 58px !important;
+  height: 28px !important;
+  padding: 2px 6px !important;
+  font-size: 12px !important;
+  text-align: center;
+}
+.aos-bili-episode-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 260px;
+  overflow-y: auto;
+  padding: 8px;
+  border: 1px solid var(--aos-border);
+  border-radius: var(--aos-radius-sm);
+  background: var(--aos-surface-muted);
+}
+.aos-bili-episode-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: var(--aos-radius-xs, 6px);
+  font-size: 12px;
+  color: var(--aos-ink);
+  cursor: pointer;
+}
+.aos-bili-episode-row:hover {
+  background: var(--aos-surface);
+}
+.aos-bili-episode-num {
+  flex: 0 0 auto;
+  min-width: 34px;
+  font-family: var(--aos-font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--aos-gold-dark, var(--aos-gold));
+}
+.aos-bili-episode-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.aos-bili-modal-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-top: 6px;
+  border-top: 1px solid var(--aos-border);
+}
+.aos-bili-modal-count {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--aos-ink-muted);
+}
+
 

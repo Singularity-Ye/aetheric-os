@@ -8,6 +8,22 @@ import {
   OperationTaskStatus,
 } from "./types";
 
+export type BilibiliCaptureProfile = "standard" | "first_frame" | "course_visual";
+
+export interface BilibiliCollectionEpisode {
+  bvid: string;
+  url: string;
+  title: string;
+  page: number;
+}
+
+export interface BilibiliCollectionExpandResult {
+  kind: "ugc_season" | "multi_part" | "single";
+  title: string;
+  count: number;
+  items: BilibiliCollectionEpisode[];
+}
+
 export interface HamasxiangXWatchSnapshot {
   enabled?: boolean;
   running?: boolean;
@@ -961,6 +977,8 @@ export class HamasxiangAdapter {
     force?: boolean;
     source?: string;
     skip_ai?: boolean;
+    capture_profile?: BilibiliCaptureProfile;
+    capture_first_frame?: boolean;
     raw_content?: string;
     images?: unknown[];
     cover_image?: unknown;
@@ -991,6 +1009,34 @@ export class HamasxiangAdapter {
     await this.refresh(false);
     this.watchCaptureJob(jobId);
     return receipt;
+  }
+
+  async expandBilibiliCollection(url: string): Promise<BilibiliCollectionExpandResult> {
+    if (!this.authToken) {
+      throw new Error("请先在天工台设置中配置蛤蟆祥 Daemon Token");
+    }
+    const response = await this.fetchWithTimeout(`${this.baseUrl}/bilibili/collection`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url }),
+    }, 20000);
+    const data = await response.json().catch(() => ({})) as Record<string, unknown>;
+    if (!response.ok || data.ok === false) {
+      throw new Error(String(data.message ?? data.error ?? `HTTP ${response.status}`));
+    }
+    return {
+      kind: (data.kind === "ugc_season" || data.kind === "multi_part" ? data.kind : "single"),
+      title: String(data.title ?? ""),
+      count: Number(data.count ?? 0),
+      items: Array.isArray(data.items)
+        ? data.items.map((item: any) => ({
+            bvid: String(item?.bvid ?? ""),
+            url: String(item?.url ?? ""),
+            title: String(item?.title ?? ""),
+            page: Number(item?.page ?? 1),
+          })).filter(ep => Boolean(ep.url))
+        : [],
+    };
   }
 
   async submitRefinement(sourceNotePath: string, requestId?: string): Promise<HamasxiangRefinementReceipt> {

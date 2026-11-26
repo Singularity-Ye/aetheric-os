@@ -1,9 +1,18 @@
 import { Notice, setIcon } from "obsidian";
-import type { HamasxiangCaptureReceipt, HamasxiangPlatformHealthSnapshot } from "../HamasxiangAdapter";
+import type {
+  BilibiliCaptureProfile,
+  HamasxiangCaptureReceipt,
+  HamasxiangPlatformHealthSnapshot,
+} from "../HamasxiangAdapter";
 import { HamasxiangEnvManager } from "../HamasxiangEnvManager";
 import { dedupeCaptureUrls, capturePlatformLabel } from "../CaptureUrlUtils";
 import { taskStatusLabel } from "../ui/OperationTaskViews";
 import { AosUI } from "../ui/AosUI";
+import {
+  BILIBILI_PROFILE_PRESETS,
+  BilibiliCollectionModal,
+  renderBilibiliProfileSelector,
+} from "./collection/BilibiliCollectionModal";
 import { CollectionOperationsTab } from "./collection/CollectionOperationsTab";
 import { CollectionAnalyticsTab } from "./collection/CollectionAnalyticsTab";
 import { CollectionConfigTab } from "./collection/CollectionConfigTab";
@@ -48,6 +57,7 @@ export class CollectionPage {
   private draftCaptureText = "";
   private forceOverwrite = false;
   private includeAiSummary = false;
+  private captureProfile: BilibiliCaptureProfile = "standard";
   private advancedOpen = false;
   private collectionRenderToken = 0;
   private unsubscribeAnalytics?: () => void;
@@ -427,24 +437,6 @@ export class CollectionPage {
     urlInput.value = this.draftCaptureText;
 
     const inputHint = enqueuePanel.createDiv({ cls: "aos-job-input-hint" });
-    const updateInputHint = (): void => {
-      const urls = dedupeCaptureUrls(urlInput.value);
-      if (!urls.length) {
-        inputHint.setText("等待粘贴链接；提交时自动去重并提取有效 HTTPS 页面。");
-        inputHint.removeClass("has-links");
-        return;
-      }
-      const platforms = [...new Set(urls.map(capturePlatformLabel))];
-      inputHint.setText(`已识别 ${urls.length} 条有效链接 · ${platforms.join(" / ")}`);
-      inputHint.addClass("has-links");
-    };
-    updateInputHint();
-
-    urlInput.addEventListener("input", () => {
-      this.draftCaptureText = urlInput.value;
-      updateInputHint();
-    });
-
     const footerRow = enqueuePanel.createDiv({ cls: "aos-ingest-capture-footer" });
     const leftControls = footerRow.createDiv({ cls: "aos-ingest-capture-options" });
 
@@ -455,9 +447,19 @@ export class CollectionPage {
       onClick: () => {
         this.advancedOpen = !this.advancedOpen;
         advBox.classList.toggle("is-hidden", !this.advancedOpen);
+        const lbl = advToggle.querySelector(".aos-workbench-action-label");
+        if (lbl) lbl.textContent = this.advancedOpen ? "收起选项" : "抓取选项";
+        advToggle.setAttr("aria-expanded", String(this.advancedOpen));
       },
     });
     advToggle.setAttr("aria-expanded", String(this.advancedOpen));
+
+    const expandCollectionBtn = AosUI.workbenchButton(leftControls, {
+      label: "展开合集选集",
+      icon: "list-video",
+      tone: "quiet",
+      title: "解析 B 站多 P / 合集链接，勾选指定剧集批量入队",
+    });
 
     const submitBtn = AosUI.workbenchButton(footerRow, {
       label: "加入采集队列",
@@ -465,9 +467,42 @@ export class CollectionPage {
       tone: "primary",
     });
 
+    const findBilibiliUrl = (raw: string): string | undefined =>
+      dedupeCaptureUrls(raw).find(u => capturePlatformLabel(u) === "B站");
+
+    const updateInputHint = (): void => {
+      const urls = dedupeCaptureUrls(urlInput.value);
+      const hasBili = Boolean(findBilibiliUrl(urlInput.value));
+      expandCollectionBtn.disabled = !hasBili;
+      const presetLabel = BILIBILI_PROFILE_PRESETS.find(p => p.id === this.captureProfile)?.label ?? "标准 · 纯字幕";
+      if (!urls.length) {
+        inputHint.setText(`等待粘贴链接；提交时自动去重并提取有效 HTTPS 页面。（当前预设：${presetLabel}）`);
+        inputHint.removeClass("has-links");
+        return;
+      }
+      const platforms = [...new Set(urls.map(capturePlatformLabel))];
+      inputHint.setText(
+        hasBili
+          ? `已识别 ${urls.length} 条有效链接 · ${platforms.join(" / ")} · 预设：${presetLabel}`
+          : `已识别 ${urls.length} 条有效链接 · ${platforms.join(" / ")}`,
+      );
+      inputHint.addClass("has-links");
+    };
+    updateInputHint();
+
+    urlInput.addEventListener("input", () => {
+      this.draftCaptureText = urlInput.value;
+      updateInputHint();
+    });
+
     const advBox = enqueuePanel.createDiv({
       cls: `aos-ingest-adv-box ${this.advancedOpen ? "" : "is-hidden"}`.trim(),
     });
+    renderBilibiliProfileSelector(advBox, this.captureProfile, profile => {
+      this.captureProfile = profile;
+      updateInputHint();
+    });
+
     const forceLabel = advBox.createEl("label", { cls: "aos-ingest-checkbox-row" });
     const forceCheck = forceLabel.createEl("input", { attr: { type: "checkbox" } });
     forceCheck.checked = this.forceOverwrite;
@@ -487,6 +522,54 @@ export class CollectionPage {
     const receiptHost = enqueuePanel.createDiv({ cls: "aos-capture-receipt-host" });
     const previousReceipt = this.context.plugin.hamasxiangAdapter.getLastCaptureReceipt();
     if (previousReceipt) this.renderCaptureReceipt(receiptHost, previousReceipt);
+
+    expandCollectionBtn.addEventListener("click", async () => {
+      const biliUrl = findBilibiliUrl(urlInput.value);
+      if (!biliUrl) {
+        new Notice("请先粘贴一条 B 站视频或合集链接");
+        return;
+      }
+      expandCollectionBtn.disabled = true;
+      const lbl = expandCollectionBtn.querySelector(".aos-workbench-action-label");
+      if (lbl) lbl.textContent = "解析合集中...";
+      try {
+        const expanded = await this.context.plugin.hamasxiangAdapter.expandBilibiliCollection(biliUrl);
+        if (expanded.items.length <= 1) {
+          new Notice("该 B 站链接仅包含单集（P1），可直接点击「加入采集队列」。");
+          return;
+        }
+        new BilibiliCollectionModal(
+          this.context.app,
+          expanded,
+          this.captureProfile,
+          this.includeAiSummary,
+          async payload => {
+            this.captureProfile = payload.captureProfile;
+            this.includeAiSummary = payload.includeAiSummary;
+            const receipt = await this.context.plugin.hamasxiangAdapter.submitCaptureJob({
+              source_urls: payload.urls,
+              intent: "save",
+              force: this.forceOverwrite,
+              skip_ai: !payload.includeAiSummary,
+              capture_profile: payload.captureProfile,
+              capture_first_frame: payload.captureProfile === "first_frame",
+              title: `${payload.collectionTitle} · 选集 ${payload.urls.length} 集`,
+              source: "aetheric-workbench",
+            });
+            this.draftCaptureText = "";
+            urlInput.value = "";
+            updateInputHint();
+            this.renderCaptureReceipt(receiptHost, receipt);
+            new Notice(`已将 ${payload.urls.length} 集《${payload.collectionTitle}》加入采集队列。`);
+          },
+        ).open();
+      } catch (e) {
+        new Notice(`解析 B 站合集失败：${e instanceof Error ? e.message : String(e)}`);
+      } finally {
+        if (lbl) lbl.textContent = "展开合集选集";
+        expandCollectionBtn.disabled = !findBilibiliUrl(urlInput.value);
+      }
+    });
 
     submitBtn.addEventListener("click", async () => {
       const urls = dedupeCaptureUrls(urlInput.value);
@@ -616,6 +699,8 @@ export class CollectionPage {
       intent: "save",
       force,
       skip_ai: !this.includeAiSummary,
+      capture_profile: this.captureProfile,
+      capture_first_frame: this.captureProfile === "first_frame",
       title: urls.length > 1 ? `统一采集 · ${urls.length} 条链接` : "手动采集任务",
       source: "aetheric-workbench",
     });
