@@ -511,7 +511,7 @@ export class ShellPageRegistry {
 
   private renderPlannedModule(module: AethericModule, slot: HTMLDivElement): void {
     const meta: Record<string, [string, string]> = {
-      collection: ["采集 Collection", "通过 HamasxiangAdapter 消费本地 Daemon 状态与操作入口。"],
+      collection: ["采集 · Ingest Engine", "通过标准 Daemon REST 接口执行多平台内容摄取与维护。"],
       tasks: ["任务 Tasks", "统一消费 Daemon 的真实任务快照；未提供的审批状态保持为空。"],
       intelligence: ["情报 Intelligence", "读取 X Watch 与情报雷达的真实分类结果。"],
       inspiration: ["灵感 Inspiration", "读取微信想法收件箱中的真实灵感笔记。"],

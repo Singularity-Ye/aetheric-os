@@ -696,14 +696,21 @@ export class OverviewPage {
     const drawer = wrapper.createDiv({ cls: "aos-image-governance-drawer" });
     drawer.style.display = this.imageGovernanceExpanded ? "block" : "none";
 
+    let governanceRendered = false;
+    const ensureGovernancePanel = (): void => {
+      if (governanceRendered) return;
+      governanceRendered = true;
+      const imageGovernance = drawer.createDiv({ cls: "aos-panel aos-panel-wide aos-image-governance-panel" });
+      this.ctx.renderImageGovernancePanel(imageGovernance);
+    };
+    if (this.imageGovernanceExpanded) ensureGovernancePanel();
+
     toggleBtn.addEventListener("click", () => {
       this.imageGovernanceExpanded = !this.imageGovernanceExpanded;
+      if (this.imageGovernanceExpanded) ensureGovernancePanel();
       drawer.style.display = this.imageGovernanceExpanded ? "block" : "none";
       toggleBtn.setText(this.imageGovernanceExpanded ? "收起治理台 ▲" : "展开图床控制台 ▼");
     });
-
-    const imageGovernance = drawer.createDiv({ cls: "aos-panel aos-panel-wide aos-image-governance-panel" });
-    this.ctx.renderImageGovernancePanel(imageGovernance);
 
     // 全景网格布局
     const grid = parent.createDiv({ cls: "aos-overview-grid" });

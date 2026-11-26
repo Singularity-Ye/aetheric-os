@@ -372,7 +372,7 @@ export class HamasxiangAdapter {
     const tasks: OperationTask[] = [
       {
         id: "hamaxiang-daemon-health",
-        title: "蛤蟆祥 Daemon",
+        title: "Ingest Daemon",
         source: "hamaxiang",
         status: snapshot.online ? "online" : "offline",
         detail: snapshot.online

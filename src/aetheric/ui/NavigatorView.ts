@@ -36,6 +36,7 @@ export class NavigatorView {
   public renderNavigator(containerEl?: HTMLElement): void {
     if (containerEl) this.containerEl = containerEl;
     if (!this.containerEl) return;
+    const prevScrollTop = this.containerEl.scrollTop;
     const state = this.context.plugin.store.getSnapshot();
     const workspace = this.context.getWorkspace();
     this.containerEl!.empty();
@@ -151,6 +152,16 @@ export class NavigatorView {
     if (state.folderTreeVisible) {
       this.renderFullVaultFolderTree();
     }
+    if (prevScrollTop > 0) {
+      this.containerEl.scrollTop = prevScrollTop;
+    }
+  }
+
+  private getFolderFileCount(folderPath: string): number {
+    const index = this.context.plugin.indexService;
+    return typeof index.getRecursiveFileCount === "function"
+      ? index.getRecursiveFileCount(folderPath)
+      : index.listFiles(folderPath).length;
   }
 
   private getFolderIcon(folderName: string, folderPath: string): string {
@@ -188,7 +199,7 @@ export class NavigatorView {
     const titleEl = chip.createSpan({ cls: "aos-chip-title", text: folderName });
     titleEl.setAttribute("title", folderPath);
 
-    const fileCount = this.context.plugin.indexService.listFiles(folderPath).length;
+    const fileCount = this.getFolderFileCount(folderPath);
     if (fileCount > 0) {
       chip.createSpan({ cls: "aos-chip-badge", text: `${fileCount}` });
     }
@@ -254,7 +265,7 @@ export class NavigatorView {
     const label = row.createSpan({ cls: "aos-pillar-label", text: folder.name });
     label.setAttribute("title", folder.path);
 
-    const fileCount = this.context.plugin.indexService.listFiles(folder.path).length;
+    const fileCount = this.getFolderFileCount(folder.path);
     if (fileCount > 0) {
       row.createSpan({ cls: "aos-pillar-badge", text: `${fileCount}` });
     }

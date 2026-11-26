@@ -497,6 +497,7 @@ button.aos-chat-send-btn:active {
   background: color-mix(in srgb, var(--aos-surface) 87%, transparent);
   overflow-y: auto;
   scrollbar-width: thin;
+  contain: layout style;
 }
 .aos-mode-item {
   position: relative;
@@ -585,6 +586,7 @@ button.aos-chat-send-btn:active {
   min-width: 0;
   min-height: 0;
   overflow: hidden;
+  contain: layout style;
 }
 
 .aos-main-pane {
@@ -595,6 +597,7 @@ button.aos-chat-send-btn:active {
   display: flex;
   flex-direction: column;
   background: rgba(255, 252, 245, .36);
+  contain: layout style;
 }
 
 .aos-module-slot {
@@ -605,6 +608,7 @@ button.aos-chat-send-btn:active {
   height: 100%;
   overflow: auto;
   scrollbar-gutter: stable;
+  contain: layout style;
 }
 
 .aos-module-slot.is-hidden {
@@ -616,6 +620,7 @@ button.aos-chat-send-btn:active {
   min-width: 0;
   min-height: 0;
   overflow: auto;
+  contain: layout style;
 }
 .aos-page { min-height: 100%; padding: 18px; }
 .aos-page-heading { display: flex; justify-content: space-between; align-items: end; margin-bottom: 15px; }

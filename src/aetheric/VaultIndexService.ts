@@ -60,6 +60,8 @@ export class VaultIndexService {
   private graphFilesByMtime: IndexedFile[] | null = null;
   private filteredFilesCache = new Map<string, IndexedFile[]>();
   private fileListCache = new Map<string, KnowledgeNodeViewModel[]>();
+  private directFileListCache = new Map<string, KnowledgeNodeViewModel[]>();
+  private recursiveCountByFolder: Map<string, number> | null = null;
   private searchCache = new Map<string, KnowledgeNodeViewModel[]>();
   private listeners = new Set<IndexListener>();
   private ready = false;
@@ -166,15 +168,34 @@ export class VaultIndexService {
     return this.childFoldersByParent.get(parent) ?? [];
   }
 
-  listFiles(folderPath: string): KnowledgeNodeViewModel[] {
+  getRecursiveFileCount(folderPath: string): number {
     const folder = normalizePath(folderPath);
-    const cached = this.fileListCache.get(folder);
+    if (!this.recursiveCountByFolder) {
+      const counts = new Map<string, number>();
+      for (const file of this.filesByPath.values()) {
+        let cur = normalizePath(file.parentPath);
+        while (cur) {
+          counts.set(cur, (counts.get(cur) ?? 0) + 1);
+          const slash = cur.lastIndexOf("/");
+          cur = slash > 0 ? cur.slice(0, slash) : "";
+        }
+        counts.set("", (counts.get("") ?? 0) + 1);
+      }
+      this.recursiveCountByFolder = counts;
+    }
+    return this.recursiveCountByFolder.get(folder) ?? 0;
+  }
+
+  listFiles(folderPath: string, includeSubfolders = true): KnowledgeNodeViewModel[] {
+    const folder = normalizePath(folderPath);
+    const cache = includeSubfolders ? this.fileListCache : this.directFileListCache;
+    const cached = cache.get(folder);
     if (cached) return cached;
     const nodes = [...this.filesByPath.values()]
-      .filter(file => this.isWithin(file.path, folder))
+      .filter(file => (includeSubfolders ? this.isWithin(file.path, folder) : normalizePath(file.parentPath) === folder))
       .map(file => this.toKnowledgeNode(file))
       .sort((a, b) => b.mtime - a.mtime);
-    this.fileListCache.set(folder, nodes);
+    cache.set(folder, nodes);
     return nodes;
   }
 
@@ -422,6 +443,7 @@ export class VaultIndexService {
     this.backlinksByTarget = backlinksByTarget;
     this.unresolvedCounts = unresolvedCounts;
     this.fileListCache.clear();
+    this.directFileListCache.clear();
     this.searchCache.clear();
   }
 
@@ -571,6 +593,32 @@ export class VaultIndexService {
     this.childFoldersByParent = lookup;
   }
 
+  private sameStructuredValue(left: unknown, right: unknown): boolean {
+    if (Object.is(left, right)) return true;
+    if (typeof left !== typeof right || left === null || right === null) return false;
+    if (Array.isArray(left)) {
+      if (!Array.isArray(right) || left.length !== right.length) return false;
+      for (let i = 0; i < left.length; i += 1) {
+        if (!this.sameStructuredValue(left[i], right[i])) return false;
+      }
+      return true;
+    }
+    if (typeof left === "object") {
+      if (Array.isArray(right)) return false;
+      const leftRecord = left as Record<string, unknown>;
+      const rightRecord = right as Record<string, unknown>;
+      const leftKeys = Object.keys(leftRecord);
+      const rightKeys = Object.keys(rightRecord);
+      if (leftKeys.length !== rightKeys.length) return false;
+      for (const key of leftKeys) {
+        if (!Object.prototype.hasOwnProperty.call(rightRecord, key)) return false;
+        if (!this.sameStructuredValue(leftRecord[key], rightRecord[key])) return false;
+      }
+      return true;
+    }
+    return false;
+  }
+
   private sameIndexedFile(left: IndexedFile, right: IndexedFile): boolean {
     if (
       left.name !== right.name
@@ -585,13 +633,15 @@ export class VaultIndexService {
     for (let index = 0; index < left.tags.length; index += 1) {
       if (left.tags[index] !== right.tags[index]) return false;
     }
-    return JSON.stringify(left.frontmatter) === JSON.stringify(right.frontmatter);
+    return this.sameStructuredValue(left.frontmatter, right.frontmatter);
   }
 
   private invalidateFileCaches(): void {
     this.graphFilesByMtime = null;
     this.filteredFilesCache.clear();
     this.fileListCache.clear();
+    this.directFileListCache.clear();
+    this.recursiveCountByFolder = null;
     this.searchCache.clear();
   }
 
