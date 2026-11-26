@@ -24,7 +24,7 @@
   --aos-radius-lg: 16px;
   --aos-radius-pill: 999px;
   --aos-font-ui: "Inter", "Segoe UI", "Microsoft YaHei UI", sans-serif;
-  --aos-font-mono: "Cascadia Code", "SFMono-Regular", Consolas, monospace;
+  --aos-font-mono: "Cascadia Mono", "Cascadia Code", "SFMono-Regular", Consolas, "Microsoft YaHei UI", "PingFang SC", sans-serif;
 
   /* Typography Scale */
   --aos-text-xs: 11px;

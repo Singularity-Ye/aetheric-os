@@ -75,12 +75,10 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
   private unsubscribeIndex: (() => void) | null = null;
   private unsubscribeHamasxiang: (() => void) | null = null;
   private unsubscribeImageGovernance: (() => void) | null = null;
-  private unsubscribeAnalytics: (() => void) | null = null;
   private intelligenceFilter: "attention" | "relevant" | "all" = "attention";
   private intelligencePlatformFilter = "all";
 
   private contextTab: ContextTab = "overview";
-  private collectionTab = "dashboard";
   private selectedNode: KnowledgeNodeViewModel | null = null;
   private lastSelectedTargetPath: string | null = null;
   private graphScope: GraphScope = "current-workspace";
@@ -309,8 +307,6 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     this.unsubscribeHamasxiang = null;
     this.unsubscribeImageGovernance?.();
     this.unsubscribeImageGovernance = null;
-    this.unsubscribeAnalytics?.();
-    this.unsubscribeAnalytics = null;
     this.contentEl.removeClass("aos-view-content");
   }
 
@@ -614,7 +610,7 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
       const module = this.plugin.store.getSnapshot().activeModule;
       this.applyModuleSurfacePolicy(module);
 
-      if (module !== "collection" || this.collectionTab !== "analytics") {
+      if (module !== "collection") {
         this.plugin.analyticsService.setActive(false);
       }
 

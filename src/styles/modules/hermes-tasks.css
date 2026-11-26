@@ -349,7 +349,7 @@
   align-items: center;
   margin: 2px 0 14px;
 }
-.aos-hermes-tabs.aos-hermes-tabs--page {
+.aos-shell .aos-hermes-tabs.aos-hermes-tabs--page {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -359,7 +359,7 @@
   background: var(--aos-surface-muted);
   box-shadow: 0 2px 10px color-mix(in srgb, var(--aos-ink) 5%, transparent);
 }
-.aos-hermes-tabs--page .aos-hermes-tab-btn {
+.aos-shell .aos-hermes-tabs--page .aos-hermes-tab-btn {
   flex: 0 0 auto;
   min-width: 136px;
   height: 36px;
@@ -370,20 +370,23 @@
   letter-spacing: 0.01em;
   border-radius: 9px;
   border: 1px solid transparent;
+  background: transparent;
+  box-shadow: none;
   color: var(--aos-ink-muted);
 }
-.aos-hermes-tabs--page .aos-hermes-tab-btn:hover:not(.is-active) {
+.aos-shell .aos-hermes-tabs--page .aos-hermes-tab-btn:hover:not(.is-active) {
   color: var(--aos-ink);
   background: color-mix(in srgb, var(--aos-surface) 64%, transparent);
+  box-shadow: none;
 }
-.aos-hermes-tabs--page .aos-hermes-tab-btn.is-active {
+.aos-shell .aos-hermes-tabs--page .aos-hermes-tab-btn.is-active {
   background: var(--aos-surface);
   color: var(--aos-gold);
   border-color: var(--aos-border-strong);
   box-shadow: 0 2px 8px color-mix(in srgb, var(--aos-gold) 15%, transparent);
 }
-.aos-hermes-tabs--page .aos-hermes-tab-icon,
-.aos-hermes-tabs--page .aos-hermes-tab-icon svg {
+.aos-shell .aos-hermes-tabs--page .aos-hermes-tab-icon,
+.aos-shell .aos-hermes-tabs--page .aos-hermes-tab-icon svg {
   width: 15px;
   height: 15px;
 }

@@ -50,13 +50,15 @@ export class CollectionPage {
   private includeAiSummary = false;
   private advancedOpen = false;
   private collectionRenderToken = 0;
-  private collectionTabToken = 0;
   private unsubscribeAnalytics?: () => void;
   private processPollTimer: number | null = null;
   private operationsTab: CollectionOperationsTab | null = null;
   private analyticsTab: CollectionAnalyticsTab | null = null;
   private configTab: CollectionConfigTab | null = null;
   private processHostEl: HTMLElement | null = null;
+  private pageRootEl: HTMLElement | null = null;
+  private tabButtons: Map<string, HTMLButtonElement> | null = null;
+  private tabBodyEl: HTMLDivElement | null = null;
 
   private get envManager(): HamasxiangEnvManager {
     return this.context.plugin.hamasxiangAdapter.envManager;
@@ -110,6 +112,9 @@ export class CollectionPage {
       this.unsubscribeAnalytics = undefined;
     }
     this.processHostEl = null;
+    this.pageRootEl = null;
+    this.tabButtons = null;
+    this.tabBodyEl = null;
   }
 
   mount(): void {
@@ -155,77 +160,108 @@ export class CollectionPage {
     }
 
     const renderToken = ++this.collectionRenderToken;
-    const pageRenderId = this.context.getCurrentRenderId();
     const isCurrentCollection = (): boolean =>
       this.context.isShellActive()
-      && this.context.plugin.store.getSnapshot().activeModule === "collection"
-      && this.collectionRenderToken === renderToken
-      && this.context.getCurrentRenderId() === pageRenderId;
+      && this.context.plugin.store.getSnapshot().activeModule === "collection";
 
-    this.context.mainPane.empty();
-    const snapshot = this.context.plugin.hamasxiangAdapter.getSnapshot();
-    const page = this.context.mainPane.createDiv({ cls: "aos-page aos-ingest-page" });
+    if (!this.pageRootEl || this.pageRootEl.parentElement !== this.context.mainPane || !this.tabBodyEl?.isConnected) {
+      this.context.mainPane.empty();
+      const page = this.context.mainPane.createDiv({ cls: "aos-page aos-ingest-page" });
+      this.pageRootEl = page;
 
-    const heading = page.createDiv({ cls: "aos-page-heading" });
-    const titleBlock = heading.createDiv();
-    titleBlock.createDiv({ cls: "aos-page-title", text: "采集 · Ingest Engine" });
-    titleBlock.createDiv({
-      cls: "aos-page-subtitle",
-      text: "多平台音视频字幕与图文卷宗摄取工作台（本地抓包、直写 Obsidian Vault）",
-    });
+      const heading = page.createDiv({ cls: "aos-page-heading" });
+      const titleBlock = heading.createDiv();
+      titleBlock.createDiv({ cls: "aos-page-title", text: "采集 · Ingest Engine" });
+      titleBlock.createDiv({
+        cls: "aos-page-subtitle",
+        text: "多平台音视频字幕与图文卷宗摄取工作台（本地抓包、直写 Obsidian Vault）",
+      });
 
-    const tabsBar = page.createDiv({ cls: "aos-page-tabs-bar" });
-    AosUI.segmentedControl(tabsBar, {
-      className: "aos-hermes-tabs--page",
-      activeId: this.collectionTab,
-      tabs: [
-        { id: "capture", label: "采集台", icon: "radio-tower" },
-        { id: "maintenance", label: "维护与诊断", icon: "wrench" },
-      ],
-      onChange: async nextTab => {
-        if (nextTab !== "capture" && nextTab !== "maintenance") return;
-        if (this.collectionTab === nextTab) return;
-        const tabToken = ++this.collectionTabToken;
-        this.collectionTab = nextTab;
+      const tabsBar = page.createDiv({ cls: "aos-page-tabs-bar" });
+      const segmented = AosUI.segmentedControl(tabsBar, {
+        className: "aos-hermes-tabs--page",
+        activeId: this.collectionTab,
+        tabs: [
+          { id: "capture", label: "采集台", icon: "radio-tower" },
+          { id: "maintenance", label: "维护与诊断", icon: "wrench" },
+        ],
+        onChange: nextTab => {
+          if (nextTab !== "capture" && nextTab !== "maintenance") return;
+          if (this.collectionTab === nextTab) return;
+          this.collectionTab = nextTab;
+          this.syncTabButtons();
 
-        if (nextTab === "maintenance") {
-          this.context.plugin.analyticsService.setActive(true);
-          if (!this.unsubscribeAnalytics) {
-            this.unsubscribeAnalytics = this.context.plugin.analyticsService.subscribe(() => {
-              if (isCurrentCollection() && this.collectionTab === "maintenance") {
-                this.renderCollection();
-              }
-            });
+          if (nextTab === "maintenance") {
+            let initialSubscribe = true;
+            if (!this.unsubscribeAnalytics) {
+              this.unsubscribeAnalytics = this.context.plugin.analyticsService.subscribe(() => {
+                if (initialSubscribe) {
+                  initialSubscribe = false;
+                  return;
+                }
+                if (isCurrentCollection() && this.collectionTab === "maintenance") {
+                  this.renderTabBody();
+                }
+              });
+            }
+            this.context.plugin.analyticsService.setActive(true);
+            if (!this.isEnvLoaded() && !this.isEnvLoading()) {
+              void this.loadEnvConfig().then(() => {
+                this.setEnvLoaded(true);
+                if (isCurrentCollection() && this.collectionTab === "maintenance") {
+                  this.renderTabBody();
+                }
+              });
+            }
+          } else {
+            this.context.plugin.analyticsService.setActive(false);
           }
-        } else {
-          this.context.plugin.analyticsService.setActive(false);
-        }
 
-        if (nextTab === "maintenance" && !this.isEnvLoaded()) {
-          await this.loadEnvConfig();
-          this.setEnvLoaded(true);
-        }
-        if (tabToken === this.collectionTabToken && isCurrentCollection()) {
-          this.renderCollection();
-        }
-      },
-    });
+          this.renderTabBody();
+        },
+      });
+      this.tabButtons = segmented.buttons;
+      this.tabBodyEl = page.createDiv({ cls: "aos-ingest-tab-body" });
+    } else {
+      this.syncTabButtons();
+    }
 
     if (!this.isEnvLoading() && !this.isEnvLoaded()) {
       this.setEnvLoaded(true);
       void this.loadEnvConfig().then(() => {
-        if (isCurrentCollection() && this.collectionTab !== "capture") {
-          this.renderCollection();
+        if (isCurrentCollection() && this.collectionTab === "maintenance") {
+          this.renderTabBody();
         }
       });
     }
 
+    if (renderToken === this.collectionRenderToken) {
+      this.renderTabBody();
+    }
+  }
+
+  private syncTabButtons(): void {
+    if (!this.tabButtons) return;
+    for (const [id, btn] of this.tabButtons.entries()) {
+      btn.classList.toggle("is-active", id === this.collectionTab);
+    }
+  }
+
+  private renderTabBody(): void {
+    if (!this.tabBodyEl || !this.tabBodyEl.isConnected) return;
+    const isCurrentCollection = (): boolean =>
+      this.context.isShellActive()
+      && this.context.plugin.store.getSnapshot().activeModule === "collection";
+
+    this.clearProcessPoll();
+    this.processHostEl = null;
+    this.tabBodyEl.empty();
+
+    const snapshot = this.context.plugin.hamasxiangAdapter.getSnapshot();
     if (this.collectionTab === "capture") {
-      this.renderCaptureWorkspace(page, snapshot);
-    } else if (this.isEnvLoading()) {
-      page.createDiv({ cls: "aos-spinner-small" });
+      this.renderCaptureWorkspace(this.tabBodyEl, snapshot);
     } else {
-      this.renderSourcesAndMaintenance(page, snapshot, isCurrentCollection);
+      this.renderSourcesAndMaintenance(this.tabBodyEl, snapshot, isCurrentCollection);
     }
   }
 

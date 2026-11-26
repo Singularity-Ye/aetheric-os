@@ -127,4 +127,8 @@ assert.equal(collectionConfigSrc.includes('type: "password"'), false, "Collectio
 const collectionOpsCss = read("../src/styles/modules/collection-ops.css");
 assert.equal(collectionOpsCss.includes("#1e1e1e"), false, "Warm parchment terminal must not use dark #1e1e1e background");
 
+const tokensCss = read("../src/styles/tokens.css");
+assert.ok(tokensCss.includes("Microsoft YaHei UI"), "--aos-font-mono must include CJK UI font fallback instead of SimSun");
+assert.ok(collectionPageSrc.includes("tabBodyEl"), "CollectionPage must keep header/tab bar stable while updating tab body");
+
 console.log("UI system & architecture hygiene contract: all assertions passed");
