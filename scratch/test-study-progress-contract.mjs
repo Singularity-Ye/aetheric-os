@@ -436,5 +436,18 @@ assert.ok(qbServiceSrc.includes("progress.json"));
 assert.ok(qbServiceSrc.includes("error_folder"));
 assert.ok(qbViewSrc.includes("原题含示意图（可查看 PDF 原卷）"));
 assert.ok(qbViewSrc.includes("savedOuterScrollTop") && qbViewSrc.includes("detailOnly"), "Selecting questions must preserve outer & inner scroll positions");
+assert.ok(qbViewSrc.includes("isShortPlainAnswer"), "Subjective LaTeX answers must not be dumped raw into plain-text AosUI.badge");
+assert.equal(qb.isShortPlainAnswer({ q_type: "choice", answer: "B" }), true);
+assert.equal(qb.isShortPlainAnswer({ q_type: "subjective", answer: "【答案要点】$SYN = 1$" }), false);
+const subjCardMd = qb.buildErrorCardMarkdown({
+  ...shard.questions[0],
+  q_type: "subjective",
+  answer: "【答案要点】C 收到的 $SYN = 1$ ...",
+  analysis: "【答案要点】\n\n（1）C 收到的 $SYN = 1$。",
+}, {
+  todayIso: "2026-11-27",
+  errorCardPath: targetPath,
+});
+assert.ok(!subjCardMd.includes("`【答案要点】"), "Subjective LaTeX answer preview must not be backtick-wrapped in error card");
 
 console.log("Study progress & schedule layout contract: all assertions passed");

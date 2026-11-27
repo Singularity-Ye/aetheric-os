@@ -289,6 +289,14 @@ export function buildErrorCardTargetPath(
   return root ? `${root}/${folder}/${fileName}` : `${folder}/${fileName}`;
 }
 
+export function isShortPlainAnswer(question: Pick<QuestionItem, "q_type" | "answer">): boolean {
+  const ans = normalizeText(question.answer);
+  if (!ans) return false;
+  if (ans.includes("$") || ans.includes("\n")) return false;
+  if (question.q_type === "choice") return ans.length <= 24;
+  return ans.length <= 24;
+}
+
 export function buildErrorCardMarkdown(
   question: QuestionItem,
   opts: {
@@ -372,8 +380,8 @@ export function buildErrorCardMarkdown(
     "",
     "## 二、核心解析与正确推导",
     "",
-    ...(question.answer ? [`- **标准答案**：\`${question.answer}\``, ""] : []),
-    question.analysis || "（请补充核心推导过程）",
+    ...(isShortPlainAnswer(question) ? [`- **标准答案**：\`${question.answer}\``, ""] : []),
+    question.analysis || question.answer || "（请补充核心推导过程）",
   ];
 
   const sectionThree: string[] = [

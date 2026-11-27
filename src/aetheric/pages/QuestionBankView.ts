@@ -4,6 +4,7 @@ import {
   computeQuestionBankStats,
   filterQuestionBankItems,
   getQuestionStatus,
+  isShortPlainAnswer,
   type QuestionBankFilter,
   type QuestionBankManifest,
   type QuestionItem,
@@ -627,7 +628,10 @@ export class QuestionBankView {
       const ansHead = answerBox.createDiv({ cls: "aos-qbank-analysis-head" });
       ansHead.createSpan({ text: "标准答案与解析" });
       if (question.answer) {
-        AosUI.badge(ansHead, { label: `答案：${question.answer}`, tone: "success" });
+        AosUI.badge(ansHead, {
+          label: isShortPlainAnswer(question) ? `答案：${question.answer}` : "参考答案见下方解析",
+          tone: "success",
+        });
       }
       if (record?.last_choice) {
         const right = question.answer && record.last_choice.toUpperCase() === question.answer.toUpperCase();
@@ -639,7 +643,7 @@ export class QuestionBankView {
       const analysisEl = answerBox.createDiv({ cls: "aos-qbank-analysis-md markdown-rendered" });
       await MarkdownRenderer.render(
         this.app,
-        question.analysis || "本题冷仓当前仅收录标准答案（原解析待补充）；点击上方「收入错题库」可自动建卡并交由学科窗口补全推导。",
+        question.analysis || question.answer || "本题冷仓当前仅收录标准答案（原解析待补充）；点击上方「收入错题库」可自动建卡并交由学科窗口补全推导。",
         analysisEl,
         "",
         currentComp,
