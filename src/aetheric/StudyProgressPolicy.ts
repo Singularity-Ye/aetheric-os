@@ -20,6 +20,7 @@ export const GEWUYUAN_ROOT_PATH = "01_藏经阁（知识库）/格物院（课�
 export const ARCHIVE_RAW_ROOT_PATH = "01_藏经阁（知识库）/archive_raw（原始证据库）";
 export const DEFAULT_QUESTION_BANK_PATH = ".scriptorium-bank/2028考研题库";
 export const DEFAULT_ERROR_CARDS_ROOT_PATH = "01_藏经阁（知识库）/格物院（课程与学科）/2028考研/错题库";
+export const DEFAULT_COURSE_ARCHIVE_ROOT_PATH = "01_藏经阁（知识库）/archive_raw（原始证据库）/网课原档";
 
 export interface StudyProfileConfig {
   /** Vault-relative folder scanned for subject study notes & 4-stage progress. */
@@ -28,6 +29,8 @@ export interface StudyProfileConfig {
   questionBankPath: string;
   /** Vault-relative root folder where exported error cards are organized by `error_folder`. */
   errorCardsRootPath: string;
+  /** Vault-relative root folder for archived lecture transcripts/frames (leave empty to hide tab). */
+  courseArchiveRootPath: string;
   /** Tags that automatically enable 4-stage tracking outside studyRootPath. */
   studyTags: string[];
   /** Exact hub/MOC basenames excluded from weak-concept hotspot aggregation. */
@@ -36,10 +39,79 @@ export interface StudyProfileConfig {
   reviewIntervalsDays: number[];
 }
 
+export type StudyActiveTab = "error_review" | "question_bank" | "course_archive" | "progress";
+
+export type QuestionBankSortModeSetting = "default" | "unseen_first" | "errored_first";
+
+export interface StudyQuestionBankSessionState {
+  activeSubjectFile: string;
+  selectedQuestionId: string;
+  status: "all" | "unseen" | "done" | "errored";
+  year: number | "all";
+  chapter: string;
+  knowledgeTag: string;
+  query: string;
+  sortMode: QuestionBankSortModeSetting;
+  listLimit: number;
+  listScrollTop: number;
+}
+
+export interface StudyErrorRecallSessionState {
+  mode: "list" | "recall";
+  subjectFilter: string;
+  currentCardPath: string;
+}
+
+export interface StudyCourseArchiveSessionState {
+  selectedSubjectDir: string;
+  seriesFilter: "all" | "knowledge" | "exercise";
+  selectedNotePath: string;
+  query: string;
+  listScrollTop: number;
+  readerScrollTop: number;
+}
+
+export interface StudySessionState {
+  activeTab: StudyActiveTab;
+  questionBank: StudyQuestionBankSessionState;
+  errorRecall: StudyErrorRecallSessionState;
+  courseArchive: StudyCourseArchiveSessionState;
+}
+
+export const DEFAULT_STUDY_SESSION_STATE: StudySessionState = {
+  activeTab: "error_review",
+  questionBank: {
+    activeSubjectFile: "",
+    selectedQuestionId: "",
+    status: "all",
+    year: "all",
+    chapter: "全部",
+    knowledgeTag: "全部",
+    query: "",
+    sortMode: "default",
+    listLimit: 60,
+    listScrollTop: 0,
+  },
+  errorRecall: {
+    mode: "list",
+    subjectFilter: "全部",
+    currentCardPath: "",
+  },
+  courseArchive: {
+    selectedSubjectDir: "",
+    seriesFilter: "all",
+    selectedNotePath: "",
+    query: "",
+    listScrollTop: 0,
+    readerScrollTop: 0,
+  },
+};
+
 export const DEFAULT_STUDY_PROFILE: StudyProfileConfig = {
   studyRootPath: GEWUYUAN_ROOT_PATH,
   questionBankPath: DEFAULT_QUESTION_BANK_PATH,
   errorCardsRootPath: DEFAULT_ERROR_CARDS_ROOT_PATH,
+  courseArchiveRootPath: DEFAULT_COURSE_ARCHIVE_ROOT_PATH,
   studyTags: [
     "2028考研",
     "考研",
@@ -79,6 +151,10 @@ export function resolveStudyProfile(override?: Partial<StudyProfileConfig> | nul
     ? normalizeText(override?.questionBankPath).replace(/\\/g, "/").replace(/^\/+|\/+$/g, "")
     : DEFAULT_STUDY_PROFILE.questionBankPath;
   const errorRoot = normalizeText(override?.errorCardsRootPath).replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
+  const hasArchiveOverride = typeof override?.courseArchiveRootPath === "string";
+  const courseArchiveRootPath = hasArchiveOverride
+    ? normalizeText(override?.courseArchiveRootPath).replace(/\\/g, "/").replace(/^\/+|\/+$/g, "")
+    : DEFAULT_STUDY_PROFILE.courseArchiveRootPath;
   const studyTags = Array.isArray(override?.studyTags) && override.studyTags.length > 0
     ? override.studyTags.map(v => normalizeText(v)).filter(Boolean)
     : [...DEFAULT_STUDY_PROFILE.studyTags];
@@ -92,9 +168,66 @@ export function resolveStudyProfile(override?: Partial<StudyProfileConfig> | nul
     studyRootPath: root || DEFAULT_STUDY_PROFILE.studyRootPath,
     questionBankPath: bankPath,
     errorCardsRootPath: errorRoot || DEFAULT_STUDY_PROFILE.errorCardsRootPath,
+    courseArchiveRootPath,
     studyTags,
     excludedHubNames,
     reviewIntervalsDays: reviewIntervalsDays.length > 0 ? reviewIntervalsDays : [...DEFAULT_STUDY_PROFILE.reviewIntervalsDays],
+  };
+}
+
+function nonNegativeInt(value: unknown, fallback = 0): number {
+  const num = Number(value);
+  if (!Number.isFinite(num) || num < 0) return fallback;
+  return Math.floor(num);
+}
+
+/** Normalize persisted study tab/filter/scroll session memory cleanly across reloads. */
+export function normalizeStudySessionState(raw?: Partial<StudySessionState> | null): StudySessionState {
+  const obj = raw && typeof raw === "object" ? raw : {};
+  const tabRaw = normalizeText(obj.activeTab);
+  const activeTab: StudyActiveTab =
+    tabRaw === "question_bank" || tabRaw === "course_archive" || tabRaw === "progress" || tabRaw === "error_review"
+      ? tabRaw
+      : DEFAULT_STUDY_SESSION_STATE.activeTab;
+
+  const qbRaw = (obj.questionBank && typeof obj.questionBank === "object" ? obj.questionBank : {}) as Partial<StudyQuestionBankSessionState>;
+  const qbStatus = normalizeText(qbRaw.status);
+  const qbSort = normalizeText(qbRaw.sortMode);
+  const qbYear = qbRaw.year === "all" || qbRaw.year === undefined || qbRaw.year === null
+    ? "all"
+    : (nonNegativeInt(qbRaw.year, 0) > 0 ? nonNegativeInt(qbRaw.year, 0) : "all");
+
+  const erRaw = (obj.errorRecall && typeof obj.errorRecall === "object" ? obj.errorRecall : {}) as Partial<StudyErrorRecallSessionState>;
+  const caRaw = (obj.courseArchive && typeof obj.courseArchive === "object" ? obj.courseArchive : {}) as Partial<StudyCourseArchiveSessionState>;
+  const caSeries = normalizeText(caRaw.seriesFilter);
+
+  return {
+    activeTab,
+    questionBank: {
+      activeSubjectFile: normalizeText(qbRaw.activeSubjectFile),
+      selectedQuestionId: normalizeText(qbRaw.selectedQuestionId),
+      status: qbStatus === "unseen" || qbStatus === "done" || qbStatus === "errored" ? qbStatus : "all",
+      year: qbYear,
+      chapter: normalizeText(qbRaw.chapter) || "全部",
+      knowledgeTag: normalizeText(qbRaw.knowledgeTag) || "全部",
+      query: typeof qbRaw.query === "string" ? qbRaw.query : "",
+      sortMode: qbSort === "unseen_first" || qbSort === "errored_first" ? qbSort : "default",
+      listLimit: Math.max(60, nonNegativeInt(qbRaw.listLimit, 60)),
+      listScrollTop: nonNegativeInt(qbRaw.listScrollTop, 0),
+    },
+    errorRecall: {
+      mode: erRaw.mode === "recall" ? "recall" : "list",
+      subjectFilter: normalizeText(erRaw.subjectFilter) || "全部",
+      currentCardPath: normalizeText(erRaw.currentCardPath).replace(/\\/g, "/"),
+    },
+    courseArchive: {
+      selectedSubjectDir: normalizeText(caRaw.selectedSubjectDir),
+      seriesFilter: caSeries === "knowledge" || caSeries === "exercise" ? caSeries : "all",
+      selectedNotePath: normalizeText(caRaw.selectedNotePath).replace(/\\/g, "/"),
+      query: typeof caRaw.query === "string" ? caRaw.query : "",
+      listScrollTop: nonNegativeInt(caRaw.listScrollTop, 0),
+      readerScrollTop: nonNegativeInt(caRaw.readerScrollTop, 0),
+    },
   };
 }
 

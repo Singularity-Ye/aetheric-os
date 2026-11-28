@@ -1,5 +1,6 @@
 import { App, Notice, TFile, setIcon } from "obsidian";
 import type { KnowledgeNodeViewModel } from "../types";
+import { buildCourseLectureEntry, type CourseLectureEntry } from "../CourseArchivePolicy";
 import {
   STUDY_STAGES,
   aggregateWeakConceptHotspots,
@@ -10,6 +11,7 @@ import {
   isErrorCardFrontmatter,
   isStudyConceptHubExcluded,
   isStudyTrackableNote,
+  normalizeStudySessionState,
   parseStudyStage,
   resolveStudyProfile,
   selectDueErrorCards,
@@ -21,6 +23,7 @@ import {
   type ErrorReviewDecision,
   type ErrorReviewProgression,
   type StudyProfileConfig,
+  type StudySessionState,
   type StudyStageNumber,
   type SubjectStudySummary,
   type TodayErrorProgress,
@@ -42,6 +45,8 @@ export class StudyProgressService {
   private cachedStudyRoot = "";
   private candidateNodesCache: KnowledgeNodeViewModel[] | null = null;
   private todayErrorProgressCache: { key: string; value: TodayErrorProgress } | null = null;
+  private sessionPersistTimer: number | null = null;
+  private sessionDirty = false;
 
   constructor(private app: App, private plugin: any) {}
 
@@ -54,6 +59,87 @@ export class StudyProgressService {
 
   getStudyProfile(): StudyProfileConfig {
     return resolveStudyProfile(this.plugin?.settings?.studyProfile);
+  }
+
+  getStudySessionState(): StudySessionState {
+    const normalized = normalizeStudySessionState(this.plugin?.settings?.studySession);
+    if (this.plugin?.settings) {
+      this.plugin.settings.studySession = normalized;
+    }
+    return normalized;
+  }
+
+  updateStudySessionState(
+    patch: {
+      activeTab?: StudySessionState["activeTab"];
+      questionBank?: Partial<StudySessionState["questionBank"]>;
+      errorRecall?: Partial<StudySessionState["errorRecall"]>;
+      courseArchive?: Partial<StudySessionState["courseArchive"]>;
+    },
+    options?: { immediate?: boolean },
+  ): StudySessionState {
+    const prev = this.getStudySessionState();
+    const next = normalizeStudySessionState({
+      activeTab: patch.activeTab ?? prev.activeTab,
+      questionBank: patch.questionBank ? { ...prev.questionBank, ...patch.questionBank } : prev.questionBank,
+      errorRecall: patch.errorRecall ? { ...prev.errorRecall, ...patch.errorRecall } : prev.errorRecall,
+      courseArchive: patch.courseArchive ? { ...prev.courseArchive, ...patch.courseArchive } : prev.courseArchive,
+    });
+    if (this.plugin?.settings) {
+      this.plugin.settings.studySession = next;
+    }
+    this.sessionDirty = true;
+    if (options?.immediate) {
+      this.flushStudySessionState();
+    } else if (this.sessionPersistTimer === null) {
+      this.sessionPersistTimer = window.setTimeout(() => {
+        this.sessionPersistTimer = null;
+        this.flushStudySessionState();
+      }, 420);
+    }
+    return next;
+  }
+
+  flushStudySessionState(): void {
+    if (this.sessionPersistTimer !== null) {
+      window.clearTimeout(this.sessionPersistTimer);
+      this.sessionPersistTimer = null;
+    }
+    if (!this.sessionDirty || !this.plugin?.settings) return;
+    this.sessionDirty = false;
+    // Persist directly to plugin data.json without touching .aetheric/config.json in Vault.
+    if (typeof this.plugin.saveData === "function") {
+      void this.plugin.saveData(this.plugin.settings);
+    }
+  }
+
+  listCourseArchiveEntries(): CourseLectureEntry[] {
+    const rootPath = this.getStudyProfile().courseArchiveRootPath;
+    if (!rootPath) return [];
+    const prefix = `${rootPath}/`;
+    const entries: CourseLectureEntry[] = [];
+    for (const file of this.app.vault.getMarkdownFiles()) {
+      if (!file.path.startsWith(prefix)) continue;
+      const fm = (this.app.metadataCache.getFileCache(file)?.frontmatter ?? {}) as Record<string, unknown>;
+      const entry = buildCourseLectureEntry(file.path, rootPath, fm);
+      if (entry) entries.push(entry);
+    }
+    return entries;
+  }
+
+  async setCourseLectureReviewStatus(path: string, status: "未看" | "已看" | "已归档"): Promise<boolean> {
+    const file = this.app.vault.getAbstractFileByPath(path);
+    if (!(file instanceof TFile)) {
+      new Notice(`讲义原档不存在：${path}`);
+      return false;
+    }
+    await this.app.fileManager.processFrontMatter(file, frontmatter => {
+      frontmatter.review_status = status;
+      frontmatter.updated_at = new Date().toISOString();
+    });
+    this.invalidateCache();
+    new Notice(`已将本讲标记为「${status}」`);
+    return true;
   }
 
   private listCandidateNodes(): KnowledgeNodeViewModel[] {

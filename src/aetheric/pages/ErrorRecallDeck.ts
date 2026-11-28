@@ -13,9 +13,12 @@ import { AosUI, attachMiddleClickOpen } from "../ui/AosUI";
 
 export interface ErrorRecallDeckOptions {
   initialMode?: "list" | "recall";
+  initialSubjectFilter?: string;
+  initialCardPath?: string;
   cards?: ErrorCardSummary[];
   startIndex?: number;
   allowReturnToList?: boolean;
+  onSessionChange?: (patch: { mode?: "list" | "recall"; subjectFilter?: string; currentCardPath?: string }) => void;
   onOpenNote?: (path: string, newTab?: boolean) => void;
   onAttachToSchedule?: (card: ErrorCardSummary) => Promise<void>;
   onChanged?: () => void | Promise<void>;
@@ -55,14 +58,22 @@ export class ErrorRecallDeck {
     this.unmount();
     this.host = host;
     this.options = options;
+    this.subjectFilter = options.initialSubjectFilter || "全部";
     const seedCards = options.cards ?? this.studyService.getDueErrorCards(this.todayDateStr);
-    this.queue = [...seedCards];
+    const activeSeed = options.cards ? seedCards : this.getFilteredCards(seedCards);
+    this.queue = [...activeSeed];
     this.mode = options.initialMode ?? "list";
-    this.initialTotal = Math.max(seedCards.length, 1);
-    const requested = options.startIndex ?? 0;
+    this.initialTotal = Math.max(this.queue.length, 1);
+    const matchedIdx = options.initialCardPath
+      ? this.queue.findIndex(c => c.path === options.initialCardPath)
+      : -1;
+    const requested = matchedIdx >= 0 ? matchedIdx : (options.startIndex ?? 0);
     this.currentIndex = this.queue.length
       ? Math.max(0, Math.min(this.queue.length - 1, requested))
       : 0;
+    if (this.mode === "recall" && this.queue.length === 0) {
+      this.mode = "list";
+    }
     this.answerRevealed = false;
     this.hintRevealed = false;
 
@@ -189,6 +200,12 @@ export class ErrorRecallDeck {
     }
     const todayProgress = this.studyService.getTodayErrorProgress(this.todayDateStr);
 
+    const currentCard = this.mode === "recall" ? this.queue[this.currentIndex] : undefined;
+    this.options.onSessionChange?.({
+      mode: this.mode,
+      subjectFilter: this.subjectFilter,
+      currentCardPath: currentCard?.path ?? "",
+    });
     if (this.mode === "list") {
       this.renderListMode(container, allDueCards, todayProgress);
       return;

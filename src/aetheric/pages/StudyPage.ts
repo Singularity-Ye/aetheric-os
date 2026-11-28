@@ -1,8 +1,14 @@
-import { App } from "obsidian";
-import type { ErrorCardSummary } from "../StudyProgressPolicy";
+import { App, Notice } from "obsidian";
+import {
+  findLectureForQuestion,
+  findQuestionBankTargetForLecture,
+  type QuestionBankJumpTarget,
+} from "../CourseArchivePolicy";
+import type { ErrorCardSummary, StudyActiveTab } from "../StudyProgressPolicy";
 import type { QuestionBankService } from "../services/QuestionBankService";
 import type { StudyProgressService } from "../services/StudyProgressService";
 import { AosUI } from "../ui/AosUI";
+import { CourseArchiveView } from "./CourseArchiveView";
 import { ErrorRecallDeck } from "./ErrorRecallDeck";
 import { QuestionBankView } from "./QuestionBankView";
 import { formatLocalDate } from "./ScheduleModals";
@@ -25,14 +31,18 @@ export interface StudyPageContext {
  */
 export class StudyPage {
   private container: HTMLElement | null = null;
-  private activeTab: "error_review" | "progress" | "question_bank" = "error_review";
+  private activeTab: StudyActiveTab = "error_review";
   private deck: ErrorRecallDeck | null = null;
   private bankView: QuestionBankView | null = null;
+  private archiveView: CourseArchiveView | null = null;
+  private pendingArchiveNotePath = "";
+  private pendingQuestionJump: QuestionBankJumpTarget | null = null;
 
   constructor(private ctx: StudyPageContext) {}
 
   mount(container: HTMLElement): void {
     this.container = container;
+    this.activeTab = this.ctx.studyProgressService.getStudySessionState().activeTab;
     this.render();
   }
 
@@ -41,6 +51,9 @@ export class StudyPage {
     this.deck = null;
     this.bankView?.unmount();
     this.bankView = null;
+    this.archiveView?.unmount();
+    this.archiveView = null;
+    this.ctx.studyProgressService.flushStudySessionState();
     this.container = null;
   }
 
@@ -56,6 +69,10 @@ export class StudyPage {
       }
       return;
     }
+    if (this.activeTab === "course_archive" && this.archiveView) {
+      this.archiveView.refresh();
+      return;
+    }
     this.render();
   }
 
@@ -66,10 +83,16 @@ export class StudyPage {
     this.deck = null;
     this.bankView?.unmount();
     this.bankView = null;
+    this.archiveView?.unmount();
+    this.archiveView = null;
     container.empty();
 
     const bankEnabled = Boolean(this.ctx.questionBankService?.isConfigured());
+    const archiveEnabled = Boolean(this.ctx.studyProgressService.getStudyProfile().courseArchiveRootPath);
     if (!bankEnabled && this.activeTab === "question_bank") {
+      this.activeTab = "error_review";
+    }
+    if (!archiveEnabled && this.activeTab === "course_archive") {
       this.activeTab = "error_review";
     }
 
@@ -81,7 +104,7 @@ export class StudyPage {
     headingLeft.createDiv({ cls: "aos-page-title", text: "研学 Study" });
     headingLeft.createDiv({
       cls: "aos-page-subtitle",
-      text: "个人研学模块：错题间隔盲刷、冷仓真题刷题与学科四阶进度（支持在「编辑布局」隐藏或于设置更换目录）",
+      text: "个人研学模块：错题间隔盲刷、冷仓真题刷题、讲义原档联动与学科四阶进度（支持在「编辑布局」隐藏或于设置更换目录）",
     });
 
     const tabsBar = page.createDiv({ cls: "aos-page-tabs-bar" });
@@ -89,6 +112,7 @@ export class StudyPage {
     const tabs = [
       { id: "error_review", label: dueCount > 0 ? `错题回炉 (${dueCount})` : "错题回炉", icon: "brain" },
       ...(bankEnabled ? [{ id: "question_bank", label: "真题刷题", icon: "book-open-check" }] : []),
+      ...(archiveEnabled ? [{ id: "course_archive", label: "讲义原档", icon: "book-open" }] : []),
       { id: "progress", label: "学科四阶进度", icon: "graduation-cap" },
     ];
     AosUI.segmentedControl(tabsBar, {
@@ -96,19 +120,34 @@ export class StudyPage {
       activeId: this.activeTab,
       tabs,
       onChange: tabId => {
-        if (tabId !== "error_review" && tabId !== "progress" && tabId !== "question_bank") return;
+        if (
+          tabId !== "error_review"
+          && tabId !== "progress"
+          && tabId !== "question_bank"
+          && tabId !== "course_archive"
+        ) {
+          return;
+        }
         if (this.activeTab === tabId) return;
         this.activeTab = tabId;
+        this.ctx.studyProgressService.updateStudySessionState({ activeTab: tabId }, { immediate: true });
         this.render();
       },
     });
+
+    const session = this.ctx.studyProgressService.getStudySessionState();
 
     if (this.activeTab === "error_review") {
       const deckHost = page.createDiv({ cls: "aos-study-deck-host" });
       this.deck = new ErrorRecallDeck(this.ctx.app, this.ctx.studyProgressService, todayIso);
       this.deck.mount(deckHost, {
-        initialMode: "list",
+        initialMode: session.errorRecall.mode,
+        initialSubjectFilter: session.errorRecall.subjectFilter,
+        initialCardPath: session.errorRecall.currentCardPath,
         allowReturnToList: true,
+        onSessionChange: patch => {
+          this.ctx.studyProgressService.updateStudySessionState({ errorRecall: patch });
+        },
         onOpenNote: (path, newTab) => this.ctx.openFileByPath(path, { newTab }),
         onAttachToSchedule: card => this.ctx.attachErrorCardToSchedule(card, todayIso),
         onChanged: () => {
@@ -120,11 +159,67 @@ export class StudyPage {
 
     if (this.activeTab === "question_bank" && this.ctx.questionBankService) {
       const bankHost = page.createDiv({ cls: "aos-study-deck-host" });
+      const jump = this.pendingQuestionJump;
+      this.pendingQuestionJump = null;
       this.bankView = new QuestionBankView(this.ctx.app, this.ctx.questionBankService);
       this.bankView.mount(bankHost, {
         todayIso,
+        initialSession: session.questionBank,
+        pendingJump: jump,
+        canJumpToLecture: archiveEnabled,
+        onSessionChange: (patch, opts) => {
+          this.ctx.studyProgressService.updateStudySessionState({ questionBank: patch }, opts);
+        },
+        onOpenLectureForQuestion: question => {
+          const lectures = this.ctx.studyProgressService.listCourseArchiveEntries();
+          const hit = findLectureForQuestion(question, lectures);
+          if (!hit) {
+            new Notice("未在讲义原档目录下找到对应学科课程");
+            return;
+          }
+          this.pendingArchiveNotePath = hit.path;
+          this.activeTab = "course_archive";
+          this.ctx.studyProgressService.updateStudySessionState({ activeTab: "course_archive" }, { immediate: true });
+          this.render();
+        },
         onOpenNote: (path, newTab) => this.ctx.openFileByPath(path, { newTab }),
         onStudyChanged: () => this.ctx.onStudyChanged(),
+      });
+      return;
+    }
+
+    if (this.activeTab === "course_archive" && archiveEnabled) {
+      const archiveHost = page.createDiv({ cls: "aos-study-deck-host" });
+      const pendingPath = this.pendingArchiveNotePath;
+      this.pendingArchiveNotePath = "";
+      this.archiveView = new CourseArchiveView(this.ctx.app, this.ctx.studyProgressService);
+      this.archiveView.mount(archiveHost, {
+        initialSession: session.courseArchive,
+        pendingNotePath: pendingPath || undefined,
+        onSessionChange: (patch, opts) => {
+          this.ctx.studyProgressService.updateStudySessionState({ courseArchive: patch }, opts);
+        },
+        onPracticeLecture: async entry => {
+          if (!this.ctx.questionBankService?.isConfigured()) {
+            new Notice("请先配置冷仓题库路径");
+            return;
+          }
+          const avail = await this.ctx.questionBankService.loadManifest(false);
+          if (!avail.available || !avail.manifest) {
+            new Notice(avail.reason || "题库暂未就绪");
+            return;
+          }
+          const target = findQuestionBankTargetForLecture(entry, avail.manifest.banks);
+          if (!target) {
+            new Notice(`题库中暂无匹配「${entry.subjectDir}」的分科题库`);
+            return;
+          }
+          this.pendingQuestionJump = target;
+          this.activeTab = "question_bank";
+          this.ctx.studyProgressService.updateStudySessionState({ activeTab: "question_bank" }, { immediate: true });
+          this.render();
+        },
+        onOpenNote: (path, newTab) => this.ctx.openFileByPath(path, { newTab }),
       });
       return;
     }

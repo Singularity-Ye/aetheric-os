@@ -396,3 +396,37 @@
   line-height: 1.65;
   color: var(--aos-ink);
 }
+
+/* Course Archive Embedded Reader ("讲义原档") */
+.aos-archive-split {
+  grid-template-columns: minmax(260px, 340px) minmax(0, 1fr);
+}
+
+.aos-archive-reader-panel {
+  padding: 0;
+  overflow: hidden;
+  min-height: 620px;
+  max-height: 760px;
+}
+
+.aos-archive-reader-panel .aos-doc-reader-scroll {
+  height: 100%;
+  max-height: 760px;
+  padding: 20px 26px;
+}
+
+.aos-archive-reader-panel .aos-doc-paper {
+  max-width: 100%;
+  padding: 22px 26px;
+  box-shadow: none;
+  border: none;
+  background: transparent;
+}
+
+.aos-archive-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}

@@ -2,6 +2,7 @@ import { addDaysToIsoDate } from "./StudyProgressPolicy";
 
 export type QuestionType = "choice" | "subjective" | string;
 export type QuestionStatus = "unseen" | "done" | "errored";
+export type QuestionBankSortMode = "default" | "unseen_first" | "errored_first";
 
 export interface QuestionBankManifestEntry {
   subject: string;
@@ -58,6 +59,7 @@ export interface QuestionBankFilter {
   knowledgeTag?: string;
   status?: QuestionStatus | "all";
   query?: string;
+  sortMode?: QuestionBankSortMode;
 }
 
 export interface QuestionBankStats {
@@ -191,6 +193,24 @@ export function getQuestionStatus(
   return records[questionId]?.status ?? "unseen";
 }
 
+export function sortQuestionBankItems(
+  questions: readonly QuestionItem[],
+  records: Readonly<Record<string, QuestionProgressRecord>>,
+  sortMode: QuestionBankSortMode = "default",
+): QuestionItem[] {
+  if (sortMode === "default") return [...questions];
+  const rankOf = (status: QuestionStatus): number => {
+    if (sortMode === "unseen_first") {
+      return status === "unseen" ? 0 : status === "errored" ? 1 : 2;
+    }
+    return status === "errored" ? 0 : status === "unseen" ? 1 : 2;
+  };
+  return questions
+    .map((q, index) => ({ q, index, rank: rankOf(getQuestionStatus(q.question_id, records)) }))
+    .sort((a, b) => a.rank - b.rank || a.index - b.index)
+    .map(entry => entry.q);
+}
+
 export function filterQuestionBankItems(
   questions: readonly QuestionItem[],
   records: Readonly<Record<string, QuestionProgressRecord>>,
@@ -201,8 +221,9 @@ export function filterQuestionBankItems(
   const tagFilter = normalizeText(filter.knowledgeTag);
   const statusFilter = filter.status ?? "all";
   const yearFilter = filter.year ?? "all";
+  const sortMode = filter.sortMode ?? "default";
 
-  return questions.filter(q => {
+  const matched = questions.filter(q => {
     if (yearFilter !== "all" && q.year !== yearFilter) return false;
     if (chapterFilter && chapterFilter !== "全部" && q.chapter !== chapterFilter) return false;
     if (tagFilter && tagFilter !== "全部" && !q.knowledge_tags.includes(tagFilter)) return false;
@@ -221,6 +242,8 @@ export function filterQuestionBankItems(
       .toLowerCase();
     return haystack.includes(query);
   });
+
+  return sortQuestionBankItems(matched, records, sortMode);
 }
 
 export function collectQuestionBankFacets(questions: readonly QuestionItem[]): QuestionBankFacets {

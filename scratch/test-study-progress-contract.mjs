@@ -67,15 +67,18 @@ assert.equal(s4.mastery_status, "已掌握");
 
 // 4. Transpile & UI integration contract check
 for (const rel of [
+  "../src/aetheric/CourseArchivePolicy.ts",
   "../src/aetheric/services/StudyProgressService.ts",
   "../src/aetheric/services/QuestionBankService.ts",
   "../src/aetheric/pages/ErrorRecallDeck.ts",
   "../src/aetheric/pages/ErrorReviewModal.ts",
   "../src/aetheric/pages/QuestionBankView.ts",
+  "../src/aetheric/pages/CourseArchiveView.ts",
   "../src/aetheric/pages/StudyPage.ts",
   "../src/aetheric/pages/ScheduleModals.ts",
   "../src/aetheric/pages/SchedulePage.ts",
   "../src/aetheric/pages/NavigationPage.ts",
+  "../src/aetheric/ui/DocPaperRenderer.ts",
   "../src/aetheric/ui/TopBarView.ts",
   "../src/aetheric/ui/ModeRailView.ts",
   "../src/aetheric/ui/ContextPaneView.ts",
@@ -468,5 +471,94 @@ const vaultImgCard = qb.buildErrorCardMarkdown({
 });
 assert.ok(vaultImgCard.includes("![[seg_001.webp]]"), "Vault-indexed archive_raw figures should embed directly in error cards");
 assert.ok(qbServiceSrc.includes("resolveQuestionImageVaultPath"), "QuestionBankService must resolve Vault-relative and bank-relative images");
+
+// 6. StudySessionState persistence normalization & QuestionBank sort modes
+const normSession = policy.normalizeStudySessionState({
+  activeTab: "course_archive",
+  questionBank: { activeSubjectFile: "408-计网.json", sortMode: "unseen_first", listLimit: 120, listScrollTop: 240.9 },
+  courseArchive: { selectedSubjectDir: "408-计算机网络", seriesFilter: "exercise", readerScrollTop: 88.2 },
+});
+assert.equal(normSession.activeTab, "course_archive");
+assert.equal(normSession.questionBank.sortMode, "unseen_first");
+assert.equal(normSession.questionBank.listScrollTop, 240);
+assert.equal(normSession.courseArchive.seriesFilter, "exercise");
+assert.equal(normSession.courseArchive.readerScrollTop, 88);
+assert.equal(policy.normalizeStudySessionState({ activeTab: "bogus" }).activeTab, "error_review");
+
+const q3 = [
+  { ...shard.questions[0], question_id: "q-done", year: 2025 },
+  { ...shard.questions[0], question_id: "q-err", year: 2024 },
+  { ...shard.questions[0], question_id: "q-new", year: 2023 },
+];
+const sortLedger = {
+  "q-done": { status: "done", updated_at: "" },
+  "q-err": { status: "errored", updated_at: "" },
+};
+assert.deepEqual(
+  qb.filterQuestionBankItems(q3, sortLedger, { sortMode: "default" }).map(x => x.question_id),
+  ["q-done", "q-err", "q-new"],
+);
+assert.deepEqual(
+  qb.filterQuestionBankItems(q3, sortLedger, { sortMode: "unseen_first" }).map(x => x.question_id),
+  ["q-new", "q-err", "q-done"],
+);
+assert.deepEqual(
+  qb.filterQuestionBankItems(q3, sortLedger, { sortMode: "errored_first" }).map(x => x.question_id),
+  ["q-err", "q-new", "q-done"],
+);
+
+// 7. CourseArchivePolicy parsing, filtering & bidirectional linkage
+const { mod: ca } = loadTsModule("../src/aetheric/CourseArchivePolicy.ts");
+const archiveRoot = policy.DEFAULT_STUDY_PROFILE.courseArchiveRootPath;
+const lec1 = ca.buildCourseLectureEntry(
+  `${archiveRoot}/408-计算机网络/王道_知识点精讲/王道计网精讲_P039_VLAN划分.md`,
+  archiveRoot,
+  { title: "3.4 VLAN划分", review_status: "已看", course_series: "王道2027版计算机网络知识点精讲" },
+);
+const lec2 = ca.buildCourseLectureEntry(
+  `${archiveRoot}/408-计算机网络/王道_2027习题讲解/王道2027计网习题_P008_计网2.1-2.2选择.md`,
+  archiveRoot,
+  { title: "计网2.1-2.2选择", review_status: "未看", course_series: "王道2027版计算机网络习题讲解" },
+);
+const lec3 = ca.buildCourseLectureEntry(
+  `${archiveRoot}/408-计算机组成原理/王道_2027习题讲解/王道2027计组习题_P104_计组5.6选择31-33.md`,
+  archiveRoot,
+  { title: "计组5.6选择31-33", review_status: "未看" },
+);
+assert.ok(lec1 && lec2 && lec3);
+assert.equal(lec1.seriesKind, "knowledge");
+assert.equal(lec2.seriesKind, "exercise");
+assert.equal(lec2.episodeCode, "P008");
+assert.equal(lec2.sectionHint, "2.1");
+
+const subjs = ca.listCourseArchiveSubjects([lec1, lec2, lec3]);
+assert.equal(subjs.length, 2);
+const netSubj = subjs.find(s => s.subjectDir === "408-计算机网络");
+assert.equal(netSubj.knowledgeCount, 1);
+assert.equal(netSubj.exerciseCount, 1);
+assert.equal(netSubj.watchedCount, 1);
+
+assert.equal(ca.filterCourseLectures([lec1, lec2, lec3], { subjectDir: "408-计算机网络", seriesFilter: "exercise" }).length, 1);
+
+const matchedLec = ca.findLectureForQuestion({
+  subject: "王道2027-计组",
+  source: "5.6-T31",
+  chapter: "Ch05-中央处理器",
+  title_summary: "微程序控制器",
+  knowledge_tags: ["微程序控制器"],
+  image_paths: ["01_藏经阁（知识库）/archive_raw（原始证据库）/网课原档/408-计算机组成原理/王道_2027习题讲解/assets/王道2027计组习题_P104_计组5.6选择31-33_seg_001.webp"],
+}, [lec1, lec2, lec3]);
+assert.equal(matchedLec?.path, lec3.path, "Question image frame P104 must match P104 lecture note directly");
+
+const jumpTarget = ca.findQuestionBankTargetForLecture(lec2, [
+  { subject: "408-计网", error_folder: "408-计算机网络", file: "408-计网.json", count: 162 },
+  { subject: "王道2027-计网", error_folder: "408-计算机网络", file: "王道2027-计网.json", count: 562 },
+]);
+assert.equal(jumpTarget?.subjectFile, "王道2027-计网.json");
+assert.equal(jumpTarget?.chapterHint, "Ch02");
+assert.equal(jumpTarget?.queryHint, "2.1-T");
+
+assert.ok(qbViewSrc.includes("看对应网课原档"));
+assert.ok(qbViewSrc.includes("未刷"));
 
 console.log("Study progress & schedule layout contract: all assertions passed");

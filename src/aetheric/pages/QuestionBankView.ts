@@ -1,3 +1,5 @@
+import type { QuestionBankJumpTarget } from "../CourseArchivePolicy";
+import type { StudyQuestionBankSessionState } from "../StudyProgressPolicy";
 import { App, Component, MarkdownRenderer, Notice } from "obsidian";
 import {
   collectQuestionBankFacets,
@@ -7,6 +9,7 @@ import {
   isShortPlainAnswer,
   type QuestionBankFilter,
   type QuestionBankManifest,
+  type QuestionBankSortMode,
   type QuestionItem,
   type QuestionProgressLedger,
   type QuestionStatus,
@@ -18,6 +21,11 @@ const PAGE_BATCH_SIZE = 60;
 
 export interface QuestionBankViewOptions {
   todayIso: string;
+  initialSession?: StudyQuestionBankSessionState;
+  pendingJump?: QuestionBankJumpTarget | null;
+  canJumpToLecture?: boolean;
+  onSessionChange?: (patch: Partial<StudyQuestionBankSessionState>, opts?: { immediate?: boolean }) => void;
+  onOpenLectureForQuestion?: (question: QuestionItem) => void;
   onOpenNote?: (path: string, newTab?: boolean) => void;
   onStudyChanged?: () => void;
 }
@@ -34,9 +42,18 @@ export class QuestionBankView {
   private activeSubjectFile = "";
   private subjectQuestions: QuestionItem[] = [];
   private progress: QuestionProgressLedger = { schema_version: "1.0", records: {} };
-  private filter: QuestionBankFilter = { status: "all", year: "all", chapter: "全部", knowledgeTag: "全部", query: "" };
+  private filter: QuestionBankFilter = {
+    status: "all",
+    year: "all",
+    chapter: "全部",
+    knowledgeTag: "全部",
+    query: "",
+    sortMode: "default",
+  };
   private selectedQuestionId = "";
   private listLimit = PAGE_BATCH_SIZE;
+  private listScrollTop = 0;
+  private pendingJump: QuestionBankJumpTarget | null = null;
   private tagsExpanded = false;
   private revealedQuestionIds = new Set<string>();
   private loading = false;
@@ -45,6 +62,7 @@ export class QuestionBankView {
   private searchInputEl: HTMLInputElement | null = null;
   private listHostEl: HTMLElement | null = null;
   private detailHostEl: HTMLElement | null = null;
+  private listScrollTimer: number | null = null;
 
   constructor(private app: App, private bankService: QuestionBankService) {}
 
@@ -52,16 +70,88 @@ export class QuestionBankView {
     this.unmount();
     this.host = host;
     this.options = options;
+
+    if (options.initialSession) {
+      this.activeSubjectFile = options.initialSession.activeSubjectFile;
+      this.selectedQuestionId = options.initialSession.selectedQuestionId;
+      this.filter = {
+        status: options.initialSession.status,
+        year: options.initialSession.year,
+        chapter: options.initialSession.chapter,
+        knowledgeTag: options.initialSession.knowledgeTag,
+        query: options.initialSession.query,
+        sortMode: options.initialSession.sortMode,
+      };
+      this.listLimit = Math.max(PAGE_BATCH_SIZE, options.initialSession.listLimit);
+      this.listScrollTop = options.initialSession.listScrollTop;
+    }
+
+    this.pendingJump = options.pendingJump ?? null;
+    if (this.pendingJump) {
+      this.activeSubjectFile = this.pendingJump.subjectFile;
+      this.selectedQuestionId = "";
+      this.filter = {
+        status: "all",
+        year: "all",
+        chapter: "全部",
+        knowledgeTag: "全部",
+        query: this.pendingJump.queryHint ?? "",
+        sortMode: this.filter.sortMode ?? "default",
+      };
+      this.listLimit = PAGE_BATCH_SIZE;
+      this.listScrollTop = 0;
+    }
+
     void this.loadInitial(false);
   }
 
   unmount(): void {
+    this.flushListScrollTimer();
     this.loadSeq += 1;
     this.unloadRenderComponent();
     this.searchInputEl = null;
     this.listHostEl = null;
     this.detailHostEl = null;
     this.host = null;
+  }
+
+  private flushListScrollTimer(): void {
+    if (this.listScrollTimer !== null) {
+      window.clearTimeout(this.listScrollTimer);
+      this.listScrollTimer = null;
+    }
+    const listEl = this.listHostEl?.querySelector<HTMLElement>(".aos-qbank-list");
+    if (listEl) {
+      this.listScrollTop = Math.max(0, Math.floor(listEl.scrollTop));
+    }
+    this.persistSession(true);
+  }
+
+  private persistSession(immediate = false): void {
+    this.options?.onSessionChange?.(
+      {
+        activeSubjectFile: this.activeSubjectFile,
+        selectedQuestionId: this.selectedQuestionId,
+        status: this.filter.status ?? "all",
+        year: this.filter.year ?? "all",
+        chapter: this.filter.chapter || "全部",
+        knowledgeTag: this.filter.knowledgeTag || "全部",
+        query: this.filter.query ?? "",
+        sortMode: (this.filter.sortMode ?? "default") as QuestionBankSortMode,
+        listLimit: this.listLimit,
+        listScrollTop: this.listScrollTop,
+      },
+      { immediate },
+    );
+  }
+
+  private scheduleListScrollPersist(scrollTop: number): void {
+    this.listScrollTop = Math.max(0, Math.floor(scrollTop));
+    if (this.listScrollTimer !== null) window.clearTimeout(this.listScrollTimer);
+    this.listScrollTimer = window.setTimeout(() => {
+      this.listScrollTimer = null;
+      this.persistSession(false);
+    }, 420);
   }
 
   refresh(): void {
@@ -118,8 +208,36 @@ export class QuestionBankView {
     this.subjectQuestions = await this.bankService.loadSubjectQuestions(picked, forceReload);
     if (seq !== this.loadSeq || !this.host?.isConnected) return;
 
+    this.applyPendingJumpFacets();
     this.loading = false;
+    this.persistSession(true);
     this.renderShell();
+  }
+
+  private applyPendingJumpFacets(): void {
+    const jump = this.pendingJump;
+    if (!jump) return;
+    this.pendingJump = null;
+    if (jump.chapterHint) {
+      const facets = collectQuestionBankFacets(this.subjectQuestions);
+      const hitChapter = facets.chapters.find(c => c.name.startsWith(jump.chapterHint!));
+      if (hitChapter) {
+        this.filter.chapter = hitChapter.name;
+        // If chapter matched cleanly, don't over-constrain with fuzzy query unless no chapter match or query matches something
+        if (this.filter.query) {
+          const withQuery = filterQuestionBankItems(this.subjectQuestions, this.progress.records, this.filter);
+          if (withQuery.length === 0) {
+            this.filter.query = "";
+          }
+        }
+      }
+    }
+    if (this.filter.query) {
+      const current = filterQuestionBankItems(this.subjectQuestions, this.progress.records, this.filter);
+      if (current.length === 0) {
+        this.filter.query = "";
+      }
+    }
   }
 
   private async selectSubjectBank(file: string): Promise<void> {
@@ -128,11 +246,20 @@ export class QuestionBankView {
     if (!entry) return;
     const seq = ++this.loadSeq;
     this.activeSubjectFile = file;
-    this.filter = { status: "all", year: "all", chapter: "全部", knowledgeTag: "全部", query: "" };
+    this.filter = {
+      status: "all",
+      year: "all",
+      chapter: "全部",
+      knowledgeTag: "全部",
+      query: "",
+      sortMode: this.filter.sortMode ?? "default",
+    };
     this.selectedQuestionId = "";
     this.listLimit = PAGE_BATCH_SIZE;
+    this.listScrollTop = 0;
     this.tagsExpanded = false;
     this.loading = true;
+    this.persistSession(true);
     this.renderShell();
 
     this.subjectQuestions = await this.bankService.loadSubjectQuestions(entry, false);
@@ -226,6 +353,8 @@ export class QuestionBankView {
       onInput: val => {
         this.filter.query = val;
         this.listLimit = PAGE_BATCH_SIZE;
+        this.listScrollTop = 0;
+        this.persistSession(false);
         void this.renderFilteredSplit();
       },
     });
@@ -245,13 +374,15 @@ export class QuestionBankView {
         onClick: () => {
           this.filter.status = item.id;
           this.listLimit = PAGE_BATCH_SIZE;
+          this.listScrollTop = 0;
+          this.persistSession(true);
           this.renderShell();
         },
       });
     }
 
     const facets = collectQuestionBankFacets(this.subjectQuestions);
-    if (facets.years.length > 0 || facets.chapters.length > 0 || facets.knowledgeTags.length > 0) {
+    {
       const selectsRow = filterPanel.createDiv({ cls: "aos-qbank-select-row" });
       if (facets.years.length > 0) {
         const yearSel = selectsRow.createEl("select", { cls: "aos-qbank-select" });
@@ -263,6 +394,8 @@ export class QuestionBankView {
         yearSel.addEventListener("change", () => {
           this.filter.year = yearSel.value === "all" ? "all" : Number(yearSel.value);
           this.listLimit = PAGE_BATCH_SIZE;
+          this.listScrollTop = 0;
+          this.persistSession(true);
           void this.renderFilteredSplit();
         });
       }
@@ -276,6 +409,8 @@ export class QuestionBankView {
         chapSel.addEventListener("change", () => {
           this.filter.chapter = chapSel.value;
           this.listLimit = PAGE_BATCH_SIZE;
+          this.listScrollTop = 0;
+          this.persistSession(true);
           void this.renderFilteredSplit();
         });
       }
@@ -289,9 +424,24 @@ export class QuestionBankView {
         tagSel.addEventListener("change", () => {
           this.filter.knowledgeTag = tagSel.value;
           this.listLimit = PAGE_BATCH_SIZE;
+          this.listScrollTop = 0;
+          this.persistSession(true);
           this.renderShell();
         });
       }
+      const sortSel = selectsRow.createEl("select", { cls: "aos-qbank-select" });
+      sortSel.createEl("option", { value: "default", text: "排序：默认题序" });
+      sortSel.createEl("option", { value: "unseen_first", text: "排序：未刷优先" });
+      sortSel.createEl("option", { value: "errored_first", text: "排序：错题优先" });
+      sortSel.value = this.filter.sortMode ?? "default";
+      sortSel.addEventListener("change", () => {
+        this.filter.sortMode = sortSel.value as QuestionBankSortMode;
+        this.listLimit = PAGE_BATCH_SIZE;
+        this.listScrollTop = 0;
+        this.persistSession(true);
+        void this.renderFilteredSplit();
+      });
+
       if (this.filter.knowledgeTag && this.filter.knowledgeTag !== "全部") {
         AosUI.workbenchButton(selectsRow, {
           label: `清除考点「${this.filter.knowledgeTag}」`,
@@ -299,6 +449,7 @@ export class QuestionBankView {
           tone: "quiet",
           onClick: () => {
             this.filter.knowledgeTag = "全部";
+            this.persistSession(true);
             this.renderShell();
           },
         });
@@ -350,10 +501,14 @@ export class QuestionBankView {
     const outerScrollEl = this.host?.closest<HTMLElement>(".aos-main-pane") ?? null;
     const savedOuterScrollTop = options?.preservedOuterScrollTop ?? outerScrollEl?.scrollTop ?? 0;
     const prevListEl = listPanel.querySelector<HTMLElement>(".aos-qbank-list");
-    const savedListScrollTop = prevListEl?.scrollTop ?? 0;
+    const savedListScrollTop = prevListEl?.scrollTop ?? this.listScrollTop ?? 0;
 
     const filtered = filterQuestionBankItems(this.subjectQuestions, this.progress.records, this.filter);
-    let selected = filtered.find(q => q.question_id === this.selectedQuestionId);
+    const selectedIdx = filtered.findIndex(q => q.question_id === this.selectedQuestionId);
+    if (selectedIdx >= this.listLimit) {
+      this.listLimit = Math.ceil((selectedIdx + 1) / PAGE_BATCH_SIZE) * PAGE_BATCH_SIZE;
+    }
+    let selected = selectedIdx >= 0 ? filtered[selectedIdx] : undefined;
     if (!selected && filtered.length > 0) {
       selected = filtered[0];
       this.selectedQuestionId = selected.question_id;
@@ -386,6 +541,9 @@ export class QuestionBankView {
       }
 
       const listWrap = listPanel.createDiv({ cls: "aos-qbank-list" });
+      listWrap.addEventListener("scroll", () => {
+        this.scheduleListScrollPersist(listWrap.scrollTop);
+      });
       const slice = filtered.slice(0, this.listLimit);
       for (const item of slice) {
         const st = getQuestionStatus(item.question_id, this.progress.records);
@@ -397,6 +555,7 @@ export class QuestionBankView {
         row.addEventListener("click", () => {
           if (this.selectedQuestionId === item.question_id) return;
           this.selectedQuestionId = item.question_id;
+          this.persistSession(true);
           void this.renderFilteredSplit({ detailOnly: true });
         });
         row.addEventListener("keydown", e => {
@@ -412,6 +571,8 @@ export class QuestionBankView {
           AosUI.badge(rowHead, { label: "已过关", tone: "success" });
         } else if (st === "errored") {
           AosUI.badge(rowHead, { label: "错题", tone: "danger" });
+        } else {
+          AosUI.badge(rowHead, { label: "未刷", tone: "neutral" });
         }
 
         row.createDiv({
@@ -440,7 +601,12 @@ export class QuestionBankView {
           },
         });
       }
-      listWrap.scrollTop = savedListScrollTop;
+      if (savedListScrollTop > 0) {
+        listWrap.scrollTop = savedListScrollTop;
+        window.requestAnimationFrame(() => {
+          if (listWrap.isConnected) listWrap.scrollTop = savedListScrollTop;
+        });
+      }
     }
 
     if (!selected) return;
@@ -490,6 +656,7 @@ export class QuestionBankView {
     }
     if (status === "done") AosUI.badge(badges, { label: "已过关", tone: "success" });
     else if (status === "errored") AosUI.badge(badges, { label: "已入错题", tone: "danger" });
+    else AosUI.badge(badges, { label: "未刷", tone: "neutral" });
 
     const navActions = head.createDiv({ cls: "aos-qbank-nav-actions" });
     const idx = filtered.findIndex(q => q.question_id === question.question_id);
@@ -501,6 +668,7 @@ export class QuestionBankView {
         onClick: () => {
           const prev = filtered[(idx - 1 + filtered.length) % filtered.length];
           this.selectedQuestionId = prev.question_id;
+          this.persistSession(true);
           void this.renderFilteredSplit({ detailOnly: true });
         },
       });
@@ -511,6 +679,7 @@ export class QuestionBankView {
         onClick: () => {
           const next = filtered[(idx + 1) % filtered.length];
           this.selectedQuestionId = next.question_id;
+          this.persistSession(true);
           void this.renderFilteredSplit({ detailOnly: true });
         },
       });
@@ -528,6 +697,9 @@ export class QuestionBankView {
           title: `按考点「${tag}」筛选同考点真题`,
           onClick: () => {
             this.filter.knowledgeTag = this.filter.knowledgeTag === tag ? "全部" : tag;
+            this.listLimit = PAGE_BATCH_SIZE;
+            this.listScrollTop = 0;
+            this.persistSession(true);
             this.renderShell();
           },
         });
@@ -619,6 +791,15 @@ export class QuestionBankView {
         icon: "bookmark-plus",
         tone: isRevealed && status === "errored" ? "primary" : "danger",
         onClick: () => void this.exportErrorCard(question, record?.last_choice),
+      });
+    }
+    if (this.options?.canJumpToLecture && this.options.onOpenLectureForQuestion) {
+      AosUI.workbenchButton(actionRow, {
+        label: "看对应网课原档",
+        icon: "book-open",
+        tone: "quiet",
+        title: "在「讲义原档」中定位并阅读对应网课知识点/习题讲解",
+        onClick: () => this.options?.onOpenLectureForQuestion?.(question),
       });
     }
 

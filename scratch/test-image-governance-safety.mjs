@@ -66,6 +66,8 @@ const settingsCompiled = compileCommonJs(new URL("../src/settings.ts", import.me
         excludedHubNames: ["2028考研总控台"],
         reviewIntervalsDays: [2, 5, 12],
       },
+      DEFAULT_STUDY_SESSION_STATE: { activeTab: "error_review" },
+      normalizeStudySessionState: value => value ?? { activeTab: "error_review" },
     };
   }
   throw new Error(`Unexpected settings dependency: ${name}`);

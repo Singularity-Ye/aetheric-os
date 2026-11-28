@@ -25,7 +25,10 @@ import {
 } from "./aetheric/gateway/AgentGateway";
 import {
   DEFAULT_STUDY_PROFILE,
+  DEFAULT_STUDY_SESSION_STATE,
+  normalizeStudySessionState,
   type StudyProfileConfig,
+  type StudySessionState,
 } from "./aetheric/StudyProgressPolicy";
 
 export type { WorkspaceShortcutSettings } from "./aetheric/WorkspaceKeymap";
@@ -200,6 +203,7 @@ export interface ScriptoriumSettings {
   pathSchema?: PathSchemaSettings;
   agentGateway?: AgentGatewaySettings;
   studyProfile?: Partial<StudyProfileConfig>;
+  studySession?: StudySessionState;
 }
 
 export const DEFAULT_SETTINGS: ScriptoriumSettings = {
@@ -223,6 +227,7 @@ export const DEFAULT_SETTINGS: ScriptoriumSettings = {
   imageGovernanceHistory: [],
   pathSchema: undefined,
   agentGateway: DEFAULT_AGENT_GATEWAY_SETTINGS,
+  studySession: structuredClone(DEFAULT_STUDY_SESSION_STATE),
 };
 
 export function mergeSettings(raw: Partial<ScriptoriumSettings> | null | undefined): ScriptoriumSettings {
@@ -284,6 +289,7 @@ export function mergeSettings(raw: Partial<ScriptoriumSettings> | null | undefin
     pathSchema: raw?.pathSchema ? { ...raw.pathSchema } : undefined,
     workbenchTitle: raw?.workbenchTitle !== undefined ? raw.workbenchTitle : DEFAULT_SETTINGS.workbenchTitle,
     intelligenceGatewayName: raw?.intelligenceGatewayName !== undefined ? raw.intelligenceGatewayName : DEFAULT_SETTINGS.intelligenceGatewayName,
+    studySession: normalizeStudySessionState(raw?.studySession),
     agentGateway: {
       ...(DEFAULT_AGENT_GATEWAY_SETTINGS ?? { mode: "hermes" }),
       ...(raw?.agentGateway ?? {}),
@@ -857,6 +863,20 @@ export class ScriptoriumSettingTab extends PluginSettingTab {
           this.plugin.settings.studyProfile = {
             ...(this.plugin.settings.studyProfile ?? {}),
             errorCardsRootPath: value.trim() || DEFAULT_STUDY_PROFILE.errorCardsRootPath,
+          };
+          await this.plugin.saveSettings();
+        }));
+
+    new Setting(containerEl)
+      .setName("讲义 / 网课原档根目录")
+      .setDesc("在研学「讲义原档」Tab 中按学科浏览与联动阅读的 Vault 目录（留空可隐藏该 Tab，开源部署时可一键置空）。")
+      .addText(text => text
+        .setPlaceholder(DEFAULT_STUDY_PROFILE.courseArchiveRootPath)
+        .setValue(currentStudy.courseArchiveRootPath ?? DEFAULT_STUDY_PROFILE.courseArchiveRootPath)
+        .onChange(async value => {
+          this.plugin.settings.studyProfile = {
+            ...(this.plugin.settings.studyProfile ?? {}),
+            courseArchiveRootPath: value.trim(),
           };
           await this.plugin.saveSettings();
         }));

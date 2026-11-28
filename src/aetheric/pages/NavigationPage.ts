@@ -1,8 +1,7 @@
-import { App, Component, Notice, setIcon, TFile, MarkdownRenderer } from "obsidian";
+import { App, Notice, setIcon, TFile } from "obsidian";
 import type { KnowledgeNodeViewModel } from "../types";
 import { attachMiddleClickOpen } from "../ui/AosUI";
-import { attachHorizontalDragScroll } from "../ui/DragScrollHelper";
-import { enhanceEmbeddedIframes, resolveRenderedVaultImages } from "../DocMediaResolver";
+import { DocPaperRenderer } from "../ui/DocPaperRenderer";
 import type { StudyProgressService } from "../services/StudyProgressService";
 
 export interface NavigationPageContext {
@@ -38,18 +37,17 @@ export class NavigationPage {
 
   private container: HTMLElement | null = null;
   private cachedPageEl: HTMLDivElement | null = null;
-  private readerWrapEl: HTMLDivElement | null = null;
   private lastRenderedPath: string | null = null;
   private cachedScrollTop = 0;
-  private renderToken = 0;
-  private docComponent: Component | null = null;
   private toolbarCollapsed = false;
   private navigationContextToggleBtn: HTMLButtonElement | null = null;
+  private paperRenderer: DocPaperRenderer;
 
   constructor(app: App, plugin: any, context: NavigationPageContext) {
     this.app = app;
     this.plugin = plugin;
     this.ctx = context;
+    this.paperRenderer = new DocPaperRenderer(app);
   }
 
   /**
@@ -63,8 +61,9 @@ export class NavigationPage {
     if (this.cachedPageEl && selectedNode && this.lastRenderedPath === selectedNode.path) {
       container.empty();
       container.appendChild(this.cachedPageEl);
-      if (this.readerWrapEl && this.cachedScrollTop > 0) {
-        this.readerWrapEl.scrollTop = this.cachedScrollTop;
+      const scrollEl = this.paperRenderer.getScrollEl();
+      if (scrollEl && this.cachedScrollTop > 0) {
+        scrollEl.scrollTop = this.cachedScrollTop;
       }
       this.updateNavigationContextToggleBtn();
       return;
@@ -83,9 +82,10 @@ export class NavigationPage {
    * 重点：只记录滚动条位置并取消未决请求，不销毁 cachedPageEl，保留给下次 0ms 秒开！
    */
   public unmount(): void {
-    this.renderToken++;
-    if (this.readerWrapEl) {
-      this.cachedScrollTop = this.readerWrapEl.scrollTop;
+    this.paperRenderer.cancelPending();
+    const scrollEl = this.paperRenderer.getScrollEl();
+    if (scrollEl) {
+      this.cachedScrollTop = scrollEl.scrollTop;
     }
     this.container = null;
   }
@@ -93,17 +93,9 @@ export class NavigationPage {
   /** Full teardown when AethericShellView closes. */
   public destroy(): void {
     this.unmount();
-    this.unloadDocComponent();
+    this.paperRenderer.destroy();
     this.cachedPageEl = null;
-    this.readerWrapEl = null;
     this.lastRenderedPath = null;
-  }
-
-  private unloadDocComponent(): void {
-    if (this.docComponent) {
-      this.docComponent.unload();
-      this.docComponent = null;
-    }
   }
 
   /**
@@ -134,7 +126,7 @@ export class NavigationPage {
    */
   private render(): void {
     if (!this.cachedPageEl) return;
-    this.unloadDocComponent();
+    this.paperRenderer.destroy();
     this.cachedPageEl.empty();
     this.navigationContextToggleBtn = null;
 
@@ -302,181 +294,54 @@ export class NavigationPage {
   }
 
   /**
-   * 渲染中央阅读器（核心正文）
+   * 渲染中央阅读器（核心正文：委托共享 DocPaperRenderer）
    */
   private async renderDocumentPresentation(parent: HTMLElement, node: KnowledgeNodeViewModel): Promise<void> {
-    const currentToken = ++this.renderToken;
-    const readerWrap = parent.createDiv({ cls: "aos-doc-reader-scroll" });
-    this.readerWrapEl = readerWrap;
-    const paper = readerWrap.createDiv({ cls: "aos-doc-paper" });
-
-    // 标题
-    const docHeader = paper.createDiv({ cls: "aos-doc-header" });
-    docHeader.createEl("h1", { cls: "aos-doc-title", text: node.title });
-
-    // 元数据胶囊栏
-    const metaBar = docHeader.createDiv({ cls: "aos-doc-meta-bar" });
-    const file = this.app.vault.getAbstractFileByPath(node.path);
-    if (file instanceof TFile) {
-      const cache = this.app.metadataCache.getFileCache(file);
-      const fm = cache?.frontmatter || {};
-
-      if (node.parentPath) {
-        const folderChip = metaBar.createSpan({ cls: "aos-doc-chip is-folder" });
-        const fIcon = folderChip.createSpan({ cls: "chip-icon" });
-        setIcon(fIcon, "folder");
-        folderChip.createSpan({ text: node.parentPath.split("/").pop() || node.parentPath });
+    const abstract = this.app.vault.getAbstractFileByPath(node.path);
+    const file = abstract instanceof TFile ? abstract : null;
+    const siblingFiles: TFile[] = [];
+    if (node.parentPath) {
+      for (const sib of this.plugin.indexService.listFiles(node.parentPath)) {
+        if (!sib.path.endsWith(".md")) continue;
+        const f = this.app.vault.getAbstractFileByPath(sib.path);
+        if (f instanceof TFile) siblingFiles.push(f);
       }
-
-      const rawTags = [...(cache?.tags?.map((t: any) => t.tag) || []), ...(Array.isArray(fm.tags) ? fm.tags.map((t: any) => `#${t}`) : [])];
-      const uniqueTags = [...new Set(rawTags)];
-      for (const tag of uniqueTags.slice(0, 5)) {
-        const tagChip = metaBar.createSpan({ cls: "aos-doc-chip is-tag" });
-        tagChip.setText(tag.startsWith("#") ? tag : `#${tag}`);
-      }
-
-      const timeChip = metaBar.createSpan({ cls: "aos-doc-chip is-time" });
-      const tIcon = timeChip.createSpan({ cls: "chip-icon" });
-      setIcon(tIcon, "clock");
-      timeChip.createSpan({ text: new Date(file.stat.mtime).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) });
-
-      const sizeChip = metaBar.createSpan({ cls: "aos-doc-chip is-size" });
-      sizeChip.setText(`${(file.stat.size / 1024).toFixed(1)} KB`);
     }
 
-    this.ctx.studyProgressService?.renderStudyStageStepper(docHeader, node, {
-      onChanged: () => {
-        this.ctx.renderContext();
+    const ok = await this.paperRenderer.renderFile(parent, file, {
+      title: node.title,
+      parentPath: node.parentPath,
+      siblingFiles,
+      hoverParent: this.cachedPageEl,
+      renderHeaderExtra: docHeader => {
+        this.ctx.studyProgressService?.renderStudyStageStepper(docHeader, node, {
+          onChanged: () => this.ctx.renderContext(),
+        });
+      },
+      onSelectSibling: sib => {
+        const targetNode = this.ctx.toNode(sib.path);
+        if (targetNode) {
+          this.ctx.selectNode(targetNode);
+          this.render();
+        }
+      },
+      onMiddleClickSibling: sib => {
+        const targetNode = this.ctx.toNode(sib.path);
+        if (targetNode) void this.ctx.openNode(targetNode, { newTab: true });
+      },
+      onOpenInternalPath: (destPath, newTab) => {
+        const targetNode = this.ctx.toNode(destPath);
+        if (!targetNode) return;
+        if (newTab) {
+          void this.ctx.openNode(targetNode, { newTab: true });
+        } else {
+          this.ctx.selectNode(targetNode);
+          this.render();
+        }
       },
     });
-
-    // 同卷目录快速水平切换胶囊
-    if (node.parentPath) {
-      const siblingFiles = this.plugin.indexService.listFiles(node.parentPath);
-      if (siblingFiles.length > 1) {
-        const switcherRow = paper.createDiv({ cls: "aos-doc-folder-switcher" });
-        switcherRow.createSpan({ cls: "switcher-label", text: "本卷册目录：" });
-        const switcherList = switcherRow.createDiv({ cls: "switcher-list" });
-        let activePill: HTMLElement | null = null;
-        for (const sib of siblingFiles.slice(0, 24)) {
-          if (!sib.path.endsWith(".md")) continue;
-          const isCurrent = sib.path === node.path;
-          const pill = switcherList.createEl("button", {
-            cls: `aos-doc-switch-pill ${isCurrent ? "is-active" : ""}`,
-            text: sib.name.replace(/\.md$/, ""),
-          });
-          if (isCurrent) activePill = pill;
-          if (!isCurrent) {
-            pill.addEventListener("click", () => {
-              const targetNode = this.ctx.toNode(sib.path);
-              if (targetNode) {
-                this.ctx.selectNode(targetNode);
-                this.render();
-              }
-            });
-          }
-          attachMiddleClickOpen(pill, () => {
-            const targetNode = this.ctx.toNode(sib.path);
-            if (targetNode) void this.ctx.openNode(targetNode, { newTab: true });
-          });
-        }
-        attachHorizontalDragScroll(switcherList);
-        if (activePill) {
-          requestAnimationFrame(() => activePill?.scrollIntoView({ inline: "center", block: "nearest" }));
-        }
-      }
-    }
-
-    // 正文内容容器
-    const bodyEl = paper.createDiv({ cls: "aos-doc-body markdown-rendered markdown-preview-view" });
-
-    if (!(file instanceof TFile) || file.extension !== "md") {
-      bodyEl.createDiv({ cls: "aos-empty-hint", text: "当前节点非 Markdown 文件，无法渲染正文。" });
-      return;
-    }
-
-    try {
-      const markdown = await this.app.vault.cachedRead(file);
-      // 若在异步读取期间又触发了新任务，丢弃过期的渲染，防止竞态冲突
-      if (currentToken !== this.renderToken) return;
-
-      this.unloadDocComponent();
-      const docComponent = new Component();
-      docComponent.load();
-      this.docComponent = docComponent;
-
-      await MarkdownRenderer.render(this.app, markdown, bodyEl, file.path, docComponent);
-      if (currentToken !== this.renderToken) return;
-
-      // 双链悬浮预览拦截（绑定至当次 docComponent，重渲染自动清理）
-      docComponent.registerDomEvent(bodyEl, "mouseover", (event: any) => {
-        const target = event.target as HTMLElement;
-        if (target.tagName === "A" && target.classList.contains("internal-link")) {
-          const linktext = target.getAttribute("data-href") || target.getAttribute("href");
-          if (linktext) {
-            this.app.workspace.trigger("hover-link", {
-              event,
-              source: "aetheric-os",
-              hoverParent: this.cachedPageEl,
-              targetEl: target,
-              linktext: linktext,
-              sourcePath: node.path,
-            });
-          }
-        }
-      });
-
-      // 双链点击内联漫游拦截 + 中键新标签页打开
-      const resolveInternalTarget = (target: Element | null): KnowledgeNodeViewModel | null => {
-        if (!target) return null;
-        const linktext = target.getAttribute("data-href") || target.getAttribute("href");
-        if (!linktext) return null;
-        const destFile = this.app.metadataCache.getFirstLinkpathDest(linktext, file.path);
-        if (destFile instanceof TFile) return this.ctx.toNode(destFile.path);
-        new Notice(`链接目标暂未创建：${linktext}`);
-        return null;
-      };
-      docComponent.registerDomEvent(bodyEl, "click", (event: any) => {
-        const target = (event.target as HTMLElement).closest("a.internal-link");
-        if (target) {
-          event.preventDefault();
-          const targetNode = resolveInternalTarget(target);
-          if (targetNode) {
-            this.ctx.selectNode(targetNode);
-            this.render();
-          }
-        }
-      });
-      docComponent.registerDomEvent(bodyEl, "mousedown", (event: MouseEvent) => {
-        if (event.button !== 1) return;
-        const target = (event.target as HTMLElement | null)?.closest("a.internal-link");
-        if (target) event.preventDefault();
-      });
-      docComponent.registerDomEvent(bodyEl, "auxclick", (event: MouseEvent) => {
-        if (event.button !== 1) return;
-        const target = (event.target as HTMLElement | null)?.closest("a.internal-link");
-        if (!target) return;
-        event.preventDefault();
-        event.stopPropagation();
-        const targetNode = resolveInternalTarget(target);
-        if (targetNode) void this.ctx.openNode(targetNode, { newTab: true });
-      });
-
-      // 相对路径图片与 .internal-embed 本地资源解析 + iframe 安全比例包装
-      resolveRenderedVaultImages(this.app, bodyEl, file.path);
-      enhanceEmbeddedIframes(bodyEl);
-
-      // 异步渲染完全成功后，再更新确认的渲染路径 (解决 P1-06 竞态与虚假缓存)
-      if (currentToken === this.renderToken) {
-        this.lastRenderedPath = node.path;
-      }
-
-    } catch (err) {
-      if (currentToken !== this.renderToken) return;
-      bodyEl.createDiv({
-        cls: "aos-doc-error",
-        text: `正文渲染失败：${err instanceof Error ? err.message : String(err)}`,
-      });
+    if (ok) {
+      this.lastRenderedPath = node.path;
     }
   }
 
