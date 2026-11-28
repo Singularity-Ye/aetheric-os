@@ -76,65 +76,6 @@ export class CompatAdapter {
     return false;
   }
 
-  static isClaudianAvailable(app: App): boolean {
-    const plugins = (app as any).plugins?.plugins;
-    return !!(plugins && plugins["realclaudian"]);
-  }
-
-  static isCopilotAvailable(app: App): boolean {
-    const plugins = (app as any).plugins?.plugins;
-    return !!(plugins && plugins["copilot"]);
-  }
-
-  static isClaudianViewInitialized(leaf: any): boolean {
-    if (!leaf || !leaf.view) return false;
-    if (leaf.view.getViewType() !== "claudian-view") return false;
-    return !!(leaf.view as any).tabManager;
-  }
-
-  static getClaudianContentEl(leaf: any): HTMLElement | null {
-    return leaf?.view?.contentEl || null;
-  }
-
-  static syncClaudianContext(app: App, notePath: string): void {
-    const claudianPlugin = (app as any).plugins?.plugins?.["realclaudian"];
-    if (!claudianPlugin) return;
-
-    // Privacy boundary for 08_密室
-    if (notePath.startsWith("08_密室/")) {
-      const allowed = [
-        "08_密室/todo.md",
-        "08_密室/林下工作台.md",
-        "08_密室/待办池.md",
-        "08_密室/灵感池.md"
-      ];
-      const isAllowed = allowed.includes(notePath) || notePath.startsWith("08_密室/生活计划/");
-      if (!isAllowed) {
-        console.warn(`[CompatAdapter] Blocked Claudian context sync for sensitive note: ${notePath}`);
-        return;
-      }
-    }
-
-    try {
-      const leaves = app.workspace.getLeavesOfType("claudian-view");
-      for (const leaf of leaves) {
-        const view = leaf.view as any;
-        if (view) {
-          const activeTab = typeof view.getTabManager === "function"
-            ? view.getTabManager()?.getActiveTab()
-            : (view.tabManager?.activeTab || null);
-          const fileContextManager = activeTab?.ui?.fileContextManager;
-          if (fileContextManager && typeof fileContextManager.setCurrentNote === "function") {
-            fileContextManager.setCurrentNote(notePath);
-            console.log(`[CompatAdapter] Synchronized Claudian context to: ${notePath}`);
-          }
-        }
-      }
-    } catch (e) {
-      console.warn("[CompatAdapter] Failed to synchronize Claudian context", e);
-    }
-  }
-
   static safeSetGraphFile(graphView: any, file: any): void {
     if (graphView && typeof graphView.setFile === "function") {
       try {

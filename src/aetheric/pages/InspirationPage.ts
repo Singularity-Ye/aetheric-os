@@ -785,9 +785,9 @@ export class InspirationPage {
     decisionBand.setAttribute("role", "button");
     decisionBand.setAttribute(
       "aria-label",
-      `打开「${displayTitle}」并在 Copilot 中查看当前笔记上下文`,
+      `将「${displayTitle}」上下文预填到 Hermes 作战室`,
     );
-    decisionBand.setAttribute("title", "打开来源笔记和 Copilot；不会自动发送模型请求");
+    decisionBand.setAttribute("title", "转入 Hermes 作战室并预填笔记双链；不会自动发送模型请求");
     const decisionHeading = decisionBand.createDiv({ cls: "aos-inspiration-decision-heading" });
     decisionHeading.createSpan({ cls: "aos-inspiration-value-badge", text: decision.scoreLabel });
     decisionHeading.createSpan({
@@ -807,7 +807,7 @@ export class InspirationPage {
         return;
       }
       void this.context.openGlobalAgentDock(undefined, file).catch(error => {
-        new Notice(`打开来源笔记与 Copilot 失败：${error instanceof Error ? error.message : String(error)}`);
+        new Notice(`打开 Hermes 作战室失败：${error instanceof Error ? error.message : String(error)}`);
       });
     };
     decisionBand.addEventListener("click", event => {

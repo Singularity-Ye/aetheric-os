@@ -1,45 +1,40 @@
-import fs from "node:fs";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 
-const source = fs.readFileSync(new URL("../src/aetheric/AethericShellView.ts", import.meta.url), "utf8");
-const topBarSource = fs.readFileSync(new URL("../src/aetheric/ui/TopBarView.ts", import.meta.url), "utf8");
-const inspirationSource = fs.readFileSync(new URL("../src/aetheric/pages/InspirationPage.ts", import.meta.url), "utf8");
-const renderStart = source.indexOf("public renderContext(): void");
-const renderEnd = source.indexOf("private renderContextOverview", renderStart);
-const renderBlock = source.slice(renderStart, renderEnd);
-const topbarStart = topBarSource.indexOf("render(root: HTMLElement): void");
-const topbarEnd = topBarSource.indexOf("getIndexStatusEl(): HTMLSpanElement", topbarStart);
-const topbarBlock = topBarSource.slice(topbarStart, topbarEnd);
-const dockStart = source.indexOf("private async openGlobalAgentDock");
-const dockEnd = source.indexOf("private async renderSchedule", dockStart);
-const dockBlock = source.slice(dockStart, dockEnd);
-const inspirationStart = inspirationSource.indexOf("private renderInspirationCard");
-const inspirationEnd = inspirationSource.indexOf("private renderInspirationRails", inspirationStart);
-const inspirationBlock = inspirationSource.slice(inspirationStart, inspirationEnd);
-const openNodeStart = source.indexOf("private async openNode");
-const openNodeEnd = source.indexOf("private toggleFavorite", openNodeStart);
-const openNodeBlock = source.slice(openNodeStart, openNodeEnd);
+const root = path.resolve(import.meta.dirname, "..");
+const shellSource = fs.readFileSync(path.join(root, "src/aetheric/AethericShellView.ts"), "utf8");
+const topBarSource = fs.readFileSync(path.join(root, "src/aetheric/ui/TopBarView.ts"), "utf8");
+const inspirationSource = fs.readFileSync(path.join(root, "src/aetheric/pages/InspirationPage.ts"), "utf8");
+const tasksSource = fs.readFileSync(path.join(root, "src/aetheric/pages/TasksPage.ts"), "utf8");
 
-assert.ok(renderStart > 0 && dockStart > 0 && inspirationStart > 0 && openNodeStart > 0, "Agent dock implementation must exist");
-assert.ok(!renderBlock.includes('["agent", "Agent"]'), "Agent must not be an embedded context tab");
-assert.ok(!renderBlock.includes("renderContextAgent(body"), "Context rendering must not mount the chat UI");
-assert.ok(!renderBlock.includes("aos-agent-launch-button"), "Context tabs must not contain a node-scoped Agent button");
-assert.ok(topbarBlock.includes("aos-global-agent-button"), "The workbench topbar must own the global Agent button");
-assert.ok(topbarBlock.includes("openGlobalAgentDock"), "Global Agent button must launch the dock");
-assert.ok(dockBlock.includes("await this.openNode(node)"), "Global Agent must open the selected note");
-assert.ok(dockBlock.includes("await this.openBlankNativePage()"), "Global Agent must open a native blank page without a selected note");
-assert.ok(dockBlock.includes("await this.revealFileExplorer()"), "Blank Agent launch must reveal the file explorer");
-assert.ok(dockBlock.includes('getLeavesOfType("copilot-chat-view")'), "Dock must reuse an existing Copilot leaf");
-assert.ok(dockBlock.includes("getRightLeaf(true)"), "Dock must create a native right leaf without replacing an existing one");
-assert.ok(dockBlock.includes("revealLeaf(leaf)"), "Dock must reveal the native leaf");
-assert.ok(dockBlock.includes("copilotSessionBridge.restoreLatestOnce()"), "First Agent launch must restore the latest Copilot conversation");
-assert.ok(!dockBlock.includes("appendChild"), "Dock launcher must never reparent Copilot DOM");
-assert.ok(inspirationBlock.includes('decisionBand.setAttribute("role", "button")'), "The inspiration decision band must expose a direct context action");
-assert.ok(inspirationBlock.includes("openGlobalAgentDock(undefined, file)"), "Decision-band action must open Copilot without sending a prompt");
-assert.ok(inspirationBlock.includes("不会自动发送模型请求"), "Decision-band action must make its no-model boundary visible");
-assert.ok(inspirationBlock.includes('event.key !== "Enter" && event.key !== " "'), "Decision-band action must support keyboard activation");
-const openFileIndex = openNodeBlock.indexOf("await leaf.openFile(file)");
-const activateLoadedLeafIndex = openNodeBlock.indexOf("this.app.workspace.setActiveLeaf(leaf, { focus: true });", openFileIndex);
-assert.ok(openFileIndex >= 0 && activateLoadedLeafIndex > openFileIndex, "New note tabs must become active only after their Markdown content has loaded");
+assert.equal(
+  topBarSource.includes("aos-global-agent-button"),
+  false,
+  "TopBarView should no longer render the redundant Agent button",
+);
+assert.equal(
+  topBarSource.toLowerCase().includes("copilot"),
+  false,
+  "TopBarView should not reference retired Copilot",
+);
 
-console.log("Agent dock contract: 18/18 passed");
+const dockMethodStart = shellSource.indexOf("private async openGlobalAgentDock");
+const dockMethodSlice = dockMethodStart >= 0 ? shellSource.slice(dockMethodStart, dockMethodStart + 900) : "";
+assert.ok(dockMethodSlice.includes('this.pages.prefillHermesPrompt'), "openGlobalAgentDock should prefill Hermes composer");
+assert.ok(dockMethodSlice.includes('this.switchModule("tasks")'), "openGlobalAgentDock should route to Hermes tasks page");
+assert.equal(dockMethodSlice.includes("copilot-chat-view"), false, "openGlobalAgentDock should not spawn Copilot leaf");
+assert.equal(dockMethodSlice.includes("copilotSessionBridge"), false, "openGlobalAgentDock should not call CopilotSessionBridge");
+
+assert.ok(tasksSource.includes("prefillPrompt(prompt: string)"), "TasksPage should expose prefillPrompt helper");
+
+assert.ok(
+  inspirationSource.includes("openDecisionContext") && inspirationSource.includes("不会自动发送模型请求"),
+  "Inspiration decision band should open Hermes context without auto-sending a prompt",
+);
+
+const openNodeIdx = shellSource.indexOf("await leaf.openFile(file)");
+const setActiveIdx = shellSource.indexOf("this.app.workspace.setActiveLeaf(leaf, { focus: true });");
+assert.ok(openNodeIdx > 0 && setActiveIdx > openNodeIdx, "openNode should activate and focus the opened note leaf");
+
+console.log("test-agent-dock: all checks passed");

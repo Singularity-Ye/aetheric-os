@@ -536,7 +536,6 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
       selectWorkspace: workspaceId => this.selectWorkspace(workspaceId),
       selectFolder: folderPath => this.selectFolder(folderPath),
       selectNode: node => this.selectNode(node),
-      openGlobalAgentDock: () => this.openGlobalAgentDock(),
       executeSearchQuery: query => {
         this.switchModule("navigation");
         this.plugin.store.patch({ searchQuery: query }, false);
@@ -1029,51 +1028,15 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
 
   private async openGlobalAgentDock(prompt?: string, nodeOverride?: KnowledgeNodeViewModel | null): Promise<boolean> {
     const node = nodeOverride === undefined ? this.selectedNode : nodeOverride;
-    if (node) {
-      await this.openNode(node);
-    } else {
-      await this.openBlankNativePage();
-      await this.revealFileExplorer();
+    const finalPrompt = prompt?.trim()
+      || (node ? `请读取笔记 [[${node.path}]]，结合当前工作域上下文协助分析与沉淀：\n` : "");
+    if (finalPrompt) {
+      this.pages.prefillHermesPrompt(finalPrompt);
     }
-
-    if (!CompatAdapter.isCopilotAvailable(this.app)) {
-      new Notice("Copilot 尚未启用，无法打开蛤蟆祥对话侧栏。");
-      return false;
-    }
-    try {
-      let leaf: any = this.app.workspace.getLeavesOfType("copilot-chat-view")[0] ?? null;
-      if (!leaf) {
-        leaf = this.app.workspace.getRightLeaf(true);
-        if (!leaf) throw new Error("Right sidebar leaf unavailable");
-        await leaf.setViewState({ type: "copilot-chat-view", active: true });
-      }
-      if (leaf.view?.getViewType?.() !== "copilot-chat-view") {
-        await leaf.setViewState({ type: "copilot-chat-view", active: true });
-      }
-      await this.app.workspace.revealLeaf(leaf);
-      const restored = await this.plugin.copilotSessionBridge.restoreLatestOnce();
-      if (prompt) await new Promise(resolve => window.setTimeout(resolve, 80));
-      const sent = prompt
-        ? await this.plugin.copilotSessionBridge.sendPrompt(prompt, node?.path)
-        : false;
-      const target = node ? node.path : "空白原生页";
-      this.plugin.logBus.append("info", "agent.dock", `已打开${target}并唤出右侧蛤蟆祥`);
-      if (!prompt) {
-        new Notice(
-          restored
-            ? "已打开蛤蟆祥并恢复上一次 Copilot 对话。"
-            : node
-            ? "已打开对应笔记并唤出蛤蟆祥；需要全文时请在右侧点击 Add context。"
-            : "当前未选中笔记：已打开空白页、文件目录与蛤蟆祥。",
-          5000,
-        );
-      }
-      return sent;
-    } catch (error) {
-      console.warn("Failed to reveal Copilot agent dock", error);
-      new Notice("无法打开 Copilot 对话侧栏；请确认插件已启用后重试。");
-      return false;
-    }
+    this.switchModule("tasks");
+    const target = node ? node.path : "工作台";
+    this.plugin.logBus.append("info", "agent.dock", `已转入 Hermes 作战室并预填指令（${target}）`);
+    return Boolean(finalPrompt);
   }
 
   private async refreshIntelligence(): Promise<void> {

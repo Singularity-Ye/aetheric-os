@@ -341,7 +341,6 @@
 .aos-system-status { display: flex; align-items: center; gap: 7px; white-space: nowrap; color: var(--aos-ink-muted); font-size: 11px; flex-shrink: 0; }
 .aos-status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--aos-green); box-shadow: 0 0 0 4px rgba(46, 155, 101, .1); }
 .aos-topbar-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-shrink: 0; margin-left: auto; }
-.aos-global-agent-button { display: inline-flex; align-items: center; gap: 7px; }
 .aos-topbar-button-icon { width: 16px; height: 16px; display: inline-flex; align-items: center; justify-content: center; opacity: .84; }
 .aos-topbar-button-icon svg { width: 16px; height: 16px; stroke-width: 2.05; }
 .aos-icon-button,
@@ -432,10 +431,6 @@ button.aos-topbar-button:hover {
 }
 button.aos-topbar-button:active {
   transform: translateY(0) scale(0.97);
-}
-.aos-global-agent-button {
-  border-color: color-mix(in srgb, var(--aos-gold) 72%, var(--aos-border)) !important;
-  background: linear-gradient(145deg, color-mix(in srgb, var(--aos-gold-soft) 18%, var(--aos-paper)), var(--aos-surface)) !important;
 }
 .aos-topbar-button.is-applied {
   color: var(--aos-ink-muted) !important;

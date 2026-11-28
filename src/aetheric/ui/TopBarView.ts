@@ -19,14 +19,12 @@ export interface TopBarViewContext {
   selectWorkspace: (workspaceId: string) => void;
   selectFolder: (folderPath: string) => void;
   selectNode: (node: KnowledgeNodeViewModel) => void;
-  openGlobalAgentDock: () => Promise<boolean>;
   executeSearchQuery: (query: string) => void;
 }
 
 /**
  * TopBarView renders the workbench header: brand identity, workspace switcher,
- * quick command/search palette, system index badge, global Agent dock button,
- * and native Obsidian chrome toggle.
+ * quick command/search palette, system index badge, and native Obsidian chrome toggle.
  */
 export class TopBarView {
   private indexStatusEl!: HTMLSpanElement;
@@ -81,18 +79,6 @@ export class TopBarView {
     this.indexStatusEl = status.createSpan({ cls: "aos-index-status" });
 
     const actions = topbar.createDiv({ cls: "aos-topbar-actions" });
-    const agentButton = actions.createEl("button", {
-      cls: "aos-topbar-button aos-global-agent-button",
-      attr: {
-        type: "button",
-        "aria-label": "打开全局蛤蟆祥 Agent",
-        title: "打开当前选中笔记与 Copilot；未选中笔记时打开空白页和文件目录",
-      },
-    });
-    const agentIcon = agentButton.createSpan({ cls: "aos-topbar-button-icon" });
-    setIcon(agentIcon, "bot");
-    agentButton.createSpan({ cls: "aos-topbar-button-label", text: "Agent" });
-    agentButton.addEventListener("click", () => void this.ctx.openGlobalAgentDock());
 
     const nativeButton = actions.createEl("button", {
       cls: "aos-topbar-button",

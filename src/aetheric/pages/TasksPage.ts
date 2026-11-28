@@ -48,6 +48,17 @@ export class TasksPage {
 
   constructor(private context: TasksPageContext) {}
 
+  /** Prefill the Hermes composer without triggering an unsolicited model call. */
+  prefillPrompt(prompt: string): void {
+    this.pendingPromptPrefill = prompt;
+    this.activeTab = "sessions";
+    if (this.composerInputEl?.isConnected) {
+      this.composerInputEl.value = prompt;
+      this.composerInputEl.focus();
+      this.pendingPromptPrefill = null;
+    }
+  }
+
   async mount(parent: HTMLElement): Promise<void> {
     if (this.containerEl && this.containerEl.parentElement === parent) {
       this.render();

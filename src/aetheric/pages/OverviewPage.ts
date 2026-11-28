@@ -552,7 +552,7 @@ export class OverviewPage {
           return button;
         };
 
-        action("AI研产", "sparkles", "让 Copilot / Hermes 围绕当前目标研究并交付草案；不会自动落库", () => this.runLifeGoalResearch(todo));
+        action("AI研产", "sparkles", "让 Hermes 围绕当前目标研究并交付草案；不会自动落库", () => this.runLifeGoalResearch(todo));
         if (todo.source_note?.path) {
           action("查看来源", "file-text", "打开关联的来源灵感笔记；不会切换左侧灵感轨", () => this.ctx.openFileByPath(todo.source_note!.path));
         }
@@ -1011,12 +1011,12 @@ export class OverviewPage {
     ].join("\n");
 
     void this.ctx.openGlobalAgentDock(prompt, null)
-      .then(sent => {
-        new Notice(sent
-          ? `已将「${item.title}」交付 Copilot 研产；产物先留在对话中，待你确认后再落库。`
-          : "已打开 Copilot；请确认它已启用后再进行研产。");
+      .then(prefilled => {
+        new Notice(prefilled
+          ? `已将「${item.title}」指令预填到 Hermes 作战室，确认后直接发送即可。`
+          : "已切换到 Hermes 作战室。");
       })
-      .catch(error => new Notice(`打开研产对话失败：${error instanceof Error ? error.message : String(error)}`));
+      .catch(error => new Notice(`打开 Hermes 作战室失败：${error instanceof Error ? error.message : String(error)}`));
   }
 
   private async loadLifeInspirations(): Promise<Array<{ completed: boolean; text: string; path: string }>> {

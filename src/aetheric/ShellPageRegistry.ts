@@ -111,6 +111,7 @@ export class ShellPageRegistry {
   public contextPaneView: ContextPaneView | null = null;
   public studyProgressService: StudyProgressService | null = null;
   public questionBankService: QuestionBankService | null = null;
+  private pendingHermesPrompt: string | null = null;
 
   constructor(private host: ShellPageHost) {}
 
@@ -371,6 +372,15 @@ export class ShellPageRegistry {
     this.collectionPage.mount();
   }
 
+  prefillHermesPrompt(prompt: string): void {
+    if (this.tasksPage) {
+      this.tasksPage.prefillPrompt(prompt);
+      this.pendingHermesPrompt = null;
+    } else {
+      this.pendingHermesPrompt = prompt;
+    }
+  }
+
   renderTasks(): void {
     if (!this.tasksPage) {
       this.tasksPage = new TasksPage({
@@ -379,6 +389,10 @@ export class ShellPageRegistry {
         renderTaskList: (parent, tasks, mini) => this.host.renderTaskList(parent, tasks, mini),
         renderArtifactList: (parent, artifacts) => this.host.renderArtifactList(parent, artifacts),
       });
+    }
+    if (this.pendingHermesPrompt) {
+      this.tasksPage.prefillPrompt(this.pendingHermesPrompt);
+      this.pendingHermesPrompt = null;
     }
     this.tasksPage.mount(this.host.getModuleSlotEl?.("tasks") ?? this.host.getMainPaneEl());
   }

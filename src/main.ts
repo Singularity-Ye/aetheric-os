@@ -5,7 +5,6 @@ import { LogBus } from "./aetheric/LogBus";
 import { NativeUiService } from "./aetheric/NativeUiService";
 import { LayoutCoordinator } from "./aetheric/LayoutCoordinator";
 import { PlanLedgerService } from "./aetheric/PlanLedgerService";
-import { CopilotSessionBridge } from "./aetheric/CopilotSessionBridge";
 import { VaultIndexService } from "./aetheric/VaultIndexService";
 import { HamasxiangAdapter } from "./aetheric/HamasxiangAdapter";
 import { CompatAdapter } from "./aetheric/CompatAdapter";
@@ -52,7 +51,6 @@ export default class ScriptoriumPlugin extends Plugin {
   nativeUi = new NativeUiService();
   layoutCoordinator!: LayoutCoordinator;
   planLedger!: PlanLedgerService;
-  copilotSessionBridge!: CopilotSessionBridge;
   navigationHistory!: NavigationHistoryService;
   indexService!: VaultIndexService;
   hamasxiangAdapter!: HamasxiangAdapter;
@@ -120,8 +118,6 @@ export default class ScriptoriumPlugin extends Plugin {
     this.registerEvent(this.app.vault.on("rename", () => this.pathResolver.invalidateCache()));
     this.layoutCoordinator = new LayoutCoordinator(this.app, this.nativeUi);
     this.planLedger = new PlanLedgerService(this.app);
-    this.copilotSessionBridge = new CopilotSessionBridge(this.app, this.logBus);
-    this.copilotSessionBridge.start();
     this.store = new AethericStore(this.settings.shellState, state => {
       this.settings.shellState = state;
       this.scheduleSave();
@@ -376,7 +372,6 @@ export default class ScriptoriumPlugin extends Plugin {
     this.navigationHistory?.destroy();
     this.imageGovernance?.stop();
     this.layoutCoordinator?.restore();
-    this.copilotSessionBridge?.stop();
     if (this.analyticsService) {
       this.analyticsService.destroy();
     }
