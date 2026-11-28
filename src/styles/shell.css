@@ -626,7 +626,6 @@ button.aos-chat-send-btn:active {
 .aos-page-heading { display: flex; justify-content: space-between; align-items: end; margin-bottom: 15px; }
 .aos-page-title { font-size: 19px; line-height: 1.2; font-weight: 800; color: var(--aos-ink); }
 .aos-page-subtitle, .aos-panel-note { margin-top: 5px; font-size: 11px; line-height: 1.55; color: var(--aos-ink-muted); }
-.aos-planned-page { display: grid; place-content: center; text-align: center; gap: 12px; }
 
 .aos-metric-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(115px, 1fr)); gap: 10px; margin-bottom: 12px; }
 .aos-metric-card,

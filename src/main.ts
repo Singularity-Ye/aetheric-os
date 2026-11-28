@@ -311,7 +311,6 @@ export default class ScriptoriumPlugin extends Plugin {
         const activeElement = document.activeElement;
         if (activeElement instanceof HTMLElement && (
           activeElement.matches("input, textarea, [contenteditable='true']")
-          || activeElement.closest(".aos-claudian-embed")
         )) return false;
 
         const view = this.app.workspace.getLeavesOfType(AETHERIC_SHELL_VIEW)

@@ -516,27 +516,9 @@ export class ShellPageRegistry {
     else if (module === "intelligence") this.renderIntelligence();
     else if (module === "inspiration") this.getInspirationPage().mount(slot);
     else if (module === "logs") this.renderLogsPage();
-    else this.renderPlannedModule(module, slot);
+    else slot.empty();
 
     slotManager.markMounted(module);
     if (!forceRefresh) slotManager.restoreScroll(mainPane, module);
-  }
-
-  private renderPlannedModule(module: AethericModule, slot: HTMLDivElement): void {
-    const meta: Record<string, [string, string]> = {
-      collection: ["采集 · Ingest Engine", "通过标准 Daemon REST 接口执行多平台内容摄取与维护。"],
-      tasks: ["任务 Tasks", "统一消费 Daemon 的真实任务快照；未提供的审批状态保持为空。"],
-      intelligence: ["情报 Intelligence", "读取 X Watch 与情报雷达的真实分类结果。"],
-      inspiration: ["灵感 Inspiration", "读取微信想法收件箱中的真实灵感笔记。"],
-      knowledge: ["工作台图谱 Aetheric Graph", "以当前工作域节点为主镜头的关系图谱；收件箱地图作为独立镜头。"],
-      study: ["研学 Study", "个人研学与错题盲刷工作台。"],
-      overview: ["总览", ""], navigation: ["导航", ""], logs: ["日志", ""],
-    };
-    const [title, detail] = meta[module] ?? [module, ""];
-    slot.empty();
-    const page = slot.createDiv({ cls: "aos-page aos-planned-page" });
-    page.createDiv({ cls: "aos-page-title", text: title });
-    AosUI.emptyState(page, detail);
-    page.createDiv({ cls: "aos-action-row" });
   }
 }

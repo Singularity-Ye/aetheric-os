@@ -78,13 +78,9 @@ export class ContextPaneView {
     else header.createDiv({ cls: "aos-context-path", text: "选择知识节点后显示真实上下文" });
 
     let currentTab = this.context.getContextTab();
-    if (!(["overview", "outline", "relations", "preview"] as string[]).includes(currentTab)) {
+    if (currentTab !== "overview" && currentTab !== "outline" && currentTab !== "relations") {
       currentTab = "overview";
       this.context.setContextTab("overview");
-    }
-    if (currentTab === "preview") {
-      currentTab = "outline";
-      this.context.setContextTab("outline");
     }
 
     const tabs = container.createDiv({ cls: "aos-context-tabs" });

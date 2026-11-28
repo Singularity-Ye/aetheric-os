@@ -27,7 +27,7 @@ export class WorkspaceShortcutModal extends Modal {
     contentEl.createEl("h2", { text: "工作台快捷键" });
     contentEl.createDiv({
       cls: "aos-workspace-shortcut-note",
-      text: "Alt + QWE / ASD / ZXC 切换模块；图谱内使用 A/D 与 Q/W/E/R。点击键位即可改键，鼠标侧键继续负责前进/后退。",
+      text: "Alt + QWE / ASD / ZXC 与 Alt+R 快速切换模块；点击键位即可改键，鼠标侧键（与 Alt+←/→）负责历史前进/后退。",
     });
 
     let draft: WorkspaceShortcutSettings = normalizeWorkspaceShortcuts(this.plugin.settings.workspaceShortcuts);

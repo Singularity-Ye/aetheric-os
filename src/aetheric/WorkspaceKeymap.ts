@@ -10,29 +10,21 @@ export type WorkspaceShortcutId =
   | "module.intelligence"
   | "module.knowledge"
   | "module.logs"
-  | "module.study"
-  | "graph.map"
-  | "graph.relation"
-  | "graph.depth.workspace"
-  | "graph.depth.section"
-  | "graph.depth.folder"
-  | "graph.depth.note"
-  | "graph.depth.previous"
-  | "graph.depth.next";
+  | "module.study";
 
 export type WorkspaceShortcutSettings = Record<WorkspaceShortcutId, string>;
 
 export interface WorkspaceShortcutDefinition {
   id: WorkspaceShortcutId;
-  group: "模块切换" | "目录地图";
+  group: "模块切换";
   label: string;
   description: string;
 }
 
 /**
- * A left-hand 3 × 3 command grid for global module routing, plus unmodified keys for
- * the active graph surface.  Module shortcuts stay stable when the visual rail
- * is reordered, which is essential for muscle memory and template reuse.
+ * A left-hand 3 × 3+1 command grid for global module routing.
+ * Module shortcuts stay stable when the visual rail is reordered,
+ * which is essential for muscle memory and template reuse.
  */
 export const DEFAULT_WORKSPACE_SHORTCUTS: WorkspaceShortcutSettings = Object.freeze({
   "module.overview": "Alt+Q",
@@ -45,14 +37,6 @@ export const DEFAULT_WORKSPACE_SHORTCUTS: WorkspaceShortcutSettings = Object.fre
   "module.knowledge": "Alt+X",
   "module.logs": "Alt+C",
   "module.study": "Alt+R",
-  "graph.map": "A",
-  "graph.relation": "D",
-  "graph.depth.workspace": "Q",
-  "graph.depth.section": "W",
-  "graph.depth.folder": "E",
-  "graph.depth.note": "R",
-  "graph.depth.previous": "[",
-  "graph.depth.next": "]",
 });
 
 /**
@@ -71,14 +55,6 @@ export const LEGACY_WORKSPACE_SHORTCUTS_V1: WorkspaceShortcutSettings = Object.f
   "module.knowledge": "Ctrl+Alt+F",
   "module.logs": "Ctrl+Alt+G",
   "module.study": "Ctrl+Alt+V",
-  "graph.map": "A",
-  "graph.relation": "D",
-  "graph.depth.workspace": "Q",
-  "graph.depth.section": "W",
-  "graph.depth.folder": "E",
-  "graph.depth.note": "R",
-  "graph.depth.previous": "[",
-  "graph.depth.next": "]",
 });
 
 /** Defaults from schema v5, before the workbench moved to one modifier. */
@@ -93,14 +69,6 @@ export const LEGACY_WORKSPACE_SHORTCUTS_V2: WorkspaceShortcutSettings = Object.f
   "module.knowledge": "Ctrl+Alt+X",
   "module.logs": "Ctrl+Alt+C",
   "module.study": "Ctrl+Alt+V",
-  "graph.map": "A",
-  "graph.relation": "D",
-  "graph.depth.workspace": "Q",
-  "graph.depth.section": "W",
-  "graph.depth.folder": "E",
-  "graph.depth.note": "R",
-  "graph.depth.previous": "[",
-  "graph.depth.next": "]",
 });
 
 export function migrateLegacyWorkspaceShortcuts(
@@ -142,16 +110,8 @@ export const WORKSPACE_SHORTCUT_DEFINITIONS: readonly WorkspaceShortcutDefinitio
   { id: "module.tasks", group: "模块切换", label: "任务", description: "全局切换到任务账本" },
   { id: "module.intelligence", group: "模块切换", label: "情报", description: "全局切换到情报站" },
   { id: "module.inspiration", group: "模块切换", label: "灵感", description: "全局切换到灵感轨" },
-  { id: "module.knowledge", group: "模块切换", label: "图谱", description: "全局切换到目录地图" },
+  { id: "module.knowledge", group: "模块切换", label: "图谱", description: "全局切换到知识图谱" },
   { id: "module.logs", group: "模块切换", label: "日志", description: "全局切换到运行日志" },
-  { id: "graph.map", group: "目录地图", label: "方块地图", description: "图谱模块内切回固定目录地块" },
-  { id: "graph.relation", group: "目录地图", label: "关系探索", description: "图谱模块内切到多层关系视图" },
-  { id: "graph.depth.workspace", group: "目录地图", label: "工作域深度", description: "悬停地块时，以该地块上下文切到工作域" },
-  { id: "graph.depth.section", group: "目录地图", label: "分区深度", description: "悬停地块时，以该地块上下文切到分区" },
-  { id: "graph.depth.folder", group: "目录地图", label: "子目录深度", description: "悬停地块时，以该地块上下文切到子目录" },
-  { id: "graph.depth.note", group: "目录地图", label: "笔记深度", description: "悬停地块时，以该地块上下文切到笔记" },
-  { id: "graph.depth.previous", group: "目录地图", label: "上一层", description: "不依赖悬停，逐层返回" },
-  { id: "graph.depth.next", group: "目录地图", label: "下一层", description: "不依赖悬停，逐层深入" },
 ]);
 
 export function normalizeWorkspaceShortcuts(raw?: Partial<WorkspaceShortcutSettings> | null): WorkspaceShortcutSettings {

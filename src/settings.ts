@@ -235,7 +235,7 @@ export function mergeSettings(raw: Partial<ScriptoriumSettings> | null | undefin
   const shellState = {
     ...structuredClone(DEFAULT_SHELL_STATE),
     ...rawShell,
-    selectedWorkspaceId: rawShell?.selectedWorkspaceId === "erliu-novelist" ? "hamaxiang" : (rawShell?.selectedWorkspaceId ?? DEFAULT_SHELL_STATE.selectedWorkspaceId),
+    selectedWorkspaceId: rawShell?.selectedWorkspaceId ?? DEFAULT_SHELL_STATE.selectedWorkspaceId,
     moduleLayout: normalizeModuleLayout(raw?.shellState?.moduleLayout),
     logDock: {
       ...structuredClone(DEFAULT_SHELL_STATE.logDock),
@@ -265,7 +265,7 @@ export function mergeSettings(raw: Partial<ScriptoriumSettings> | null | undefin
     ...structuredClone(DEFAULT_SETTINGS),
     ...(raw ?? {}),
     workspaces: (() => {
-      const list = [...(raw?.workspaces ?? [])].filter(ws => ws.id !== "erliu-novelist");
+      const list = [...(raw?.workspaces ?? [])];
       for (const defaultWs of DEFAULT_WORKSPACES) {
         const idx = list.findIndex(ws => ws.id === defaultWs.id);
         if (idx >= 0) {

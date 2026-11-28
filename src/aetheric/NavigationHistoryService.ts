@@ -16,12 +16,7 @@ export interface AethericShellHistorySnapshot {
   contextTab: string;
   /** Optional graph lens state; older snapshots remain valid. */
   graphScope?: string;
-  graphDepth?: number;
-  graphFocus?: string;
   graphFolderPath?: string;
-  graphDetail?: string;
-  knowledgeLens?: string;
-  graphRelationBudget?: number;
   /** Optional study internal navigation snapshot for mouse X1/X2 back/forward. */
   studySession?: StudySessionState;
 }
@@ -50,7 +45,6 @@ export class NavigationHistoryService {
   private readonly onPointerDown = (event: MouseEvent): void => {
     const direction = event.button === 3 ? -1 : event.button === 4 ? 1 : 0;
     if (!direction || !this.isEligibleSurface()) return;
-    if (event.target instanceof Element && event.target.closest(".aos-claudian-embed")) return;
 
     // X1/X2 are the standard Windows mouse back/forward buttons. Capture the
     // event before Obsidian/Electron turns it into an unrelated browser action.
@@ -179,12 +173,7 @@ export class NavigationHistoryService {
       && left.snapshot.selectedFilePath === right.snapshot.selectedFilePath
       && left.snapshot.contextTab === right.snapshot.contextTab
       && left.snapshot.graphScope === right.snapshot.graphScope
-      && left.snapshot.graphDepth === right.snapshot.graphDepth
-      && left.snapshot.graphFocus === right.snapshot.graphFocus
       && left.snapshot.graphFolderPath === right.snapshot.graphFolderPath
-      && left.snapshot.graphDetail === right.snapshot.graphDetail
-      && left.snapshot.knowledgeLens === right.snapshot.knowledgeLens
-      && left.snapshot.graphRelationBudget === right.snapshot.graphRelationBudget
       && this.sameStudySession(left.snapshot.studySession, right.snapshot.studySession);
   }
 

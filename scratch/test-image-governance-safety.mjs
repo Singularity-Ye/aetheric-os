@@ -668,11 +668,11 @@ try {
     };
     const harness = makeHarness({ assetRegistry: registry });
     const source = new MockTFile(
-      "02_projects/novelist/91_assets/vnext-world-lab-desktop.png",
+      "02_projects/sample-app/91_assets/vnext-world-lab-desktop.png",
       8,
       10,
     );
-    const note = new MockTFile("02_projects/novelist/06_notes/design.md", 64, 1);
+    const note = new MockTFile("02_projects/sample-app/06_notes/design.md", 64, 1);
     harness.files.set(source.path, source);
     harness.files.set(note.path, note);
     harness.binary.set(source.path, bytes([1, 2, 3, 4, 5, 6, 7, 8]));

@@ -55,7 +55,7 @@ export const AETHERIC_SHELL_VIEW = "aetheric-os-shell-view";
 // host; otherwise every low-level event restarts a settled simulation.
 const KNOWLEDGE_GRAPH_REFRESH_DEBOUNCE_MS = 180;
 
-export type ContextTab = "overview" | "outline" | "relations" | "preview";
+export type ContextTab = "overview" | "outline" | "relations";
 
 export class AethericShellView extends ItemView implements AethericShellHistoryHost {
   private root!: HTMLDivElement;
@@ -440,8 +440,8 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
 
   restoreNavigationSnapshot(snapshot: AethericShellHistorySnapshot): void {
     const activeModule = snapshot.activeModule as AethericModule;
-    const contextTab = snapshot.contextTab as ContextTab;
-    this.contextTab = contextTab === "preview" ? "outline" : contextTab;
+    const rawContextTab = snapshot.contextTab as string;
+    this.contextTab = (rawContextTab === "outline" || rawContextTab === "relations") ? rawContextTab : "overview";
     if (["current-file", "current-folder", "current-workspace", "current-tag", "vault"].includes(snapshot.graphScope ?? "")) {
       this.graphScope = snapshot.graphScope as GraphScope;
     }
@@ -721,7 +721,7 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     const target = event.target;
     if (target instanceof HTMLElement && (
       target.matches("input, textarea, select, [contenteditable='true']")
-      || target.closest(".aos-claudian-embed, .modal-container, .modal")
+      || target.closest(".modal-container, .modal")
     )) return;
     const shortcuts = normalizeWorkspaceShortcuts(this.plugin.settings.workspaceShortcuts);
     const activeModule = this.plugin.store.getSnapshot().activeModule;
