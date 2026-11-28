@@ -77,10 +77,40 @@ export class SchedulePage {
     document.querySelectorAll<HTMLElement>(".aos-schedule-time-card.is-overlay").forEach((element: HTMLElement) => element.remove());
   }
 
-  clearScheduleInteractionOverlays(): void {
+  public clearScheduleInteractionOverlays(): void {
     this.activeGestureCleanup?.();
     this.activeGestureCleanup = null;
     SchedulePage.clearInteractionOverlays();
+  }
+
+  public handleKeydown(event: KeyboardEvent): boolean {
+    if (this.context.plugin.store.getSnapshot().activeModule !== "schedule") return false;
+    if (event.altKey || event.ctrlKey || event.metaKey) return false;
+    const target = event.target instanceof HTMLElement ? event.target : null;
+    const onCard = Boolean(target?.closest(".aos-schedule-time-card"));
+
+    if (event.key === "Escape" && this.scheduleDetailOpen) {
+      this.scheduleDetailOpen = false;
+      void this.renderSchedule();
+      return true;
+    }
+    if (event.key === "[" || event.key === "]" || (!onCard && (event.key === "ArrowLeft" || event.key === "ArrowRight"))) {
+      const stepDays = this.timelineViewMode === "day" ? 1 : 7;
+      const delta = event.key === "[" || event.key === "ArrowLeft" ? -stepDays : stepDays;
+      const anchor = this.focusedDate ?? formatLocalDate(new Date());
+      this.focusedDate = addDaysToIsoDate(anchor, delta);
+      void this.renderSchedule();
+      return true;
+    }
+    return false;
+  }
+
+  private focusSelectedScheduleCard(itemId: string): void {
+    window.requestAnimationFrame(() => {
+      const nextCard = Array.from(this.context.mainPane.querySelectorAll<HTMLElement>(".aos-schedule-time-card"))
+        .find(candidate => candidate.dataset.scheduleItemId === itemId);
+      nextCard?.focus({ preventScroll: true });
+    });
   }
 
   planExecutorLabel(item: PlanItem): string {
@@ -411,6 +441,12 @@ export class SchedulePage {
     const render = async (seed?: PlanTodaySnapshot): Promise<void> => {
       const snapshot = seed ?? await this.context.plugin.planLedger.refreshTodaySnapshot();
       if (!isCurrentSchedule()) return;
+      shell.classList.toggle("has-detail", this.scheduleDetailOpen);
+      detail.classList.toggle("is-open", this.scheduleDetailOpen);
+      const toggleIcon = detailToggle.querySelector<HTMLElement>(".aos-schedule-button-icon");
+      const toggleLabel = detailToggle.querySelector<HTMLElement>(".aos-schedule-button-label");
+      if (toggleIcon) setIcon(toggleIcon, this.scheduleDetailOpen ? "panel-right-close" : "panel-right-open");
+      if (toggleLabel) toggleLabel.textContent = this.scheduleDetailOpen ? "收起详情" : "详情";
       const activeFocusDate = this.focusedDate ?? snapshot.date;
       const weekDates = getWeekDates(activeFocusDate);
       const visibleDates = this.timelineViewMode === "day" ? [activeFocusDate] : weekDates;
@@ -614,7 +650,7 @@ export class SchedulePage {
 
       const shortcuts = this.context.plugin.settings.scheduleShortcuts ?? DEFAULT_SCHEDULE_SHORTCUTS;
       const keyboardHint = canvasHeader.createDiv({ cls: "aos-schedule-keyboard-hint" });
-      keyboardHint.createSpan({ text: `快捷键：${formatShortcut(shortcuts.moveDayPrevious)}/${formatShortcut(shortcuts.moveDayNext)} 日期 · ${formatShortcut(shortcuts.moveTimeEarlier)}/${formatShortcut(shortcuts.moveTimeLater)} 时间 · ${formatShortcut(shortcuts.resizeShorter)}/${formatShortcut(shortcuts.resizeLonger)} 时长 · ${formatShortcut(shortcuts.openDetails)} 详情 · ${formatShortcut(shortcuts.toggleDone)} 完成` });
+      keyboardHint.createSpan({ text: `视图 ←/→ 或 [ ] 切日/周 · 选中卡片 ${formatShortcut(shortcuts.moveDayPrevious)}/${formatShortcut(shortcuts.moveDayNext)} 改日 · ${formatShortcut(shortcuts.moveTimeEarlier)}/${formatShortcut(shortcuts.moveTimeLater)} 改时 · ${formatShortcut(shortcuts.resizeShorter)}/${formatShortcut(shortcuts.resizeLonger)} 时长 · ${formatShortcut(shortcuts.openDetails)} 详情 · ${formatShortcut(shortcuts.toggleDone)} 完成` });
       const shortcutConfig = this.createScheduleButton(keyboardHint, "配置快捷键", "keyboard", "aos-schedule-shortcut-config", "查看说明并修改日程快捷键");
       shortcutConfig.addEventListener("click", event => {
         event.preventDefault();
@@ -771,32 +807,33 @@ export class SchedulePage {
           card.setAttribute("role", "button");
           card.setAttribute("aria-label", `${item.title || "未命名事项"}，${schedule.start} 到 ${schedule.end}。点击打开详情，拖动调整时间`);
           card.classList.toggle("is-selected", this.selectedScheduleItemId === item.item_id);
-          const cardTop = !isCompactCard || item.study_telemetry
-            ? card.createDiv({ cls: "aos-schedule-card-top" })
-            : null;
-          if (cardTop) {
-            const dragHandle = cardTop.createDiv({ cls: "aos-schedule-drag-handle", attr: { title: "点击看详情，按住拖动改时段", "aria-label": "拖动移动时间块" } });
-            setIcon(dragHandle, "grip-vertical");
-            if (item.study_telemetry?.subject || item.study_telemetry?.active_minutes !== undefined) {
-              const telemetryParts = [
-                item.study_telemetry.subject,
-                !isCompactCard && item.study_telemetry.turns !== undefined ? `${item.study_telemetry.turns}轮` : undefined,
-                item.study_telemetry.active_minutes !== undefined ? `净${item.study_telemetry.active_minutes}m` : undefined,
-              ].filter(Boolean);
-              if (telemetryParts.length > 0) {
-                cardTop.createSpan({ cls: "aos-schedule-study-pill", text: telemetryParts.join(" · ") });
-              }
-            }
-          }
+          const dragRail = card.createDiv({
+            cls: "aos-schedule-drag-rail",
+            attr: { title: "拖动改时段，或点击卡片查看详情", "aria-label": "左侧拖拽条" },
+          });
+          setIcon(dragRail, "grip-vertical");
           card.createDiv({ cls: "aos-schedule-time-card-title", text: item.title || "未命名事项" });
           const timeStageBadge = this.sourceStudyStageLabel(item);
-          const meta = card.createDiv({ cls: "aos-schedule-time-card-meta", text: `${schedule.start}-${schedule.end}${item.source_note ? " · 灵感挂接" : ""} · ${this.planExecutionMeta(item)}${timeStageBadge ? ` · ${timeStageBadge}` : ""}` });
+          const metaRow = card.createDiv({ cls: "aos-schedule-time-card-meta-row" });
+          const metaParts = [
+            `${schedule.start}-${schedule.end}`,
+            item.execution.mode === "agent" ? this.planExecutionMeta(item) : item.status === "done" && !item.study_telemetry ? "已完成" : null,
+            item.source_note && !item.study_telemetry ? "灵感挂接" : null,
+            timeStageBadge,
+          ].filter(Boolean);
+          const meta = metaRow.createDiv({ cls: "aos-schedule-time-card-meta", text: metaParts.join(" · ") });
+          if (item.study_telemetry?.subject || item.study_telemetry?.active_minutes !== undefined) {
+            const telemetryParts = [
+              item.study_telemetry.subject,
+              !isCompactCard && item.study_telemetry.turns !== undefined ? `${item.study_telemetry.turns}轮` : undefined,
+              item.study_telemetry.active_minutes !== undefined ? `净${item.study_telemetry.active_minutes}m` : undefined,
+            ].filter(Boolean);
+            if (telemetryParts.length > 0) {
+              metaRow.createSpan({ cls: "aos-schedule-study-pill", text: telemetryParts.join(" · ") });
+            }
+          }
           const cardActions = card.createDiv({ cls: "aos-schedule-time-card-actions" });
-          if (item.execution.mode === "manual") {
-            const doneButton = this.createScheduleButton(cardActions, item.status === "done" ? "恢复" : "完成", item.status === "done" ? "rotate-ccw" : "check", "aos-schedule-time-card-action", item.status === "done" ? "恢复计划" : "完成任务");
-            doneButton.addEventListener("pointerdown", event => event.stopPropagation());
-            doneButton.addEventListener("click", event => { event.preventDefault(); event.stopPropagation(); void this.togglePlanDone(item); });
-          } else {
+          if (item.execution.mode === "agent") {
             const agentAction = this.agentPlanAction(item);
             if (agentAction) {
               const actionButton = this.createScheduleButton(cardActions, agentAction.label, agentAction.icon, "aos-schedule-time-card-action", agentAction.title);
@@ -804,9 +841,15 @@ export class SchedulePage {
               actionButton.addEventListener("click", event => { event.preventDefault(); event.stopPropagation(); void this.runAgentPlanAction(item); });
             }
           }
-          const menuButton = this.createScheduleButton(cardActions, "", "more-horizontal", "aos-schedule-time-card-action", "更多操作");
+          const menuButton = this.createScheduleButton(cardActions, "", "more-horizontal", "aos-schedule-time-card-action is-quiet", "更多操作（或右键点击卡片）");
           menuButton.addEventListener("pointerdown", event => event.stopPropagation());
           menuButton.addEventListener("click", event => { event.preventDefault(); event.stopPropagation(); this.openScheduleCardMenu(item, event); });
+          card.addEventListener("contextmenu", event => {
+            event.preventDefault();
+            event.stopPropagation();
+            this.selectedScheduleItemId = item.item_id;
+            this.openScheduleCardMenu(item, event);
+          });
           const resizeHandle = card.createDiv({ cls: "aos-schedule-resize-handle", attr: { title: "上下拖动调整时长", "aria-label": "拖动调整时长" } });
           const widthHandle = this.timelineViewMode === "day"
             ? card.createDiv({ cls: "aos-schedule-width-handle", attr: { title: "水平拖动调整卡片宽度 (1/3 · 1/2 · 2/3 · 全宽)", "aria-label": "水平拖动调整卡片宽度" } })
@@ -1202,8 +1245,13 @@ export class SchedulePage {
     let nextStart = startMinutes;
     let nextEnd = endMinutes;
     if (axis === "day") {
-      const dayIndex = clampNumber(weekDates.indexOf(current.date), 0, weekDates.length - 1);
-      nextDate = weekDates[clampNumber(dayIndex + delta, 0, weekDates.length - 1)];
+      if (this.timelineViewMode === "day") {
+        nextDate = addDaysToIsoDate(current.date, delta);
+        this.focusedDate = nextDate;
+      } else {
+        const dayIndex = clampNumber(weekDates.indexOf(current.date), 0, weekDates.length - 1);
+        nextDate = weekDates[clampNumber(dayIndex + delta, 0, weekDates.length - 1)];
+      }
     } else if (axis === "time") {
       nextStart = clampNumber(snapMinutes(startMinutes + delta, SCHEDULE_STEP), SCHEDULE_DAY_START, SCHEDULE_DAY_END - duration);
       nextEnd = nextStart + duration;
@@ -1488,14 +1536,14 @@ export class SchedulePage {
             schedule: this.scheduleValue(nextDate, minutesToScheduleTime(nextStart), minutesToScheduleTime(nextEnd), persistedWidth),
           }).then(() => {
             this.schedulePreviewOverrides.delete(item.item_id);
-            return render();
+            return render().then(() => this.focusSelectedScheduleCard(item.item_id));
           }).catch((error: any) => {
             this.schedulePreviewOverrides.delete(item.item_id);
             new Notice(`保存排期失败：${error instanceof Error ? error.message : String(error)}`);
             void render();
           });
         } else {
-          void render();
+          void render().then(() => this.focusSelectedScheduleCard(item.item_id));
         }
       };
 

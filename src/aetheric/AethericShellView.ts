@@ -741,6 +741,10 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
       if (module !== activeModule) this.switchModule(module);
       return;
     }
+
+    if (activeModule === "schedule" && this.pages.schedulePage?.handleKeydown(event)) {
+      consume();
+    }
   }
 
   private async runXWatch(): Promise<void> {
