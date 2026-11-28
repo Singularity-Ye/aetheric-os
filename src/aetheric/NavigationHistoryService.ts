@@ -1,4 +1,5 @@
 import { App, EventRef, Notice, TFile, WorkspaceLeaf } from "obsidian";
+import type { StudySessionState } from "./StudyProgressPolicy";
 
 /**
  * A small, surface-agnostic history contract.
@@ -21,6 +22,8 @@ export interface AethericShellHistorySnapshot {
   graphDetail?: string;
   knowledgeLens?: string;
   graphRelationBudget?: number;
+  /** Optional study internal navigation snapshot for mouse X1/X2 back/forward. */
+  studySession?: StudySessionState;
 }
 
 export interface AethericShellHistoryHost {
@@ -181,7 +184,25 @@ export class NavigationHistoryService {
       && left.snapshot.graphFolderPath === right.snapshot.graphFolderPath
       && left.snapshot.graphDetail === right.snapshot.graphDetail
       && left.snapshot.knowledgeLens === right.snapshot.knowledgeLens
-      && left.snapshot.graphRelationBudget === right.snapshot.graphRelationBudget;
+      && left.snapshot.graphRelationBudget === right.snapshot.graphRelationBudget
+      && this.sameStudySession(left.snapshot.studySession, right.snapshot.studySession);
+  }
+
+  private sameStudySession(left?: StudySessionState, right?: StudySessionState): boolean {
+    if (!left && !right) return true;
+    if (!left || !right) return false;
+    return left.activeTab === right.activeTab
+      && left.questionBank.activeSubjectFile === right.questionBank.activeSubjectFile
+      && left.questionBank.selectedQuestionId === right.questionBank.selectedQuestionId
+      && left.questionBank.status === right.questionBank.status
+      && left.questionBank.chapter === right.questionBank.chapter
+      && left.questionBank.knowledgeTag === right.questionBank.knowledgeTag
+      && left.courseArchive.selectedSubjectDir === right.courseArchive.selectedSubjectDir
+      && left.courseArchive.seriesFilter === right.courseArchive.seriesFilter
+      && left.courseArchive.selectedNotePath === right.courseArchive.selectedNotePath
+      && left.errorRecall.mode === right.errorRecall.mode
+      && left.errorRecall.subjectFilter === right.errorRecall.subjectFilter
+      && left.errorRecall.currentCardPath === right.errorRecall.currentCardPath;
   }
 
   private async apply(entry: HistoryEntry): Promise<void> {

@@ -25,6 +25,7 @@ export interface QuestionBankViewOptions {
   pendingJump?: QuestionBankJumpTarget | null;
   canJumpToLecture?: boolean;
   onSessionChange?: (patch: Partial<StudyQuestionBankSessionState>, opts?: { immediate?: boolean }) => void;
+  onRecordHistory?: () => void;
   onOpenLectureForQuestion?: (question: QuestionItem) => void;
   onOpenNote?: (path: string, newTab?: boolean) => void;
   onStudyChanged?: () => void;
@@ -260,6 +261,7 @@ export class QuestionBankView {
     this.tagsExpanded = false;
     this.loading = true;
     this.persistSession(true);
+    this.options?.onRecordHistory?.();
     this.renderShell();
 
     this.subjectQuestions = await this.bankService.loadSubjectQuestions(entry, false);
@@ -556,6 +558,7 @@ export class QuestionBankView {
           if (this.selectedQuestionId === item.question_id) return;
           this.selectedQuestionId = item.question_id;
           this.persistSession(true);
+          this.options?.onRecordHistory?.();
           void this.renderFilteredSplit({ detailOnly: true });
         });
         row.addEventListener("keydown", e => {
@@ -669,6 +672,7 @@ export class QuestionBankView {
           const prev = filtered[(idx - 1 + filtered.length) % filtered.length];
           this.selectedQuestionId = prev.question_id;
           this.persistSession(true);
+          this.options?.onRecordHistory?.();
           void this.renderFilteredSplit({ detailOnly: true });
         },
       });
@@ -680,6 +684,7 @@ export class QuestionBankView {
           const next = filtered[(idx + 1) % filtered.length];
           this.selectedQuestionId = next.question_id;
           this.persistSession(true);
+          this.options?.onRecordHistory?.();
           void this.renderFilteredSplit({ detailOnly: true });
         },
       });

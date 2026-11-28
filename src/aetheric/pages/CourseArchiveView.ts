@@ -14,6 +14,7 @@ export interface CourseArchiveViewOptions {
   initialSession?: StudyCourseArchiveSessionState;
   pendingNotePath?: string;
   onSessionChange?: (patch: Partial<StudyCourseArchiveSessionState>, opts?: { immediate?: boolean }) => void;
+  onRecordHistory?: () => void;
   onPracticeLecture?: (entry: CourseLectureEntry) => void;
   onOpenNote?: (path: string, newTab?: boolean) => void;
 }
@@ -176,6 +177,7 @@ export class CourseArchiveView {
           this.listScrollTop = 0;
           this.readerScrollTop = 0;
           this.persistSession(true);
+          this.options.onRecordHistory?.();
           this.render();
         },
       });
@@ -266,6 +268,7 @@ export class CourseArchiveView {
         this.selectedNotePath = entry.path;
         this.readerScrollTop = 0;
         this.persistSession(true);
+        this.options.onRecordHistory?.();
         listEl.querySelectorAll<HTMLElement>(".aos-qbank-item-row").forEach(el => {
           el.classList.toggle("is-selected", el.dataset.lecturePath === entry.path);
         });
@@ -366,6 +369,7 @@ export class CourseArchiveView {
         this.selectedNotePath = nextEntry.path;
         this.readerScrollTop = 0;
         this.persistSession(true);
+        this.options.onRecordHistory?.();
         this.renderSplitContent();
       },
       onMiddleClickSibling: sib => {
@@ -379,6 +383,7 @@ export class CourseArchiveView {
           this.selectedNotePath = inArchive.path;
           this.readerScrollTop = 0;
           this.persistSession(true);
+          this.options.onRecordHistory?.();
           this.render();
           return;
         }

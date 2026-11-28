@@ -4,7 +4,7 @@ import {
   findQuestionBankTargetForLecture,
   type QuestionBankJumpTarget,
 } from "../CourseArchivePolicy";
-import type { ErrorCardSummary, StudyActiveTab } from "../StudyProgressPolicy";
+import type { ErrorCardSummary, StudyActiveTab, StudySessionState } from "../StudyProgressPolicy";
 import type { QuestionBankService } from "../services/QuestionBankService";
 import type { StudyProgressService } from "../services/StudyProgressService";
 import { AosUI } from "../ui/AosUI";
@@ -21,6 +21,7 @@ export interface StudyPageContext {
   selectFolderAndNavigate: (folderPath: string) => void;
   attachErrorCardToSchedule: (card: ErrorCardSummary, todayIso: string) => Promise<void>;
   onStudyChanged: () => void;
+  onRecordHistory?: () => void;
   onSwitchToSchedule: () => void;
 }
 
@@ -44,6 +45,15 @@ export class StudyPage {
     this.container = container;
     this.activeTab = this.ctx.studyProgressService.getStudySessionState().activeTab;
     this.render();
+  }
+
+  /** Restore StudyPage directly from a history snapshot (e.g. mouse X1/X2 back/forward). */
+  restoreFromSession(session: StudySessionState): void {
+    this.ctx.studyProgressService.updateStudySessionState(session, { immediate: true });
+    this.activeTab = session.activeTab;
+    if (this.container?.isConnected) {
+      this.render();
+    }
   }
 
   unmount(): void {
@@ -131,6 +141,7 @@ export class StudyPage {
         if (this.activeTab === tabId) return;
         this.activeTab = tabId;
         this.ctx.studyProgressService.updateStudySessionState({ activeTab: tabId }, { immediate: true });
+        this.ctx.onRecordHistory?.();
         this.render();
       },
     });
@@ -148,6 +159,7 @@ export class StudyPage {
         onSessionChange: patch => {
           this.ctx.studyProgressService.updateStudySessionState({ errorRecall: patch });
         },
+        onRecordHistory: () => this.ctx.onRecordHistory?.(),
         onOpenNote: (path, newTab) => this.ctx.openFileByPath(path, { newTab }),
         onAttachToSchedule: card => this.ctx.attachErrorCardToSchedule(card, todayIso),
         onChanged: () => {
@@ -170,6 +182,7 @@ export class StudyPage {
         onSessionChange: (patch, opts) => {
           this.ctx.studyProgressService.updateStudySessionState({ questionBank: patch }, opts);
         },
+        onRecordHistory: () => this.ctx.onRecordHistory?.(),
         onOpenLectureForQuestion: question => {
           const lectures = this.ctx.studyProgressService.listCourseArchiveEntries();
           const hit = findLectureForQuestion(question, lectures);
@@ -179,7 +192,20 @@ export class StudyPage {
           }
           this.pendingArchiveNotePath = hit.path;
           this.activeTab = "course_archive";
-          this.ctx.studyProgressService.updateStudySessionState({ activeTab: "course_archive" }, { immediate: true });
+          this.ctx.studyProgressService.updateStudySessionState(
+            {
+              activeTab: "course_archive",
+              courseArchive: {
+                selectedSubjectDir: hit.subjectDir,
+                seriesFilter: hit.seriesKind,
+                selectedNotePath: hit.path,
+                query: "",
+                readerScrollTop: 0,
+              },
+            },
+            { immediate: true },
+          );
+          this.ctx.onRecordHistory?.();
           this.render();
         },
         onOpenNote: (path, newTab) => this.ctx.openFileByPath(path, { newTab }),
@@ -199,6 +225,7 @@ export class StudyPage {
         onSessionChange: (patch, opts) => {
           this.ctx.studyProgressService.updateStudySessionState({ courseArchive: patch }, opts);
         },
+        onRecordHistory: () => this.ctx.onRecordHistory?.(),
         onPracticeLecture: async entry => {
           if (!this.ctx.questionBankService?.isConfigured()) {
             new Notice("请先配置冷仓题库路径");
@@ -216,7 +243,23 @@ export class StudyPage {
           }
           this.pendingQuestionJump = target;
           this.activeTab = "question_bank";
-          this.ctx.studyProgressService.updateStudySessionState({ activeTab: "question_bank" }, { immediate: true });
+          this.ctx.studyProgressService.updateStudySessionState(
+            {
+              activeTab: "question_bank",
+              questionBank: {
+                activeSubjectFile: target.subjectFile,
+                selectedQuestionId: "",
+                status: "all",
+                year: "all",
+                chapter: "全部",
+                knowledgeTag: "全部",
+                query: target.queryHint ?? "",
+                listScrollTop: 0,
+              },
+            },
+            { immediate: true },
+          );
+          this.ctx.onRecordHistory?.();
           this.render();
         },
         onOpenNote: (path, newTab) => this.ctx.openFileByPath(path, { newTab }),

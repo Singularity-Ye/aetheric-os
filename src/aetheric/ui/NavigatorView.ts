@@ -157,6 +157,19 @@ export class NavigatorView {
     }
   }
 
+  public syncSelectedFile(selectedPath: string | null): void {
+    if (!this.containerEl) return;
+    let matchedRow: HTMLElement | null = null;
+    this.containerEl.querySelectorAll<HTMLElement>(".aos-pillar-file-row").forEach(row => {
+      const isSelected = Boolean(selectedPath) && row.dataset.filePath === selectedPath;
+      row.classList.toggle("is-selected", isSelected);
+      if (isSelected) matchedRow = row;
+    });
+    if (matchedRow) {
+      (matchedRow as HTMLElement).scrollIntoView({ block: "nearest" });
+    }
+  }
+
   private getFolderFileCount(folderPath: string): number {
     const index = this.context.plugin.indexService;
     return typeof index.getRecursiveFileCount === "function"
@@ -322,6 +335,7 @@ export class NavigatorView {
       for (const file of files) {
         if (!file.path.endsWith(".md")) continue;
         const fileRow = parent.createDiv({ cls: `aos-pillar-file-row depth-${depth + 1}` });
+        fileRow.dataset.filePath = file.path;
         fileRow.style.setProperty("--aos-folder-depth", `${depth + 1}`);
         const isFileSelected = this.context.plugin.store.getSnapshot().selectedFilePath === file.path;
         fileRow.classList.toggle("is-selected", isFileSelected);

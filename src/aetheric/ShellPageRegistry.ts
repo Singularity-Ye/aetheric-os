@@ -14,6 +14,7 @@ import type { CreatePlanItemInput } from "./PlanLedgerService";
 import { formatLocalDate } from "./pages/ScheduleModals";
 import { SchedulePage } from "./pages/SchedulePage";
 import { StudyPage } from "./pages/StudyPage";
+import type { StudySessionState } from "./StudyProgressPolicy";
 import { QuestionBankService } from "./services/QuestionBankService";
 import { StudyProgressService } from "./services/StudyProgressService";
 import { TasksPage } from "./pages/TasksPage";
@@ -161,6 +162,17 @@ export class ShellPageRegistry {
     return this.questionBankService;
   }
 
+  getStudySessionSnapshot(): StudySessionState {
+    return structuredClone(this.getStudyProgressService().getStudySessionState());
+  }
+
+  restoreStudySessionSnapshot(session: StudySessionState, activeModule: AethericModule): void {
+    this.getStudyProgressService().updateStudySessionState(session, { immediate: true });
+    if (activeModule === "study" && this.studyPage) {
+      this.studyPage.restoreFromSession(session);
+    }
+  }
+
   getOverviewPage(): OverviewPage {
     if (!this.overviewPageView) {
       this.overviewPageView = new OverviewPage(this.host.app, this.host.plugin, {
@@ -293,6 +305,7 @@ export class ShellPageRegistry {
           this.host.markModulesDirty?.("overview", "schedule");
           this.host.refreshScheduleIfActive();
         },
+        onRecordHistory: () => this.host.recordHistoryState(true),
         onSwitchToSchedule: () => this.host.switchModule("schedule"),
       });
     }

@@ -14,9 +14,10 @@
   display: flex !important;
   align-items: center !important;
   justify-content: space-between !important;
-  flex-wrap: wrap !important;
-  gap: 8px 14px !important;
-  padding: 10px 16px !important;
+  flex-wrap: nowrap !important;
+  gap: 10px !important;
+  padding: 6px 14px !important;
+  min-height: 38px !important;
   background: rgba(255, 253, 248, 0.95) !important;
   border-bottom: 1px solid var(--aos-border, #ede3d2) !important;
   backdrop-filter: blur(8px) !important;
@@ -26,6 +27,7 @@
 .aos-doc-toolbar.is-collapsed {
   justify-content: space-between !important;
   padding: 4px 14px !important;
+  min-height: 30px !important;
   gap: 8px !important;
   background: rgba(255, 253, 248, 0.78) !important;
 }
@@ -41,25 +43,42 @@
 }
 
 .aos-doc-toolbar .aos-breadcrumb-container {
-  flex: 1 1 260px !important;
+  flex: 1 1 auto !important;
   min-width: 0 !important;
+  overflow-x: auto !important;
+  scrollbar-width: none !important;
+  cursor: grab !important;
+  -webkit-mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 14px), transparent 100%);
+  mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 14px), transparent 100%);
+}
+
+.aos-doc-toolbar .aos-breadcrumb-container::-webkit-scrollbar {
+  display: none !important;
 }
 
 .aos-doc-toolbar .aos-file-toolbar-actions {
   display: flex !important;
   align-items: center !important;
-  flex-wrap: wrap !important;
-  gap: 6px !important;
+  flex-wrap: nowrap !important;
+  gap: 5px !important;
   flex-shrink: 0 !important;
 }
 
+.aos-doc-toolbar .aos-btn.is-icon-only {
+  padding: 4px 7px !important;
+  min-width: 28px !important;
+  justify-content: center !important;
+}
+
 .aos-doc-toolbar .aos-breadcrumb {
-  display: flex !important;
+  display: inline-flex !important;
   align-items: center !important;
-  flex-wrap: wrap !important;
+  flex-wrap: nowrap !important;
+  white-space: nowrap !important;
   gap: 4px !important;
+  padding-right: 12px !important;
   font-size: 12px !important;
-  line-height: 1.45 !important;
+  line-height: 1.4 !important;
   color: var(--aos-ink-muted, #7c6853) !important;
 }
 
@@ -81,7 +100,7 @@
 .aos-doc-reader-scroll {
   flex: 1 1 auto !important;
   overflow-y: auto !important;
-  padding: 24px 20px 48px !important;
+  padding: 16px 20px 40px !important;
   display: flex !important;
   flex-direction: column !important;
   align-items: center !important;
@@ -89,11 +108,11 @@
 
 .aos-doc-paper {
   width: 100% !important;
-  max-width: 900px !important;
+  max-width: 1140px !important;
   background: #ffffff !important;
   border: 1px solid var(--aos-border, #ede3d2) !important;
   border-radius: 12px !important;
-  padding: 40px 48px !important;
+  padding: 28px 36px !important;
   box-shadow: 0 4px 24px rgba(89, 64, 33, 0.05), 0 1px 3px rgba(89, 64, 33, 0.03) !important;
 }
 
@@ -606,9 +625,10 @@
 }
 
 .aos-pillar-file-row.is-selected {
-  background: rgba(169, 111, 23, 0.14) !important;
+  background: rgba(169, 111, 23, 0.16) !important;
   color: var(--aos-gold-dark, #8b550e) !important;
   font-weight: 700 !important;
+  box-shadow: inset 3px 0 0 var(--aos-gold, #a96f17) !important;
 }
 
 .aos-pillar-file-icon {

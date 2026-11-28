@@ -19,6 +19,7 @@ export interface ErrorRecallDeckOptions {
   startIndex?: number;
   allowReturnToList?: boolean;
   onSessionChange?: (patch: { mode?: "list" | "recall"; subjectFilter?: string; currentCardPath?: string }) => void;
+  onRecordHistory?: () => void;
   onOpenNote?: (path: string, newTab?: boolean) => void;
   onAttachToSchedule?: (card: ErrorCardSummary) => Promise<void>;
   onChanged?: () => void | Promise<void>;
@@ -254,7 +255,7 @@ export class ErrorRecallDeck {
         this.hintRevealed = false;
         this.mode = "recall";
         this.cardMotion = "enter";
-        void this.render();
+        void this.render().then(() => this.options.onRecordHistory?.());
       });
     }
 
@@ -315,7 +316,7 @@ export class ErrorRecallDeck {
           this.hintRevealed = false;
           this.mode = "recall";
           this.cardMotion = "enter";
-          void this.render();
+          void this.render().then(() => this.options.onRecordHistory?.());
         });
         row.addEventListener("keydown", event => {
           if (event.key === "Enter" || event.key === " ") {
@@ -437,7 +438,7 @@ export class ErrorRecallDeck {
         const backList = this.createWorkbenchButton(actionRow, "回到清单", "list-checks", "is-primary");
         backList.addEventListener("click", () => {
           this.mode = "list";
-          void this.render();
+          void this.render().then(() => this.options.onRecordHistory?.());
         });
       }
       if (this.options.onRequestClose) {
@@ -459,7 +460,7 @@ export class ErrorRecallDeck {
         this.mode = "list";
         this.answerRevealed = false;
         this.hintRevealed = false;
-        void this.render();
+        void this.render().then(() => this.options.onRecordHistory?.());
       });
     }
     AosUI.badge(metaLeft, {

@@ -2,6 +2,7 @@ import { App, Notice, setIcon, TFile } from "obsidian";
 import type { KnowledgeNodeViewModel } from "../types";
 import { attachMiddleClickOpen } from "../ui/AosUI";
 import { DocPaperRenderer } from "../ui/DocPaperRenderer";
+import { attachHorizontalDragScroll } from "../ui/DragScrollHelper";
 import type { StudyProgressService } from "../services/StudyProgressService";
 
 export interface NavigationPageContext {
@@ -197,6 +198,7 @@ export class NavigationPage {
     const breadcrumb = breadcrumbContainer.createDiv({ cls: "aos-breadcrumb" });
     const currentPath = selectedNode ? selectedNode.path : folderPath;
     const pathParts = currentPath.split("/").filter(Boolean);
+    breadcrumbContainer.setAttribute("title", `${currentPath}（支持横向滚轮或拖拽查看完整路径）`);
 
     breadcrumb.createSpan({ text: "林下书卷" });
     for (let i = 0; i < pathParts.length; i++) {
@@ -208,6 +210,18 @@ export class NavigationPage {
         partEl.addEventListener("click", () => this.ctx.selectFolder(subFolder));
       }
     }
+    attachHorizontalDragScroll(breadcrumbContainer);
+    breadcrumbContainer.addEventListener("wheel", (event: WheelEvent) => {
+      if (Math.abs(event.deltaY) > Math.abs(event.deltaX) && breadcrumbContainer.scrollWidth > breadcrumbContainer.clientWidth) {
+        event.preventDefault();
+        breadcrumbContainer.scrollLeft += event.deltaY;
+      }
+    }, { passive: false });
+    window.requestAnimationFrame(() => {
+      if (breadcrumbContainer.isConnected) {
+        breadcrumbContainer.scrollLeft = breadcrumbContainer.scrollWidth;
+      }
+    });
 
     const toolbarActions = toolbar.createDiv({ cls: "aos-file-toolbar-actions" });
 
@@ -224,7 +238,7 @@ export class NavigationPage {
 
       const editNote = this.createActionButton(
         toolbarActions,
-        "源码编辑",
+        "编辑",
         "pencil",
         "is-quiet",
         "编辑此笔记 Markdown 源码"
@@ -234,7 +248,7 @@ export class NavigationPage {
       const isFav = this.plugin.store.getSnapshot().favoritePaths.includes(selectedNode.path);
       const favBtn = this.createActionButton(
         toolbarActions,
-        isFav ? "已收藏" : "收藏",
+        "",
         "star",
         isFav ? "is-primary" : "is-quiet",
         isFav ? "取消收藏" : "收藏此笔记"
@@ -246,7 +260,7 @@ export class NavigationPage {
 
       const copyPathBtn = this.createActionButton(
         toolbarActions,
-        "复制路径",
+        "",
         "copy",
         "is-quiet",
         "复制笔记路径到剪贴板"
@@ -259,9 +273,9 @@ export class NavigationPage {
 
     const createNote = this.createActionButton(
       toolbarActions,
-      "新建笔记",
+      "",
       "file-plus-2",
-      "is-primary",
+      "is-quiet",
       "在当前目录新建 Markdown 笔记"
     );
     createNote.addEventListener("click", () => void this.ctx.openNoteEditorModal());
@@ -269,9 +283,9 @@ export class NavigationPage {
     const isContextOpen = !this.ctx.isContextPaneCollapsed() && selectedNode !== null;
     const toggleInfo = this.createActionButton(
       toolbarActions,
-      isContextOpen ? "收起详情" : "展开详情",
+      isContextOpen ? "收起详情" : "详情",
       isContextOpen ? "panel-right-close" : "panel-right-open",
-      isContextOpen ? "is-quiet" : "is-primary",
+      isContextOpen ? "is-primary" : "is-quiet",
       "展开或收起右侧笔记详情面板"
     );
     this.navigationContextToggleBtn = toggleInfo;
@@ -282,10 +296,10 @@ export class NavigationPage {
 
     const collapseToolbarBtn = this.createActionButton(
       toolbarActions,
-      "收起顶栏",
+      "",
       "chevrons-up",
       "is-quiet",
-      "收起面包屑与笔记操作栏，专注阅读正文"
+      "收起顶栏，专注阅读正文"
     );
     collapseToolbarBtn.addEventListener("click", () => {
       this.toolbarCollapsed = true;
@@ -388,9 +402,16 @@ export class NavigationPage {
   public updateNavigationContextToggleBtn(): void {
     if (!this.navigationContextToggleBtn) return;
     const isContextOpen = !this.ctx.isContextPaneCollapsed() && this.ctx.getSelectedNode() !== null;
-    this.navigationContextToggleBtn.setText(isContextOpen ? "收起详情" : "展开详情");
-    this.navigationContextToggleBtn.classList.toggle("is-primary", !isContextOpen);
-    this.navigationContextToggleBtn.classList.toggle("is-quiet", isContextOpen);
+    const iconEl = this.navigationContextToggleBtn.querySelector<HTMLElement>(".btn-icon");
+    if (iconEl) {
+      setIcon(iconEl, isContextOpen ? "panel-right-close" : "panel-right-open");
+    }
+    const labelEl = this.navigationContextToggleBtn.querySelector<HTMLElement>(".btn-label");
+    if (labelEl) {
+      labelEl.setText(isContextOpen ? "收起详情" : "详情");
+    }
+    this.navigationContextToggleBtn.classList.toggle("is-primary", isContextOpen);
+    this.navigationContextToggleBtn.classList.toggle("is-quiet", !isContextOpen);
   }
 
   private createActionButton(
@@ -401,12 +422,14 @@ export class NavigationPage {
     title?: string
   ): HTMLButtonElement {
     const btn = parent.createEl("button", {
-      cls: `aos-btn aos-btn-compact ${variant}`,
+      cls: `aos-btn aos-btn-compact ${label ? "" : "is-icon-only"} ${variant}`.trim(),
       attr: title ? { title, "aria-label": title } : undefined,
     });
     const ico = btn.createSpan({ cls: "btn-icon" });
     setIcon(ico, icon);
-    btn.createSpan({ text: label });
+    if (label) {
+      btn.createSpan({ cls: "btn-label", text: label });
+    }
     return btn;
   }
 }

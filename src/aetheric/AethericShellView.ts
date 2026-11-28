@@ -63,7 +63,7 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
   private navigator!: HTMLDivElement;
   private mainPane!: HTMLDivElement;
   private contextPane!: HTMLDivElement;
-  private contextPaneCollapsed = false;
+  private contextPaneCollapsed = true;
   private indexStatus!: HTMLSpanElement;
   private topBarView: TopBarView | null = null;
   private modeRailView: ModeRailView | null = null;
@@ -434,6 +434,7 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
       contextTab: this.contextTab,
       graphScope: this.graphScope,
       graphFolderPath: this.graphFolderPath,
+      ...(state.activeModule === "study" ? { studySession: this.pages.getStudySessionSnapshot() } : {}),
     };
   }
 
@@ -445,11 +446,13 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
       this.graphScope = snapshot.graphScope as GraphScope;
     }
     this.graphFolderPath = snapshot.graphFolderPath;
-
+    if (snapshot.studySession) {
+      this.slotManager.markDirty("study");
+      this.pages.restoreStudySessionSnapshot(snapshot.studySession, this.plugin.store.getSnapshot().activeModule);
+    }
     if (snapshot.selectedWorkspaceId !== this.plugin.store.getSnapshot().selectedWorkspaceId) {
       this.selectWorkspace(snapshot.selectedWorkspaceId, false);
     }
-
     if (snapshot.selectedFolderPath !== this.plugin.store.getSnapshot().selectedFolderPath) {
       this.selectFolder(snapshot.selectedFolderPath, false);
     }
@@ -461,21 +464,19 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
       selectedFilePath: node?.path ?? null,
       workspaceHistory: {
         ...state.workspaceHistory,
-        [state.selectedWorkspaceId]: {
-          folderPath: state.selectedFolderPath,
-          selectedFilePath: node?.path ?? null,
-        },
+        [state.selectedWorkspaceId]: { folderPath: state.selectedFolderPath, selectedFilePath: node?.path ?? null },
       },
     }, false);
 
     if (activeModule !== this.plugin.store.getSnapshot().activeModule) {
       this.switchModule(activeModule, false);
-    } else {
+    } else if (activeModule !== "study" || !snapshot.studySession) {
       this.renderModeRail();
       this.renderNavigator();
       this.renderMain();
       this.renderContext();
     }
+    this.navigatorView?.syncSelectedFile(node?.path ?? null);
   }
 
   selectFolder(folderPath: string, pushHistory = true): void {
@@ -833,7 +834,6 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
     const state = this.plugin.store.getSnapshot();
     this.selectedNode = node;
     this.lastSelectedTargetPath = node.path;
-    this.contextPaneCollapsed = false;
     this.plugin.store.patch({
       selectedFilePath: node.path,
       workspaceHistory: {
@@ -841,6 +841,7 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
         [state.selectedWorkspaceId]: { folderPath: state.selectedFolderPath, selectedFilePath: node.path },
       },
     });
+    this.navigatorView?.syncSelectedFile(node.path);
 
     if (state.activeModule === "navigation") {
       this.pages.getNavigationPage().onNodeSelected(node);
