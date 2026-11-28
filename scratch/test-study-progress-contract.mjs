@@ -127,6 +127,34 @@ assert.deepEqual(placements.get("b"), { colIndex: 1, colCount: 2 });
 assert.deepEqual(placements.get("c"), { colIndex: 0, colCount: 2 });
 assert.deepEqual(placements.get("d"), { colIndex: 0, colCount: 1 });
 
+// 5b. Adaptive weighted column widths + single-day manual/agent shrink
+const dayShrink = layoutPolicy.computeAdaptiveScheduleLayout(
+  [
+    { id: "focus-1", startMin: 480, endMin: 720, widthRatio: 0.5 },
+  ],
+  { allowSingleShrink: true },
+);
+assert.equal(dayShrink.get("focus-1")?.widthFraction, 0.5);
+assert.equal(dayShrink.get("focus-1")?.leftFraction, 0);
+
+const weekNoShrink = layoutPolicy.computeAdaptiveScheduleLayout(
+  [{ id: "focus-1", startMin: 480, endMin: 720, widthRatio: 0.5 }],
+  { allowSingleShrink: false },
+);
+assert.equal(weekNoShrink.get("focus-1")?.widthFraction, 1);
+
+const weightedParallel = layoutPolicy.computeAdaptiveScheduleLayout([
+  { id: "main", startMin: 540, endMin: 660, widthRatio: 0.67 },
+  { id: "side", startMin: 540, endMin: 600, widthRatio: 0.34 },
+]);
+assert.ok(weightedParallel.get("main").widthFraction > 0.6 && weightedParallel.get("main").widthFraction < 0.7);
+assert.ok(weightedParallel.get("side").leftFraction > 0.6);
+assert.ok(Math.abs((weightedParallel.get("main").widthFraction + weightedParallel.get("side").widthFraction) - 1) < 0.01);
+
+assert.ok(scheduleSrc.includes("computeAdaptiveScheduleLayout"));
+assert.ok(scheduleSrc.includes("aos-schedule-width-handle"));
+assert.ok(scheduleSrc.includes("study_telemetry"));
+
 // 6. Blind-recall section splitter & grading decisions
 const sampleErrorMd = [
   "---",

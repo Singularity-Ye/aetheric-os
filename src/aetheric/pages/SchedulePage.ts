@@ -11,7 +11,7 @@ import {
   toErrorCardSummary,
   type ErrorCardSummary,
 } from "../StudyProgressPolicy";
-import { computeOverlapColumnLayout } from "../ScheduleLayoutPolicy";
+import { computeAdaptiveScheduleLayout, computeOverlapColumnLayout } from "../ScheduleLayoutPolicy";
 import { ErrorReviewModal } from "./ErrorReviewModal";
 import {
   SCHEDULE_DAY_START,
@@ -141,7 +141,10 @@ export class SchedulePage {
     }
   }
 
-  private scheduleValue(date: string, start: string, end: string): NonNullable<PlanItem["schedule"]> {
+  private scheduleValue(date: string, start: string, end: string, widthRatio?: number): NonNullable<PlanItem["schedule"]> {
+    const normalizedWidth = typeof widthRatio === "number" && Number.isFinite(widthRatio)
+      ? Math.min(1, Math.max(0.25, Math.round(widthRatio * 100) / 100))
+      : undefined;
     return {
       date,
       start,
@@ -149,6 +152,7 @@ export class SchedulePage {
       timezone: "Asia/Shanghai",
       fixed: false,
       preview: false,
+      ...(normalizedWidth !== undefined ? { width_ratio: normalizedWidth } : {}),
     };
   }
 
@@ -187,7 +191,7 @@ export class SchedulePage {
         title: input.title,
         kind: input.kind,
         plan_date: input.date,
-        schedule: input.scheduled ? this.scheduleValue(input.date, input.start, input.end) : null,
+        schedule: input.scheduled ? this.scheduleValue(input.date, input.start, input.end, item.schedule?.width_ratio) : null,
       }, input.scheduled ? "计划卡片已更新并排期" : "计划卡片已更新，暂存候选池");
     }, { heading: "编辑计划卡片", submit: "保存修改" }).open();
   }
@@ -268,6 +272,19 @@ export class SchedulePage {
       }
     }
     if (this.isActualSchedule(item)) {
+      const sched = item.schedule!;
+      for (const preset of [
+        { label: "宽度：全宽 (1/1)", ratio: 1 },
+        { label: "宽度：主栏 (2/3)", ratio: 0.67 },
+        { label: "宽度：半栏 (1/2)", ratio: 0.5 },
+        { label: "宽度：窄轨 (1/3)", ratio: 0.34 },
+      ]) {
+        menu.addItem(entry => entry
+          .setTitle(preset.label)
+          .setIcon("columns-2")
+          .onClick(() => void this.updateCardWidthRatio(item, sched, preset.ratio)));
+      }
+      menu.addSeparator();
       menu.addItem(entry => entry
         .setTitle("退回待安排")
         .setIcon("inbox")
@@ -294,6 +311,22 @@ export class SchedulePage {
       .setIcon("trash-2")
       .onClick(() => void this.removePlanItem(item)));
     menu.showAtMouseEvent(event);
+  }
+
+  private async updateCardWidthRatio(
+    item: PlanItem,
+    schedule: { date: string; start: string; end: string },
+    widthRatio: number,
+  ): Promise<void> {
+    const normalized = widthRatio >= 0.98 ? undefined : clampNumber(Math.round(widthRatio * 100) / 100, 0.25, 1);
+    await this.updateScheduleItem(
+      item,
+      {
+        plan_date: schedule.date,
+        schedule: this.scheduleValue(schedule.date, schedule.start, schedule.end, normalized),
+      },
+      normalized ? `卡片宽度已调为 ${Math.round(normalized * 100)}%` : "卡片已恢复全宽",
+    );
   }
 
   private sourceStudyStageLabel(item: PlanItem): string | null {
@@ -674,13 +707,14 @@ export class SchedulePage {
         void this.scheduleCandidateAt(item, point.date, point.start, 60);
       });
 
-      const resolvedByDate = new Map<string, Array<{ item: PlanItem; schedule: { date: string; start: string; end: string }; start: number; end: number }>>();
+      const resolvedByDate = new Map<string, Array<{ item: PlanItem; schedule: { date: string; start: string; end: string; width_ratio?: number }; start: number; end: number }>>();
       for (const item of visibleScheduledItems) {
         const override = this.schedulePreviewOverrides.get(item.item_id);
         const schedule = {
           date: override?.date ?? item.schedule?.date ?? snapshot.date,
           start: override?.start ?? item.schedule?.start ?? "06:00",
           end: override?.end ?? item.schedule?.end ?? item.schedule?.start ?? "06:30",
+          width_ratio: item.schedule?.width_ratio,
         };
         if (!visibleDates.includes(schedule.date)) continue;
         const start = scheduleMinutes(schedule.start);
@@ -691,28 +725,45 @@ export class SchedulePage {
       }
 
       for (const [dateKey, dayEntries] of resolvedByDate.entries()) {
-        const placements = computeOverlapColumnLayout(
-          dayEntries.map(entry => ({ id: entry.item.item_id, startMin: entry.start, endMin: entry.end })),
+        const placements = computeAdaptiveScheduleLayout(
+          dayEntries.map(entry => ({
+            id: entry.item.item_id,
+            startMin: entry.start,
+            endMin: entry.end,
+            widthRatio: entry.schedule.width_ratio,
+          })),
+          { allowSingleShrink: this.timelineViewMode === "day" },
         );
         const dayIndex = Math.max(0, visibleDates.indexOf(dateKey));
         const totalDays = visibleDates.length;
 
         for (const entry of dayEntries) {
           const { item, schedule, start, end } = entry;
-          const placement = placements.get(item.item_id) ?? { colIndex: 0, colCount: 1 };
+          const placement = placements.get(item.item_id) ?? {
+            colIndex: 0,
+            colCount: 1,
+            leftFraction: 0,
+            widthFraction: 1,
+          };
           const top = Math.max(0, ((start - 360) / (18 * 60)) * 100);
           const height = Math.max(4.5, ((Math.max(end, start + 15) - start) / (18 * 60)) * 100);
-          const leftPercent = (dayIndex + placement.colIndex / placement.colCount) * (100 / totalDays);
-          const widthPercent = (1 / placement.colCount) * (100 / totalDays);
+          const dayWidthPercent = 100 / totalDays;
+          const leftPercent = (dayIndex + placement.leftFraction) * dayWidthPercent;
+          const widthPercent = placement.widthFraction * dayWidthPercent;
 
           const card = cardLayer.createDiv({
-            cls: `aos-schedule-time-card ${item.kind === "focus" ? "is-focus" : "is-micro"} ${item.status === "done" ? "is-done" : ""} ${item.execution.mode === "agent" ? `is-agent is-execution-${item.execution.status}` : ""} ${placement.colCount > 1 ? "is-overlapped" : ""}`.trim(),
+            cls: `aos-schedule-time-card ${item.kind === "focus" ? "is-focus" : "is-micro"} ${item.status === "done" ? "is-done" : ""} ${item.execution.mode === "agent" ? `is-agent is-execution-${item.execution.status}` : ""} ${item.study_telemetry ? "is-study-verified" : ""} ${placement.colCount > 1 || placement.widthFraction < 0.99 ? "is-overlapped" : ""}`.trim(),
           });
           card.style.left = `calc(${leftPercent.toFixed(4)}% + 3px)`;
           card.style.width = `calc(${widthPercent.toFixed(4)}% - 6px)`;
           card.style.top = `${top}%`;
           card.style.height = `${height}%`;
-          card.setAttribute("title", `${item.title || "未命名事项"}\n${schedule.start}-${schedule.end}`);
+          const studyTip = item.study_telemetry
+            ? `\n${item.study_telemetry.subject ?? "研学"} · ${item.study_telemetry.turns ?? 0}轮交互 · 净${item.study_telemetry.active_minutes ?? 0}分钟`
+            : item.completion_receipt?.summary
+              ? `\n${item.completion_receipt.summary}`
+              : "";
+          card.setAttribute("title", `${item.title || "未命名事项"}\n${schedule.start}-${schedule.end}${studyTip}`);
           card.dataset.scheduleItemId = item.item_id;
           card.setAttribute("tabindex", "0");
           card.setAttribute("role", "button");
@@ -721,6 +772,16 @@ export class SchedulePage {
           const dragHandle = card.createDiv({ cls: "aos-schedule-drag-handle", attr: { title: "拖动移动日期与开始时间", "aria-label": "拖动移动日期与开始时间" } });
           setIcon(dragHandle, "grip-horizontal");
           dragHandle.createSpan({ cls: "aos-schedule-drag-label", text: placement.colCount > 2 ? "移动" : "移动时间块" });
+          if (item.study_telemetry?.subject || item.study_telemetry?.active_minutes !== undefined) {
+            const telemetryParts = [
+              item.study_telemetry.subject,
+              item.study_telemetry.turns !== undefined ? `${item.study_telemetry.turns}轮` : undefined,
+              item.study_telemetry.active_minutes !== undefined ? `净${item.study_telemetry.active_minutes}m` : undefined,
+            ].filter(Boolean);
+            if (telemetryParts.length > 0) {
+              dragHandle.createSpan({ cls: "aos-schedule-study-pill", text: telemetryParts.join(" · ") });
+            }
+          }
           card.createDiv({ cls: "aos-schedule-time-card-title", text: item.title || "未命名事项" });
           const timeStageBadge = this.sourceStudyStageLabel(item);
           const meta = card.createDiv({ cls: "aos-schedule-time-card-meta", text: `${schedule.start}-${schedule.end}${item.source_note ? " · 灵感挂接" : ""} · ${this.planExecutionMeta(item)}${timeStageBadge ? ` · ${timeStageBadge}` : ""}` });
@@ -741,13 +802,16 @@ export class SchedulePage {
           menuButton.addEventListener("pointerdown", event => event.stopPropagation());
           menuButton.addEventListener("click", event => { event.preventDefault(); event.stopPropagation(); this.openScheduleCardMenu(item, event); });
           const resizeHandle = card.createDiv({ cls: "aos-schedule-resize-handle", attr: { "aria-label": "拖动调整时长" } });
+          const widthHandle = this.timelineViewMode === "day"
+            ? card.createDiv({ cls: "aos-schedule-width-handle", attr: { title: "水平拖动调整卡片宽度 (1/3 · 1/2 · 2/3 · 全宽)", "aria-label": "水平拖动调整卡片宽度" } })
+            : null;
           card.addEventListener("click", event => {
-            if (event.target instanceof Element && event.target.closest(".aos-schedule-drag-handle, .aos-schedule-resize-handle, .aos-schedule-time-card-actions")) return;
+            if (event.target instanceof Element && event.target.closest(".aos-schedule-drag-handle, .aos-schedule-resize-handle, .aos-schedule-width-handle, .aos-schedule-time-card-actions")) return;
             this.selectedScheduleItemId = item.item_id;
             this.scheduleDetailOpen = true;
             void this.renderSchedule();
           });
-          this.attachScheduleCardPreviewInteraction(card, meta, cardLayer, visibleDates, placement, item, schedule, dragHandle, resizeHandle, () => render());
+          this.attachScheduleCardPreviewInteraction(card, meta, cardLayer, visibleDates, placement, item, schedule, dragHandle, resizeHandle, widthHandle, () => render());
         }
       }
 
@@ -878,7 +942,15 @@ export class SchedulePage {
         : null;
       const stats = detail.createDiv({ cls: "aos-schedule-stats" });
       stats.createDiv({ text: selectedItem.kind === "focus" ? "今日三件事" : "小目标" });
-      stats.createDiv({ text: selectedItem.execution.mode === "agent" ? `执行者 ${this.planExecutorLabel(selectedItem)} · ${this.planExecutionStatusLabel(selectedItem)}` : "执行者 用户 · 手动任务" });
+      stats.createDiv({
+        text: selectedItem.execution.mode === "agent"
+          ? `执行者 ${this.planExecutorLabel(selectedItem)} · ${this.planExecutionStatusLabel(selectedItem)}`
+          : selectedItem.study_telemetry?.subject
+            ? `AI 核验 · ${selectedItem.study_telemetry.subject}`
+            : selectedItem.execution.executor !== "user"
+              ? `记录者 ${this.planExecutorLabel(selectedItem)} · 复盘记账`
+              : "执行者 用户 · 手动任务",
+      });
       stats.createDiv({
         text: selectedItem.status === "done"
           ? selectedItem.source_note ? "已完成 · 来源灵感已收口" : "已完成 · 任务已做完"
@@ -932,6 +1004,73 @@ export class SchedulePage {
       if (selectedItem.execution.mode === "agent" && ["queued", "running", "review"].includes(selectedItem.execution.status)) {
         remove.disabled = true;
         remove.setAttribute("title", "任务仍在执行状态；接入可靠取消接口前不能移除");
+      }
+      if (this.isActualSchedule(selectedItem) && selectedItem.schedule) {
+        const sched = selectedItem.schedule;
+        const activeWidth = sched.width_ratio ?? 1;
+        const widthRow = detail.createDiv({ cls: "aos-schedule-width-pills" });
+        widthRow.createSpan({ cls: "aos-schedule-width-pills-label", text: "卡片宽度" });
+        for (const preset of [
+          { label: "1/1", ratio: 1 },
+          { label: "2/3", ratio: 0.67 },
+          { label: "1/2", ratio: 0.5 },
+          { label: "1/3", ratio: 0.34 },
+        ]) {
+          const isCurrent = Math.abs(activeWidth - preset.ratio) < 0.05;
+          const btn = widthRow.createEl("button", {
+            cls: `aos-schedule-width-pill ${isCurrent ? "is-active" : ""}`,
+            text: preset.label,
+            attr: { type: "button", title: `设为 ${preset.label} 栏宽` },
+          });
+          btn.addEventListener("click", () => void this.updateCardWidthRatio(selectedItem, sched, preset.ratio));
+        }
+      }
+      if (selectedItem.study_telemetry || (selectedItem.execution.mode !== "agent" && selectedItem.completion_receipt)) {
+        const telemetryBox = detail.createDiv({ cls: "aos-schedule-source-note aos-schedule-study-detail" });
+        telemetryBox.createDiv({
+          cls: "aos-schedule-event-title",
+          text: selectedItem.study_telemetry?.subject
+            ? `研学交互核验 · ${selectedItem.study_telemetry.subject}`
+            : "研学交互与执行回执",
+        });
+        if (selectedItem.study_telemetry) {
+          const st = selectedItem.study_telemetry;
+          const metricBits = [
+            st.turns !== undefined ? `有效交互 ${st.turns} 轮` : undefined,
+            st.active_minutes !== undefined ? `净专注 ${st.active_minutes} 分钟` : undefined,
+            st.raw_minutes !== undefined && st.raw_minutes !== st.active_minutes ? `时段跨度 ${st.raw_minutes} 分钟` : undefined,
+          ].filter(Boolean);
+          if (metricBits.length > 0) {
+            telemetryBox.createDiv({ cls: "aos-panel-note", text: metricBits.join(" · ") });
+          }
+          if (st.gap_summary) {
+            telemetryBox.createDiv({ cls: "aos-panel-note", text: `作息/中断分段：${st.gap_summary}` });
+          }
+        }
+        if (selectedItem.completion_receipt?.summary) {
+          telemetryBox.createDiv({ cls: "aos-panel-note", text: selectedItem.completion_receipt.summary });
+        }
+        const artifactList = [
+          ...(selectedItem.study_telemetry?.artifacts ?? []),
+          ...(selectedItem.completion_receipt?.result_path ? [selectedItem.completion_receipt.result_path] : []),
+        ].filter((value, idx, arr) => Boolean(value) && arr.indexOf(value) === idx);
+        if (artifactList.length > 0) {
+          const artifactRow = telemetryBox.createDiv({ cls: "aos-schedule-detail-actions" });
+          for (const rawArtifact of artifactList) {
+            const label = rawArtifact.split("/").pop()?.replace(/\.md$/i, "") || rawArtifact;
+            const openBtn = this.createScheduleButton(artifactRow, label, "file-text", "aos-inspiration-card-action is-primary", rawArtifact);
+            openBtn.addEventListener("click", () => {
+              const node = this.context.toNode(rawArtifact);
+              if (node) void this.context.openNode(node);
+              else this.context.openFileByPath(normalizePath(rawArtifact));
+            });
+            attachMiddleClickOpen(openBtn, () => {
+              const node = this.context.toNode(rawArtifact);
+              if (node) void this.context.openNode(node, { newTab: true });
+              else this.context.openFileByPath(normalizePath(rawArtifact), { newTab: true });
+            });
+          }
+        }
       }
       if (selectedItem.execution.mode === "agent") {
         const execution = detail.createDiv({ cls: "aos-schedule-source-note aos-schedule-execution-detail" });
@@ -1075,7 +1214,7 @@ export class SchedulePage {
     try {
       await this.context.plugin.planLedger.updatePlanItem(item, {
         plan_date: nextDate,
-        schedule: this.scheduleValue(nextDate, minutesToScheduleTime(nextStart), minutesToScheduleTime(nextEnd)),
+        schedule: this.scheduleValue(nextDate, minutesToScheduleTime(nextStart), minutesToScheduleTime(nextEnd), item.schedule?.width_ratio),
       });
       this.schedulePreviewOverrides.delete(item.item_id);
       this.selectedScheduleItemId = item.item_id;
@@ -1101,11 +1240,12 @@ export class SchedulePage {
     meta: HTMLDivElement,
     layer: HTMLDivElement,
     visibleDates: string[],
-    placement: { colIndex: number; colCount: number },
+    placement: { colIndex: number; colCount: number; leftFraction: number; widthFraction: number },
     item: PlanItem,
-    schedule: { date: string; start: string; end: string },
+    schedule: { date: string; start: string; end: string; width_ratio?: number },
     dragHandle: HTMLDivElement,
     resizeHandle: HTMLDivElement,
+    widthHandle: HTMLDivElement | null,
     render: () => Promise<void>,
   ): void {
     card.addEventListener("keydown", event => {
@@ -1141,9 +1281,10 @@ export class SchedulePage {
     card.addEventListener("pointerdown", event => {
       if (event.button !== 0) return;
       const target = event.target instanceof Element ? event.target : null;
-      const resizing = target === resizeHandle || Boolean(target?.closest(".aos-schedule-resize-handle"));
-      const dragging = target === dragHandle || Boolean(target?.closest(".aos-schedule-drag-handle"));
-      if (!resizing && !dragging) return;
+      const widthResizing = Boolean(widthHandle && (target === widthHandle || target?.closest(".aos-schedule-width-handle")));
+      const resizing = !widthResizing && (target === resizeHandle || Boolean(target?.closest(".aos-schedule-resize-handle")));
+      const dragging = !widthResizing && !resizing && (target === dragHandle || Boolean(target?.closest(".aos-schedule-drag-handle")));
+      if (!widthResizing && !resizing && !dragging) return;
       event.stopPropagation();
       const capturedPointerId = event.pointerId;
       card.setPointerCapture(event.pointerId);
@@ -1155,13 +1296,15 @@ export class SchedulePage {
       let nextDate = current.date;
       let nextStart = startMinutes;
       let nextEnd = endMinutes;
+      const initialWidthRatio = item.schedule?.width_ratio ?? 1;
+      let nextWidthRatio: number = initialWidthRatio;
       let frame = 0;
       let hasChanged = false;
       let active = false;
       let overlay: HTMLDivElement | null = null;
       const startX = event.clientX;
       const startY = event.clientY;
-      const activationDistance = resizing ? 3 : 8;
+      const activationDistance = resizing || widthResizing ? 3 : 8;
       const layerRect = layer.getBoundingClientRect();
       const cardRect = card.getBoundingClientRect();
       const dayCount = Math.max(1, visibleDates.length);
@@ -1169,27 +1312,44 @@ export class SchedulePage {
       const pointerOffsetX = event.clientX - cardRect.left;
       const pointerOffsetY = event.clientY - cardRect.top;
       const initialHeight = cardRect.height;
+      const initialWidth = cardRect.width;
       let targetDx = 0;
       let targetDy = 0;
       let targetHeight = initialHeight;
+      let targetWidth = initialWidth;
       let visualDx = 0;
       let visualDy = 0;
       let visualHeight = initialHeight;
+      let visualWidth = initialWidth;
+
+      const snapWidthRatio = (rawRatio: number): number => {
+        const candidates = [0.34, 0.5, 0.67, 1];
+        let best = 1;
+        let bestDiff = Infinity;
+        for (const candidate of candidates) {
+          const diff = Math.abs(rawRatio - candidate);
+          if (diff < bestDiff) {
+            bestDiff = diff;
+            best = candidate;
+          }
+        }
+        return best;
+      };
 
       const ensureOverlay = (): HTMLDivElement => {
         if (overlay) return overlay;
         event.preventDefault();
         overlay = card.cloneNode(true) as HTMLDivElement;
-        overlay.classList.add("is-overlay", resizing ? "is-resizing" : "is-dragging");
+        overlay.classList.add("is-overlay", resizing || widthResizing ? "is-resizing" : "is-dragging");
         overlay.classList.remove("is-selected");
         overlay.style.left = `${cardRect.left}px`;
         overlay.style.top = `${cardRect.top}px`;
-        overlay.style.width = `${cardRect.width}px`;
+        overlay.style.width = `${initialWidth}px`;
         overlay.style.height = `${initialHeight}px`;
         overlay.style.transform = "translate3d(0, 0, 0)";
         document.body.appendChild(overlay);
         card.classList.add("is-interaction-source");
-        card.classList.add(resizing ? "is-resizing" : "is-dragging");
+        card.classList.add(resizing || widthResizing ? "is-resizing" : "is-dragging");
         return overlay;
       };
 
@@ -1199,14 +1359,26 @@ export class SchedulePage {
         visualDx += (targetDx - visualDx) * 0.36;
         visualDy += (targetDy - visualDy) * 0.36;
         visualHeight += (targetHeight - visualHeight) * 0.36;
+        visualWidth += (targetWidth - visualWidth) * 0.36;
         if (Math.abs(targetDx - visualDx) < 0.35) visualDx = targetDx;
         if (Math.abs(targetDy - visualDy) < 0.35) visualDy = targetDy;
         if (Math.abs(targetHeight - visualHeight) < 0.35) visualHeight = targetHeight;
+        if (Math.abs(targetWidth - visualWidth) < 0.35) visualWidth = targetWidth;
         preview.style.transform = `translate3d(${visualDx}px, ${visualDy}px, 0)`;
         preview.style.height = `${visualHeight}px`;
+        preview.style.width = `${visualWidth}px`;
         const overlayMeta = preview.querySelector(".aos-schedule-time-card-meta");
-        if (overlayMeta) overlayMeta.textContent = `${minutesToScheduleTime(nextStart)}-${minutesToScheduleTime(nextEnd)} · 本地预览`;
-        if (active && overlay && (Math.abs(targetDx - visualDx) > 0.35 || Math.abs(targetDy - visualDy) > 0.35 || Math.abs(targetHeight - visualHeight) > 0.35)) {
+        if (overlayMeta) {
+          overlayMeta.textContent = widthResizing
+            ? `宽度 ${Math.round(nextWidthRatio * 100)}% · 松开应用`
+            : `${minutesToScheduleTime(nextStart)}-${minutesToScheduleTime(nextEnd)} · 本地预览`;
+        }
+        if (active && overlay && (
+          Math.abs(targetDx - visualDx) > 0.35
+          || Math.abs(targetDy - visualDy) > 0.35
+          || Math.abs(targetHeight - visualHeight) > 0.35
+          || Math.abs(targetWidth - visualWidth) > 0.35
+        )) {
           frame = requestAnimationFrame(applyPreview);
         }
       };
@@ -1219,8 +1391,10 @@ export class SchedulePage {
         const dayIndex = clampNumber(visibleDates.indexOf(nextDate), 0, dayCount - 1);
         const top = Math.max(0, ((nextStart - 360) / (18 * 60)) * 100);
         const height = Math.max(4.5, ((nextEnd - nextStart) / (18 * 60)) * 100);
-        const leftPercent = (dayIndex + placement.colIndex / placement.colCount) * (100 / dayCount);
-        const widthPercent = (1 / placement.colCount) * (100 / dayCount);
+        const dayWidthPercent = 100 / dayCount;
+        const leftPercent = (dayIndex + placement.leftFraction) * dayWidthPercent;
+        const effectiveWidthFraction = widthResizing ? nextWidthRatio : placement.widthFraction;
+        const widthPercent = effectiveWidthFraction * dayWidthPercent;
         card.style.left = `calc(${leftPercent.toFixed(4)}% + 3px)`;
         card.style.width = `calc(${widthPercent.toFixed(4)}% - 6px)`;
         card.style.top = `${top}%`;
@@ -1233,6 +1407,17 @@ export class SchedulePage {
         if (!active && moved < activationDistance) return;
         active = true;
         moveEvent.preventDefault();
+        if (widthResizing) {
+          const desiredWidthPx = Math.max(80, moveEvent.clientX - cardRect.left);
+          nextWidthRatio = snapWidthRatio(desiredWidthPx / Math.max(1, dayWidth - 6));
+          targetDx = 0;
+          targetDy = 0;
+          targetHeight = initialHeight;
+          targetWidth = Math.max(80, nextWidthRatio * (dayWidth - 6));
+          hasChanged = Math.abs(nextWidthRatio - initialWidthRatio) > 0.02;
+          scheduleFrame();
+          return;
+        }
         if (resizing) {
           const rawMinutes = 360 + ((moveEvent.clientY - layerRect.top) / layerRect.height) * (18 * 60);
           nextEnd = clampNumber(snapMinutes(rawMinutes, SCHEDULE_STEP), nextStart + SCHEDULE_STEP, SCHEDULE_DAY_END);
@@ -1255,6 +1440,7 @@ export class SchedulePage {
         targetDx = targetViewportLeft - cardRect.left;
         targetDy = targetViewportTop - cardRect.top;
         targetHeight = Math.max(34, heightPx);
+        targetWidth = initialWidth;
         hasChanged = nextDate !== current.date || nextStart !== startMinutes || nextEnd !== endMinutes;
         scheduleFrame();
       };
@@ -1281,16 +1467,19 @@ export class SchedulePage {
         this.scheduleDetailOpen = !active && !hasChanged ? true : false;
         if (hasChanged) {
           applyFinalToCard();
-          this.schedulePreviewOverrides.set(item.item_id, {
-            date: nextDate,
-            start: minutesToScheduleTime(nextStart),
-            end: minutesToScheduleTime(nextEnd),
-          });
-        }
-        if (hasChanged) {
+          if (!widthResizing) {
+            this.schedulePreviewOverrides.set(item.item_id, {
+              date: nextDate,
+              start: minutesToScheduleTime(nextStart),
+              end: minutesToScheduleTime(nextEnd),
+            });
+          }
+          const persistedWidth = widthResizing
+            ? (nextWidthRatio >= 0.98 ? undefined : nextWidthRatio)
+            : item.schedule?.width_ratio;
           void this.context.plugin.planLedger.updatePlanItem(item, {
             plan_date: nextDate,
-            schedule: this.scheduleValue(nextDate, minutesToScheduleTime(nextStart), minutesToScheduleTime(nextEnd)),
+            schedule: this.scheduleValue(nextDate, minutesToScheduleTime(nextStart), minutesToScheduleTime(nextEnd), persistedWidth),
           }).then(() => {
             this.schedulePreviewOverrides.delete(item.item_id);
             return render();

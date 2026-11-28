@@ -33,6 +33,17 @@ export interface PlanCompletionReceipt {
   completed_at?: string;
 }
 
+export interface PlanStudyTelemetry {
+  subject?: string;
+  session_id?: string;
+  turns?: number;
+  active_minutes?: number;
+  raw_minutes?: number;
+  gap_summary?: string;
+  artifacts?: string[];
+  layout_mode?: "single" | "merged" | "parallel";
+}
+
 export interface CreatePlanExecutionInput {
   mode?: PlanExecution["mode"];
   executor?: PlanExecutor;
@@ -63,6 +74,7 @@ export interface CreatePlanItemInput {
   scheduled: boolean;
   start: string;
   end: string;
+  widthRatio?: number;
   /** Optional link back to an inspiration card/note that seeded this plan item. */
   sourceNotePath?: string;
   /** The actor that proposed this item. Defaults to the local user. */
@@ -71,6 +83,7 @@ export interface CreatePlanItemInput {
   status?: PlanItemStatus;
   execution?: CreatePlanExecutionInput;
   completion_receipt?: PlanCompletionReceipt;
+  study_telemetry?: PlanStudyTelemetry;
 }
 
 export type CreateAgentPlanItemInput = Omit<
@@ -101,6 +114,7 @@ export interface UpdatePlanItemPatch {
   source_actor?: PlanSourceActor;
   execution?: PlanExecutionPatch;
   completion_receipt?: PlanCompletionReceipt | null;
+  study_telemetry?: PlanStudyTelemetry | null;
 }
 
 export interface PlanSourceNote {
@@ -131,6 +145,7 @@ export interface PlanItem {
     timezone: "Asia/Shanghai";
     fixed: boolean;
     preview: boolean;
+    width_ratio?: number;
   };
   source: {
     channel: "legacy_markdown" | "plan_ledger";
@@ -141,6 +156,7 @@ export interface PlanItem {
   source_note?: PlanSourceNote;
   execution: PlanExecution;
   completion_receipt?: PlanCompletionReceipt;
+  study_telemetry?: PlanStudyTelemetry;
   confirmation: {
     required: boolean;
     status: "not_required";
@@ -347,6 +363,9 @@ export class PlanLedgerService {
               timezone: "Asia/Shanghai" as const,
               fixed: false,
               preview: false,
+              ...(clampScheduleWidthRatio(input.widthRatio) !== undefined
+                ? { width_ratio: clampScheduleWidthRatio(input.widthRatio) }
+                : {}),
             },
           }
         : {}),
@@ -359,6 +378,9 @@ export class PlanLedgerService {
       ...(sourceNotePath ? { source_note: { path: sourceNotePath, kind: "inspiration" as const } } : {}),
       execution,
       ...(input.completion_receipt ? { completion_receipt: normalizeCompletionReceipt(input.completion_receipt) } : {}),
+      ...(input.study_telemetry && hasStudyTelemetry(normalizeStudyTelemetry(input.study_telemetry))
+        ? { study_telemetry: normalizeStudyTelemetry(input.study_telemetry) }
+        : {}),
       confirmation: {
         required: false,
         status: "not_required",
@@ -835,6 +857,14 @@ export class PlanLedgerService {
       ...(normalizedItem.completion_receipt
         ? { completion_receipt: { ...normalizedItem.completion_receipt } }
         : {}),
+      ...(normalizedItem.study_telemetry
+        ? {
+            study_telemetry: {
+              ...normalizedItem.study_telemetry,
+              ...(normalizedItem.study_telemetry.artifacts ? { artifacts: [...normalizedItem.study_telemetry.artifacts] } : {}),
+            },
+          }
+        : {}),
     };
     if (typeof patch.title === "string") next.title = patch.title;
     if (patch.kind === "focus" || patch.kind === "micro_task") next.kind = patch.kind;
@@ -846,13 +876,26 @@ export class PlanLedgerService {
     }
     if (typeof patch.plan_date === "string") next.plan_date = patch.plan_date;
     if (patch.schedule === null) delete next.schedule;
-    else if (patch.schedule) next.schedule = { ...patch.schedule, preview: false };
+    else if (patch.schedule) {
+      const widthRatio = clampScheduleWidthRatio(patch.schedule.width_ratio);
+      next.schedule = {
+        ...patch.schedule,
+        preview: false,
+        ...(widthRatio !== undefined ? { width_ratio: widthRatio } : {}),
+      };
+      if (widthRatio === undefined) delete next.schedule.width_ratio;
+    }
     if (patch.source_note === null) delete next.source_note;
     else if (patch.source_note) next.source_note = patch.source_note;
     if (normalizePlanActor(patch.source_actor)) next.source.actor = patch.source_actor as PlanSourceActor;
     if (patch.execution) next.execution = applyExecutionPatch(next.execution, patch.execution, next.title, next.status);
     if (patch.completion_receipt === null) delete next.completion_receipt;
     else if (patch.completion_receipt) next.completion_receipt = normalizeCompletionReceipt(patch.completion_receipt);
+    if (patch.study_telemetry === null) delete next.study_telemetry;
+    else if (patch.study_telemetry) {
+      const telemetry = normalizeStudyTelemetry(patch.study_telemetry);
+      if (hasStudyTelemetry(telemetry)) next.study_telemetry = telemetry;
+    }
     if (patch.updated_at) next.updated_at = patch.updated_at;
     return next;
   }
@@ -1215,6 +1258,49 @@ function hasCompletionReceipt(receipt: PlanCompletionReceipt): boolean {
   return Boolean(receipt.summary || receipt.result_path || receipt.completed_at);
 }
 
+function clampScheduleWidthRatio(value: unknown): number | undefined {
+  if (typeof value !== "number" || !Number.isFinite(value)) return undefined;
+  return Math.min(1, Math.max(0.25, Math.round(value * 100) / 100));
+}
+
+function normalizeStudyTelemetry(input: Partial<PlanStudyTelemetry>): PlanStudyTelemetry {
+  const normalized: PlanStudyTelemetry = {};
+  const subject = String(input.subject ?? "").trim();
+  const sessionId = String(input.session_id ?? "").trim();
+  const gapSummary = String(input.gap_summary ?? "").trim();
+  if (subject) normalized.subject = subject;
+  if (sessionId) normalized.session_id = sessionId;
+  if (typeof input.turns === "number" && Number.isFinite(input.turns) && input.turns >= 0) {
+    normalized.turns = Math.round(input.turns);
+  }
+  if (typeof input.active_minutes === "number" && Number.isFinite(input.active_minutes) && input.active_minutes >= 0) {
+    normalized.active_minutes = Math.round(input.active_minutes);
+  }
+  if (typeof input.raw_minutes === "number" && Number.isFinite(input.raw_minutes) && input.raw_minutes >= 0) {
+    normalized.raw_minutes = Math.round(input.raw_minutes);
+  }
+  if (gapSummary) normalized.gap_summary = gapSummary;
+  if (Array.isArray(input.artifacts)) {
+    const artifacts = [...new Set(input.artifacts.map(v => String(v ?? "").trim()).filter(Boolean))];
+    if (artifacts.length > 0) normalized.artifacts = artifacts;
+  }
+  if (input.layout_mode === "single" || input.layout_mode === "merged" || input.layout_mode === "parallel") {
+    normalized.layout_mode = input.layout_mode;
+  }
+  return normalized;
+}
+
+function hasStudyTelemetry(telemetry: PlanStudyTelemetry): boolean {
+  return Boolean(
+    telemetry.subject
+    || telemetry.session_id
+    || telemetry.turns !== undefined
+    || telemetry.active_minutes !== undefined
+    || telemetry.gap_summary
+    || (telemetry.artifacts && telemetry.artifacts.length > 0),
+  );
+}
+
 function mergePlanPatches(
   previous: (UpdatePlanItemPatch & { updated_at?: string }) | undefined,
   next: UpdatePlanItemPatch & { updated_at?: string },
@@ -1225,6 +1311,11 @@ function mergePlanPatches(
     ...((previous?.execution || next.execution)
       ? { execution: { ...(previous?.execution ?? {}), ...(next.execution ?? {}) } }
       : {}),
+    ...((previous?.study_telemetry || next.study_telemetry)
+      ? next.study_telemetry === null
+        ? { study_telemetry: null }
+        : { study_telemetry: { ...(previous?.study_telemetry ?? {}), ...(next.study_telemetry ?? {}) } }
+      : {}),
   };
 }
 
@@ -1233,6 +1324,7 @@ function normalizeLoadedPlanItem(item: Partial<PlanItem>): PlanItem {
   const status = normalizePlanItemStatus(item.status);
   const sourceInput = item.source as Partial<PlanItem["source"]> | undefined;
   const actor = normalizePlanActor(sourceInput?.actor) ?? "user";
+  const widthRatio = clampScheduleWidthRatio(item.schedule?.width_ratio);
   const schedule = item.schedule && typeof item.schedule === "object"
     ? {
         date: String(item.schedule.date ?? item.plan_date ?? ""),
@@ -1241,6 +1333,7 @@ function normalizeLoadedPlanItem(item: Partial<PlanItem>): PlanItem {
         timezone: "Asia/Shanghai" as const,
         fixed: Boolean(item.schedule.fixed),
         preview: Boolean(item.schedule.preview),
+        ...(widthRatio !== undefined ? { width_ratio: widthRatio } : {}),
       }
     : undefined;
   const normalized: PlanItem = {
@@ -1270,6 +1363,10 @@ function normalizeLoadedPlanItem(item: Partial<PlanItem>): PlanItem {
   if (item.completion_receipt) {
     const receipt = normalizeCompletionReceipt(item.completion_receipt);
     if (hasCompletionReceipt(receipt)) normalized.completion_receipt = receipt;
+  }
+  if (item.study_telemetry && typeof item.study_telemetry === "object") {
+    const telemetry = normalizeStudyTelemetry(item.study_telemetry);
+    if (hasStudyTelemetry(telemetry)) normalized.study_telemetry = telemetry;
   }
   return normalized;
 }

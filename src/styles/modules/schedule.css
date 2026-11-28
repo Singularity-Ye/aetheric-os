@@ -572,9 +572,14 @@
 .aos-schedule-time-card-action:hover { background: rgba(255, 255, 255, .96); }
 
 .aos-schedule-time-card:hover {
+  z-index: 6;
   border-color: rgba(47, 142, 166, .34);
   background: rgba(212, 243, 249, .94);
   box-shadow: 0 2px 5px rgba(40, 70, 86, .08), 0 12px 24px rgba(40, 70, 86, .075);
+}
+.aos-schedule-time-card.is-overlapped:hover {
+  z-index: 9;
+  min-width: 148px;
 }
 
 .aos-schedule-time-card.is-selected {
@@ -684,6 +689,78 @@
   transform: translateX(-50%);
   border-radius: 999px;
   background: rgba(47, 142, 166, .32);
+}
+
+.aos-schedule-width-handle {
+  position: absolute;
+  top: 22px;
+  right: 0;
+  bottom: 18px;
+  width: 9px;
+  display: grid;
+  place-items: center;
+  cursor: ew-resize;
+  touch-action: none;
+  opacity: 0;
+  z-index: 3;
+  transition: opacity .12s ease;
+}
+.aos-schedule-time-card:hover .aos-schedule-width-handle,
+.aos-schedule-time-card.is-selected .aos-schedule-width-handle {
+  opacity: 1;
+}
+.aos-schedule-width-handle::after {
+  content: "";
+  width: 3px;
+  height: 26px;
+  border-radius: 999px;
+  background: rgba(47, 142, 166, .34);
+}
+.aos-schedule-width-handle:hover::after {
+  background: rgba(23, 111, 134, .82);
+}
+.aos-schedule-study-pill {
+  margin-left: auto;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(46, 155, 101, .14);
+  color: #1f6f4a;
+  font-size: 9px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 65%;
+}
+.aos-schedule-width-pills {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.aos-schedule-width-pills-label {
+  font-size: 11px;
+  color: var(--aos-ink-muted);
+  margin-right: 4px;
+}
+.aos-schedule-width-pill {
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid var(--aos-border);
+  background: var(--aos-surface);
+  color: var(--aos-ink);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.aos-schedule-width-pill.is-active {
+  border-color: rgba(47, 142, 166, .55);
+  background: rgba(47, 142, 166, .14);
+  color: #176f86;
+}
+.aos-schedule-study-detail {
+  border-left: 3px solid rgba(46, 155, 101, .75);
 }
 
 .aos-schedule-focus-strip {
