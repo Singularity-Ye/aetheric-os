@@ -6,6 +6,7 @@ import {
   normalizeQuestionBankManifest,
   normalizeQuestionBankShard,
   normalizeQuestionProgressLedger,
+  resolveQuestionImageVaultPath,
   type QuestionBankManifest,
   type QuestionBankManifestEntry,
   type QuestionItem,
@@ -207,7 +208,7 @@ export class QuestionBankService {
   }
 
   resolveQuestionImageUrl(relativeImagePath: string): string {
-    const fullPath = this.resolveBankFile(relativeImagePath);
+    const fullPath = normalizePath(resolveQuestionImageVaultPath(relativeImagePath, this.getBankBasePath()));
     return this.app.vault.adapter.getResourcePath(fullPath);
   }
 

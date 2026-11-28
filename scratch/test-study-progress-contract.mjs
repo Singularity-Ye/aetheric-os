@@ -449,5 +449,24 @@ const subjCardMd = qb.buildErrorCardMarkdown({
   errorCardPath: targetPath,
 });
 assert.ok(!subjCardMd.includes("`【答案要点】"), "Subjective LaTeX answer preview must not be backtick-wrapped in error card");
+assert.equal(
+  qb.resolveQuestionImageVaultPath("images/408-2025-T33.webp", ".scriptorium-bank/2028考研题库"),
+  ".scriptorium-bank/2028考研题库/images/408-2025-T33.webp",
+);
+assert.equal(
+  qb.resolveQuestionImageVaultPath("01_藏经阁（知识库）/archive_raw（原始证据库）/网课原档/408-计算机网络/王道_2027习题讲解/assets/seg_001.webp", ".scriptorium-bank/2028考研题库"),
+  "01_藏经阁（知识库）/archive_raw（原始证据库）/网课原档/408-计算机网络/王道_2027习题讲解/assets/seg_001.webp",
+);
+const vaultImgCard = qb.buildErrorCardMarkdown({
+  ...shard.questions[0],
+  image_paths: ["01_藏经阁（知识库）/archive_raw（原始证据库）/网课原档/408-计算机网络/王道_2027习题讲解/assets/seg_001.webp"],
+}, {
+  todayIso: "2026-11-28",
+  chosenAnswer: "B",
+  errorCardPath: targetPath,
+  bankBasePath: ".scriptorium-bank/2028考研题库",
+});
+assert.ok(vaultImgCard.includes("![[seg_001.webp]]"), "Vault-indexed archive_raw figures should embed directly in error cards");
+assert.ok(qbServiceSrc.includes("resolveQuestionImageVaultPath"), "QuestionBankService must resolve Vault-relative and bank-relative images");
 
 console.log("Study progress & schedule layout contract: all assertions passed");

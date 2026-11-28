@@ -289,6 +289,31 @@ export function buildErrorCardTargetPath(
   return root ? `${root}/${folder}/${fileName}` : `${folder}/${fileName}`;
 }
 
+const VAULT_ROOT_IMAGE_PREFIXES = [
+  "00_松果池（收件箱）/",
+  "01_藏经阁（知识库）/",
+  "02_丹炉间（项目区）/",
+  "03_生活簿（生活区）/",
+  "04_图库/",
+  "05_观心阁（观己·观人·待人·待己）/",
+  "10_信息雷达/",
+  "attachments/",
+];
+
+export function resolveQuestionImageVaultPath(imagePath: string, bankBasePath: string): string {
+  const clean = normalizeText(imagePath).replace(/\\/g, "/").replace(/^\/+/, "");
+  if (!clean) return "";
+  const base = normalizeText(bankBasePath).replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
+  if (
+    (base && clean.startsWith(`${base}/`))
+    || clean.startsWith(".")
+    || VAULT_ROOT_IMAGE_PREFIXES.some(prefix => clean.startsWith(prefix))
+  ) {
+    return clean;
+  }
+  return base ? `${base}/${clean}` : clean;
+}
+
 export function isShortPlainAnswer(question: Pick<QuestionItem, "q_type" | "answer">): boolean {
   const ans = normalizeText(question.answer);
   if (!ans) return false;
@@ -315,9 +340,11 @@ export function buildErrorCardMarkdown(
     ([key, val]) => `- **${key}.** ${val}`,
   );
   const imageLines = question.image_paths.map(rel => {
-    const target = opts.bankBasePath
-      ? `${opts.bankBasePath.replace(/\/+$/, "")}/${rel.replace(/^\/+/, "")}`
-      : rel;
+    const target = resolveQuestionImageVaultPath(rel, opts.bankBasePath ?? "");
+    if (target && !target.startsWith(".")) {
+      const basename = target.split("/").pop() || target;
+      return `![[${basename}]]`;
+    }
     return `> 原题配图路径：\`${target}\``;
   });
   const wikiLinks = question.knowledge_tags.length > 0
