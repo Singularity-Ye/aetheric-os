@@ -52,7 +52,7 @@ export interface SchedulePageContext {
  */
 export class SchedulePage {
   public selectedScheduleItemId: string | null = null;
-  public scheduleDetailOpen = true;
+  public scheduleDetailOpen = false;
   public scheduleRenderToken = 0;
   private timelineViewMode: "week" | "day" = "week";
   private focusedDate: string | null = null;
@@ -897,8 +897,10 @@ export class SchedulePage {
               : selectedItem.execution.status === "failed"
                 ? "上轮执行失败，可查看错误后重新排队；不会伪装成已完成。"
                 : "这是 Agent 任务；先进入队列，再由执行器领取并产出结果。"
+          : selectedItem.status === "done"
+            ? "这张卡已经标记为已完成。如需回退修改，可点击下方“恢复”；来源灵感仍保留在灵感轨中。"
           : selectedItem.schedule?.preview
-          ? "这是旧清单给出的建议时段，尚未算作真实时间块；拖入时间轴或点击“排今天”才会加入计划。"
+            ? "这是旧清单给出的建议时段，尚未算作真实时间块；拖入时间轴或点击“排今天”才会加入计划。"
           : this.isActualSchedule(selectedItem)
             ? "这张卡已经加入时间轴，但还没有完成。点击“完成”才表示任务执行完毕；来源灵感会继续保留在灵感轨，不再回到未挂接列表。"
             : selectedItem.source_note
