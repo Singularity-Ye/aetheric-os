@@ -19,6 +19,8 @@ export interface AethericShellHistorySnapshot {
   graphFolderPath?: string;
   /** Optional study internal navigation snapshot for mouse X1/X2 back/forward. */
   studySession?: StudySessionState;
+  /** Whether the Inspiration recycle bin view is active. */
+  inspirationRecycleOpen?: boolean;
 }
 
 export interface AethericShellHistoryHost {

@@ -435,6 +435,7 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
       graphScope: this.graphScope,
       graphFolderPath: this.graphFolderPath,
       ...(state.activeModule === "study" ? { studySession: this.pages.getStudySessionSnapshot() } : {}),
+      ...(state.activeModule === "inspiration" ? { inspirationRecycleOpen: this.inspirationRecycleOpen } : {}),
     };
   }
 
@@ -446,6 +447,11 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
       this.graphScope = snapshot.graphScope as GraphScope;
     }
     this.graphFolderPath = snapshot.graphFolderPath;
+    const targetRecycleOpen = activeModule === "inspiration" && Boolean(snapshot.inspirationRecycleOpen);
+    if (this.inspirationRecycleOpen !== targetRecycleOpen) {
+      this.inspirationRecycleOpen = targetRecycleOpen;
+      this.slotManager.markDirty("inspiration");
+    }
     if (snapshot.studySession) {
       this.slotManager.markDirty("study");
       this.pages.restoreStudySessionSnapshot(snapshot.studySession, this.plugin.store.getSnapshot().activeModule);
@@ -781,11 +787,12 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
         this.slotManager.markDirty("inspiration");
         this.getModeRailView().syncActiveState(module, false);
         this.renderMain();
+        if (pushHistory) this.recordHistoryState(true);
       }
       return;
     }
     const startedAt = performance.now();
-    if (module === "inspiration" && this.inspirationRecycleOpen) {
+    if (this.inspirationRecycleOpen) {
       this.inspirationRecycleOpen = false;
       this.slotManager.markDirty("inspiration");
     }

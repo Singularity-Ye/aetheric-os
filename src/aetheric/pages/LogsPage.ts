@@ -11,6 +11,7 @@ export class LogsPage {
   constructor(private context: LogsPageContext) {}
 
   mount(parent: HTMLElement): void {
+    parent.empty();
     const entries = this.context.plugin.logBus.getEntries();
     const daemonEntries = entries.filter((entry: any) => entry.source.startsWith("hamaxiang."));
     const page = parent.createDiv({ cls: "aos-page" });

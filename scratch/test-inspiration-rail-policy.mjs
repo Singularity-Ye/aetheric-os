@@ -114,5 +114,12 @@ assert.ok(viewSource.includes("const area = inferInspirationAreaId(file.frontmat
 assert.ok(viewSource.includes("getHighValueRadarSignals"));
 assert.ok(viewSource.includes("...explicitCards, ...recentCandidates, ...radarSignals"));
 assert.ok(viewSource.includes("inspirationIdentity(file: KnowledgeNodeViewModel): string"));
+assert.match(viewSource, /render\(container:\s*HTMLElement\):\s*void\s*\{\s*container\.empty\(\);/, "InspirationPage.render must clear previous slot DOM before rendering");
+
+const modeRailSource = fs.readFileSync(new URL("../src/aetheric/ui/ModeRailView.ts", import.meta.url), "utf8");
+assert.ok(modeRailSource.includes('const recycleExclusive = isRecycleOpen && activeModule === "inspiration";'), "ModeRail must keep inspiration and recycle button states mutually exclusive");
+
+const shellSource = fs.readFileSync(new URL("../src/aetheric/AethericShellView.ts", import.meta.url), "utf8");
+assert.ok(shellSource.includes("inspirationRecycleOpen: this.inspirationRecycleOpen"), "History snapshots must record recycle bin state");
 
 console.log("Inspiration rail and area policy: passed, including capture identity, evidence exclusion and domain routing");

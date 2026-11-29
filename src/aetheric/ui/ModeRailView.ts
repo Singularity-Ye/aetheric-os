@@ -85,14 +85,15 @@ export class ModeRailView {
       this.render();
       return;
     }
+    const recycleExclusive = isRecycleOpen && activeModule === "inspiration";
     for (const [id, button] of this.moduleButtons.entries()) {
       if (!button.isConnected) {
         this.render();
         return;
       }
-      button.classList.toggle("is-active", id === activeModule);
+      button.classList.toggle("is-active", id === activeModule && !(id === "inspiration" && recycleExclusive));
     }
-    this.recycleButtonEl?.classList.toggle("is-active", isRecycleOpen);
+    this.recycleButtonEl?.classList.toggle("is-active", recycleExclusive);
     this.updateErrorReviewBadge();
     this.updateRecycleBadge();
   }
@@ -108,6 +109,7 @@ export class ModeRailView {
     const state = this.ctx.plugin.store.getSnapshot();
     const layout = normalizeModuleLayout(state.moduleLayout);
     const active = state.activeModule;
+    const recycleOpen = active === "inspiration" && this.ctx.isInspirationRecycleOpen();
     modeRail.classList.toggle("is-editing", this.moduleLayoutEditing);
 
     const modulesById = new Map(MODULES.map(module => [module.id, module]));
@@ -125,7 +127,7 @@ export class ModeRailView {
 
       const button = item.createEl("button", { cls: "aos-mode-button" });
       this.moduleButtons.set(module.id, button);
-      button.classList.toggle("is-active", module.id === active);
+      button.classList.toggle("is-active", module.id === active && !(module.id === "inspiration" && recycleOpen));
       const shortcut = shortcutSettings[MODULE_SHORTCUT_IDS[module.id]];
       const tooltip = shortcut ? `${module.label} · ${formatShortcut(shortcut)}` : module.label;
       button.setAttribute("aria-label", this.moduleLayoutEditing ? `${tooltip} · 拖动排序` : tooltip);
@@ -172,7 +174,7 @@ export class ModeRailView {
         title: "打开工作台回收站；可恢复或彻底删除已回收灵感",
       },
     });
-    recycleButton.classList.toggle("is-active", this.ctx.isInspirationRecycleOpen());
+    recycleButton.classList.toggle("is-active", recycleOpen);
     const recycleIcon = recycleButton.createSpan({ cls: "aos-mode-icon" });
     setIcon(recycleIcon, "trash-2");
     this.recycleButtonEl = recycleButton;

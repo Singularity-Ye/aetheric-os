@@ -160,6 +160,7 @@ export class InspirationPage {
     this.inspirationRecycleOpen = true;
     const activeModule = this.plugin.store.getSnapshot().activeModule;
     if (activeModule !== "inspiration") this.plugin.store.patch({ activeModule: "inspiration" });
+    if (this.containerEl) this.containerEl.scrollTop = 0;
     this.context.renderModeRail();
     this.context.renderMain();
     this.context.renderContext();
@@ -1028,6 +1029,7 @@ export class InspirationPage {
   }
 
   render(container: HTMLElement): void {
+    container.empty();
     const page = container.createDiv({ cls: "aos-page aos-inspiration-page" });
     if (this.inspirationRecycleOpen) {
       this.renderInspirationRecycleBinPage(page);
@@ -1212,8 +1214,10 @@ export class InspirationPage {
     const back = this.createWorkbenchActionButton(actions, "返回灵感区", "arrow-left", "is-quiet", "返回默认灵感轨");
     back.addEventListener("click", () => {
       this.inspirationRecycleOpen = false;
+      if (this.containerEl) this.containerEl.scrollTop = 0;
       this.context.renderModeRail();
       this.context.renderMain();
+      this.context.recordHistoryState(true);
     });
     const refresh = this.createWorkbenchActionButton(actions, "刷新", "refresh-cw", "is-quiet", "重建 Vault 索引并重新读取回收站列表");
     refresh.addEventListener("click", () => void this.refreshWorkbenchIndexAndView(refresh, "回收站"));
