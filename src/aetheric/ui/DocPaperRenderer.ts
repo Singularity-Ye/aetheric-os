@@ -1,5 +1,5 @@
 import { App, Component, MarkdownRenderer, Notice, TFile, setIcon } from "obsidian";
-import { enhanceEmbeddedIframes, resolveRenderedVaultImages } from "../DocMediaResolver";
+import { enhanceEmbeddedIframes, isVaultHtmlTarget, resolveRenderedVaultImages } from "../DocMediaResolver";
 import { attachMiddleClickOpen } from "./AosUI";
 import { attachHorizontalDragScroll } from "./DragScrollHelper";
 
@@ -164,8 +164,9 @@ export class DocPaperRenderer {
       docComponent.registerDomEvent(bodyEl, "mouseover", (event: any) => {
         const target = event.target as HTMLElement;
         if (target.tagName === "A" && target.classList.contains("internal-link")) {
+          if (target.classList.contains("aos-html-demo-pill")) return;
           const linktext = target.getAttribute("data-href") || target.getAttribute("href");
-          if (linktext) {
+          if (linktext && !isVaultHtmlTarget(linktext)) {
             this.app.workspace.trigger("hover-link", {
               event,
               source: "aetheric-os",
@@ -191,6 +192,8 @@ export class DocPaperRenderer {
       docComponent.registerDomEvent(bodyEl, "click", (event: any) => {
         const target = (event.target as HTMLElement).closest("a.internal-link");
         if (!target) return;
+        const linktext = target.getAttribute("data-href") || target.getAttribute("href") || "";
+        if (target.classList.contains("aos-html-demo-pill") || isVaultHtmlTarget(linktext)) return;
         event.preventDefault();
         const destPath = resolveTargetPath(target);
         if (destPath) options.onOpenInternalPath?.(destPath, false);
@@ -199,13 +202,18 @@ export class DocPaperRenderer {
       docComponent.registerDomEvent(bodyEl, "mousedown", (event: MouseEvent) => {
         if (event.button !== 1) return;
         const target = (event.target as HTMLElement | null)?.closest("a.internal-link");
-        if (target) event.preventDefault();
+        if (!target) return;
+        const linktext = target.getAttribute("data-href") || target.getAttribute("href") || "";
+        if (target.classList.contains("aos-html-demo-pill") || isVaultHtmlTarget(linktext)) return;
+        event.preventDefault();
       });
 
       docComponent.registerDomEvent(bodyEl, "auxclick", (event: MouseEvent) => {
         if (event.button !== 1) return;
         const target = (event.target as HTMLElement | null)?.closest("a.internal-link");
         if (!target) return;
+        const linktext = target.getAttribute("data-href") || target.getAttribute("href") || "";
+        if (target.classList.contains("aos-html-demo-pill") || isVaultHtmlTarget(linktext)) return;
         event.preventDefault();
         event.stopPropagation();
         const destPath = resolveTargetPath(target);

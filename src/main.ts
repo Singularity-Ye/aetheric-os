@@ -30,6 +30,7 @@ import { PathResolver } from "./aetheric/PathResolver";
 import { AgentGatewayService } from "./aetheric/gateway/AgentGateway";
 import { VaultToolHandler } from "./aetheric/gateway/VaultToolHandler";
 import { AethericDiagnosticsModal } from "./aetheric/pages/AethericDiagnosticsModal";
+import { HtmlDemoPopover } from "./aetheric/ui/HtmlDemoPopover";
 
 
 export interface DaemonProbe {
@@ -51,6 +52,7 @@ export default class ScriptoriumPlugin extends Plugin {
   nativeUi = new NativeUiService();
   layoutCoordinator!: LayoutCoordinator;
   planLedger!: PlanLedgerService;
+  htmlDemoPopover!: HtmlDemoPopover;
   navigationHistory!: NavigationHistoryService;
   indexService!: VaultIndexService;
   hamasxiangAdapter!: HamasxiangAdapter;
@@ -118,6 +120,8 @@ export default class ScriptoriumPlugin extends Plugin {
     this.registerEvent(this.app.vault.on("rename", () => this.pathResolver.invalidateCache()));
     this.layoutCoordinator = new LayoutCoordinator(this.app, this.nativeUi);
     this.planLedger = new PlanLedgerService(this.app);
+    this.htmlDemoPopover = new HtmlDemoPopover(this.app);
+    this.htmlDemoPopover.registerGlobalHooks(this);
     this.store = new AethericStore(this.settings.shellState, state => {
       this.settings.shellState = state;
       this.scheduleSave();
@@ -370,6 +374,7 @@ export default class ScriptoriumPlugin extends Plugin {
     if (this.scheduleLedgerRefreshTimer !== null) window.clearTimeout(this.scheduleLedgerRefreshTimer);
     this.hamasxiangAdapter?.dispose();
     this.navigationHistory?.destroy();
+    this.htmlDemoPopover?.destroy();
     this.imageGovernance?.stop();
     this.layoutCoordinator?.restore();
     if (this.analyticsService) {

@@ -1,7 +1,21 @@
 import { App, TFile, normalizePath } from "obsidian";
 
 const EXTERNAL_OR_RESOLVED_SCHEME = /^(?:https?|app|data|blob|capacitor):/i;
+const OBSIDIAN_APP_URL_PREFIX = /^app:\/\/obsidian\.md\//i;
 const IMAGE_EXTENSION_PATTERN = /\.(?:png|jpe?g|webp|gif|svg|bmp|avif)$/i;
+const HTML_EXTENSION_PATTERN = /\.html?$/i;
+
+export interface ResolvedVaultHtmlFile {
+  path: string;
+  title: string;
+  read: () => Promise<string>;
+}
+
+export interface HtmlDemoPopoverController {
+  scheduleHoverOpen: (anchor: HTMLElement, rawTarget: string, sourcePath: string, titleHint?: string) => void;
+  scheduleHoverClose: () => void;
+  openPinned: (anchor: HTMLElement, rawTarget: string, sourcePath: string, titleHint?: string) => Promise<void>;
+}
 
 /** Safely decode URI segments without throwing on malformed percent escapes. */
 function safeDecodeUri(value: string): string {
@@ -10,6 +24,175 @@ function safeDecodeUri(value: string): string {
   } catch {
     return value;
   }
+}
+
+/** Normalize a raw anchor attribute (`href` or `data-href`) into a clean Vault target candidate. */
+export function normalizeRawVaultTarget(rawTarget: string): string {
+  let stripped = rawTarget.trim().replace(OBSIDIAN_APP_URL_PREFIX, "");
+  if (stripped.startsWith("![[") && stripped.endsWith("]]")) {
+    stripped = stripped.slice(3, -2);
+  } else if (stripped.startsWith("[[") && stripped.endsWith("]]")) {
+    stripped = stripped.slice(2, -2);
+  }
+  return safeDecodeUri(stripped)
+    .split("|")[0]
+    .split("#")[0]
+    .split("?")[0]
+    .trim();
+}
+
+/** Return true if the link points to a local Vault `.html` / `.htm` asset rather than a remote URL. */
+export function isVaultHtmlTarget(rawTarget: string): boolean {
+  const cleaned = normalizeRawVaultTarget(rawTarget);
+  if (!cleaned || EXTERNAL_OR_RESOLVED_SCHEME.test(cleaned)) return false;
+  return HTML_EXTENSION_PATTERN.test(cleaned);
+}
+
+/**
+ * Find a Markdown link `[label](target.html)` or wikilink `[[target.html|label]]`
+ * at character index `ch` inside a Live Preview source line.
+ */
+export function findHtmlLinkAtLineOffset(lineText: string, ch: number): { target: string; label: string } | null {
+  if (!lineText || ch < 0) return null;
+
+  const mdPattern = /!?\[([^\]]*)\]\(([^)\n]+)\)/g;
+  for (const match of lineText.matchAll(mdPattern)) {
+    const start = match.index ?? -1;
+    if (start < 0) continue;
+    const end = start + match[0].length;
+    if (ch >= start && ch <= end) {
+      const target = (match[2] || "").trim().replace(/^<|>$/g, "");
+      if (isVaultHtmlTarget(target)) {
+        return { target, label: (match[1] || "").trim() || target };
+      }
+    }
+  }
+
+  const wikiPattern = /!?\[\[([^\]|\n]+)(?:\|([^\]\n]*))?\]\]/g;
+  for (const match of lineText.matchAll(wikiPattern)) {
+    const start = match.index ?? -1;
+    if (start < 0) continue;
+    const end = start + match[0].length;
+    if (ch >= start && ch <= end) {
+      const target = (match[1] || "").trim();
+      if (isVaultHtmlTarget(target)) {
+        return { target, label: (match[2] || "").trim() || target };
+      }
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Resolve a Vault `.html` / `.htm` interactive demo file.
+ * Falls back to `vault.adapter.exists/read` when Obsidian's "Detect all file extensions"
+ * core setting is disabled so HTML demos in `assets/` never appear missing.
+ */
+export async function resolveVaultHtmlFile(
+  app: App,
+  rawTarget: string,
+  sourcePath: string,
+): Promise<ResolvedVaultHtmlFile | null> {
+  if (!isVaultHtmlTarget(rawTarget)) return null;
+  const cleaned = normalizeRawVaultTarget(rawTarget);
+  const direct = resolveVaultMediaFile(app, cleaned, sourcePath);
+  if (direct instanceof TFile) {
+    return {
+      path: direct.path,
+      title: direct.basename,
+      read: () => app.vault.cachedRead(direct),
+    };
+  }
+
+  const adapter = app.vault?.adapter;
+  if (!adapter || typeof adapter.exists !== "function" || typeof adapter.read !== "function") {
+    return null;
+  }
+
+  const cleanRel = cleaned.replace(/^\.\//, "").replace(/^\/+/, "");
+  if (!cleanRel || cleanRel.split("/").includes("..")) return null;
+  const parentDir = sourcePath.includes("/") ? sourcePath.slice(0, sourcePath.lastIndexOf("/")) : "";
+  const candidates = [
+    parentDir ? normalizePath(`${parentDir}/${cleanRel}`) : "",
+    parentDir && !cleanRel.includes("/") ? normalizePath(`${parentDir}/assets/${cleanRel}`) : "",
+    normalizePath(cleanRel),
+  ].filter(Boolean);
+
+  for (const candidate of [...new Set(candidates)]) {
+    if (candidate.split("/").includes("..")) continue;
+    try {
+      if (await adapter.exists(candidate)) {
+        const fileName = candidate.split("/").pop() || candidate;
+        return {
+          path: candidate,
+          title: fileName.replace(HTML_EXTENSION_PATTERN, ""),
+          read: () => adapter.read(candidate),
+        };
+      }
+    } catch {
+      // keep trying fallback candidates
+    }
+  }
+  return null;
+}
+
+/**
+ * Upgrade rendered links/embeds targeting local Vault `.html` demos into interactive
+ * hover-preview & click-pin Popover pills, blocking native `hover-link` raw previews.
+ */
+export function attachInteractiveHtmlPopovers(
+  app: App,
+  containerEl: HTMLElement,
+  sourcePath: string,
+  popover: HtmlDemoPopoverController,
+): void {
+  const doc = containerEl.ownerDocument;
+  const bindInteraction = (el: HTMLElement, rawTarget: string, labelText: string): void => {
+    if (el.dataset.aosHtmlDemoBound === "1") return;
+    el.dataset.aosHtmlDemoBound = "1";
+    el.classList.add("aos-html-demo-pill");
+    el.setAttribute("aria-haspopup", "dialog");
+    el.setAttribute("title", "悬停预览交互图解 · 点击固定弹窗（断网单文件沙箱运行）");
+
+    el.addEventListener("mouseover", event => {
+      event.stopPropagation();
+      popover.scheduleHoverOpen(el, rawTarget, sourcePath, labelText);
+    });
+    el.addEventListener("mouseleave", () => {
+      popover.scheduleHoverClose();
+    });
+    el.addEventListener("click", event => {
+      event.preventDefault();
+      event.stopPropagation();
+      void popover.openPinned(el, rawTarget, sourcePath, labelText);
+    });
+    el.addEventListener("auxclick", event => {
+      if (event.button !== 1) return;
+      event.preventDefault();
+      event.stopPropagation();
+      void popover.openPinned(el, rawTarget, sourcePath, labelText);
+    });
+  };
+
+  containerEl.querySelectorAll<HTMLAnchorElement>("a").forEach(anchor => {
+    const rawTarget = (anchor.getAttribute("data-href") || anchor.getAttribute("href") || "").trim();
+    if (!isVaultHtmlTarget(rawTarget)) return;
+    const label = (anchor.textContent || "").trim() || normalizeRawVaultTarget(rawTarget);
+    bindInteraction(anchor, rawTarget, label);
+  });
+
+  containerEl.querySelectorAll<HTMLElement>(".internal-embed").forEach(embed => {
+    const rawTarget = (embed.getAttribute("src") || "").trim();
+    if (!isVaultHtmlTarget(rawTarget)) return;
+    const cleanTarget = normalizeRawVaultTarget(rawTarget);
+    const shortName = cleanTarget.split("/").pop()?.replace(HTML_EXTENSION_PATTERN, "") || cleanTarget;
+    const button = doc.createElement("button");
+    button.type = "button";
+    button.textContent = `▶ 交互演示 · ${shortName}`;
+    bindInteraction(button, rawTarget, shortName);
+    embed.replaceChildren(button);
+  });
 }
 
 /** Resolve a relative Markdown image path or wikilink target to a Vault TFile. */
