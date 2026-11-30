@@ -141,7 +141,7 @@ export const DEFAULT_STUDY_PROFILE: StudyProfileConfig = {
     "02_丹炉间（项目区）",
     "03_生活簿（生活区）",
   ],
-  reviewIntervalsDays: [2, 5, 12],
+  reviewIntervalsDays: [14, 30],
 };
 
 export function resolveStudyProfile(override?: Partial<StudyProfileConfig> | null): StudyProfileConfig {
@@ -424,7 +424,7 @@ export interface ErrorReviewProgression {
   interval_days: number | null;
 }
 
-const ERROR_REVIEW_INTERVALS_DAYS = [2, 5, 12] as const;
+const ERROR_REVIEW_INTERVALS_DAYS = [14, 30] as const;
 
 export type ErrorReviewDecision = "again" | "normal" | "mastered";
 
@@ -711,7 +711,7 @@ export function computeNextErrorReviewState(
   todayDateStr: string,
   profile: StudyProfileConfig = DEFAULT_STUDY_PROFILE,
 ): ErrorReviewProgression {
-  const intervals = profile.reviewIntervalsDays.length > 0 ? profile.reviewIntervalsDays : [2, 5, 12];
+  const intervals = profile.reviewIntervalsDays.length > 0 ? profile.reviewIntervalsDays : [...DEFAULT_STUDY_PROFILE.reviewIntervalsDays];
   const countRaw = Number(frontmatter?.review_count);
   const currentCount = Number.isFinite(countRaw) && countRaw >= 0 ? Math.floor(countRaw) : 0;
   const nextCount = currentCount + 1;

@@ -880,5 +880,27 @@ export class ScriptoriumSettingTab extends PluginSettingTab {
           };
           await this.plugin.saveSettings();
         }));
+
+    new Setting(containerEl)
+      .setName("错题盲刷间隔天数（逗号分隔）")
+      .setDesc("盲刷点「[2] 有点印象」后的推迟天数序列（新错题默认 +1 天首刷；走完序列即标为「已掌握」出队）。例如 14, 30 表示：一刷后 +14 天、二刷后 +30 天、三刷后出队。")
+      .addText(text => text
+        .setPlaceholder(DEFAULT_STUDY_PROFILE.reviewIntervalsDays.join(", "))
+        .setValue((currentStudy.reviewIntervalsDays ?? DEFAULT_STUDY_PROFILE.reviewIntervalsDays).join(", "))
+        .onChange(async value => {
+          const trimmed = value.trim();
+          const parsed = trimmed
+            ? trimmed
+                .split(/[,，\s]+/)
+                .map(token => Math.floor(Number(token)))
+                .filter(num => Number.isFinite(num) && num >= 1)
+            : [...DEFAULT_STUDY_PROFILE.reviewIntervalsDays];
+          if (trimmed && parsed.length === 0) return;
+          this.plugin.settings.studyProfile = {
+            ...(this.plugin.settings.studyProfile ?? {}),
+            reviewIntervalsDays: parsed.length > 0 ? parsed : [...DEFAULT_STUDY_PROFILE.reviewIntervalsDays],
+          };
+          await this.plugin.saveSettings();
+        }));
   }
 }

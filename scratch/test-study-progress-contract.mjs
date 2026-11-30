@@ -44,26 +44,25 @@ assert.deepEqual(due.map(d => d.title), ["逾期题", "今日题"]);
 assert.equal(due[0].overdueDays, 3);
 assert.equal(due[1].overdueDays, 0);
 
-// 3. Spaced repetition cadence: +2d -> +5d -> +12d -> 已掌握
+// 3. Spaced repetition cadence: default [14, 30] (+14d -> +30d -> 已掌握) & custom override
 const s1 = policy.computeNextErrorReviewState({ review_count: 0, mastery_status: "待二刷" }, "2026-11-24");
 assert.equal(s1.review_count, 1);
-assert.equal(s1.next_review, "2026-11-26");
+assert.equal(s1.next_review, "2026-12-08");
 assert.equal(s1.mastery_status, "待二刷");
 
-const s2 = policy.computeNextErrorReviewState({ review_count: 1, mastery_status: "待二刷" }, "2026-11-26");
+const s2 = policy.computeNextErrorReviewState({ review_count: 1, mastery_status: "待二刷" }, "2026-12-08");
 assert.equal(s2.review_count, 2);
-assert.equal(s2.next_review, "2026-12-01");
+assert.equal(s2.next_review, "2027-01-07");
 assert.equal(s2.mastery_status, "待三刷");
 
-const s3 = policy.computeNextErrorReviewState({ review_count: 2, mastery_status: "待三刷" }, "2026-12-01");
+const s3 = policy.computeNextErrorReviewState({ review_count: 2, mastery_status: "待三刷" }, "2027-01-07");
 assert.equal(s3.review_count, 3);
-assert.equal(s3.next_review, "2026-12-13");
-assert.equal(s3.mastery_status, "待三刷");
+assert.equal(s3.next_review, null);
+assert.equal(s3.mastery_status, "已掌握");
 
-const s4 = policy.computeNextErrorReviewState({ review_count: 3, mastery_status: "待三刷" }, "2026-12-13");
-assert.equal(s4.review_count, 4);
-assert.equal(s4.next_review, null);
-assert.equal(s4.mastery_status, "已掌握");
+const customIntervalsProfile = policy.resolveStudyProfile({ reviewIntervalsDays: [2, 5, 12] });
+const c1 = policy.computeNextErrorReviewState({ review_count: 0, mastery_status: "待二刷" }, "2026-11-24", customIntervalsProfile);
+assert.equal(c1.next_review, "2026-11-26");
 
 // 4. Transpile & UI integration contract check
 for (const rel of [
