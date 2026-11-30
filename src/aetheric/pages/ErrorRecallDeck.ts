@@ -5,8 +5,11 @@ import {
   formatCompactErrorCardTitle,
   getErrorSubjectTone,
   splitErrorCardRecallSections,
+  type DailyErrorReviewPlan,
+  type DeferredErrorCard,
   type ErrorCardSummary,
   type ErrorReviewDecision,
+  type TodayErrorProgress,
 } from "../StudyProgressPolicy";
 import type { StudyProgressService } from "../services/StudyProgressService";
 import { AosUI, attachMiddleClickOpen } from "../ui/AosUI";
@@ -195,7 +198,10 @@ export class ErrorRecallDeck {
     const container = this.host;
     container.empty();
 
-    const allDueCards = this.options.cards ? this.queue : this.studyService.getDueErrorCards(this.todayDateStr);
+    const plan: DailyErrorReviewPlan | null = this.options.cards
+      ? null
+      : this.studyService.getDailyErrorReviewPlan(this.todayDateStr);
+    const allDueCards = plan ? plan.todayBatch : this.queue;
     if (!this.options.cards && this.mode === "list") {
       this.queue = [...allDueCards];
     }
@@ -208,7 +214,7 @@ export class ErrorRecallDeck {
       currentCardPath: currentCard?.path ?? "",
     });
     if (this.mode === "list") {
-      this.renderListMode(container, allDueCards, todayProgress);
+      this.renderListMode(container, allDueCards, todayProgress, plan);
       return;
     }
     await this.renderRecallMode(container, seq, motion, todayProgress);
@@ -217,8 +223,10 @@ export class ErrorRecallDeck {
   private renderListMode(
     container: HTMLElement,
     dueCards: ErrorCardSummary[],
-    todayProgress: { clearedCount: number; dueCount: number; totalCount: number },
+    todayProgress: TodayErrorProgress,
+    plan: DailyErrorReviewPlan | null,
   ): void {
+    const profile = this.studyService.getStudyProfile();
     const summaryPanel = AosUI.panel(container, { className: "aos-recall-summary-panel" }).panelEl;
     const summaryRow = summaryPanel.createDiv({ cls: "aos-recall-summary-row" });
     const progressMeta = summaryRow.createDiv({ cls: "aos-recall-summary-meta" });
@@ -233,8 +241,20 @@ export class ErrorRecallDeck {
     } else {
       progressMeta.createDiv({
         cls: "aos-recall-summary-headline",
-        text: "扫描当前研学目录下 next_review <= 今天 的错题卡；按设定间隔或直接已掌握推进。",
+        text: "扫描当前研学目录下 next_review <= 今天 的错题卡；按跨科混排与每日配额推题。",
       });
+    }
+
+    if (plan && plan.totalDueCount > 0) {
+      const ruleBits: string[] = ["跨科轮询混排"];
+      if (plan.dailyLimit > 0) ruleBits.push(`每日上限 ${plan.dailyLimit} 题`);
+      if (profile.maxErrorCardsPerConceptPerDay > 0) {
+        ruleBits.push(`同考点每日至多 ${profile.maxErrorCardsPerConceptPerDay} 题`);
+      }
+      const noteText = plan.deferred.length > 0
+        ? `${ruleBits.join(" · ")}；到期总池 ${plan.totalDueCount} 题，已顺延 ${plan.deferred.length} 题防止雪崩。`
+        : `${ruleBits.join(" · ")}；当前共 ${plan.totalDueCount} 题待刷。`;
+      progressMeta.createDiv({ cls: "aos-recall-summary-note", text: noteText });
     }
 
     const filteredCards = this.getFilteredCards(dueCards);
@@ -286,9 +306,10 @@ export class ErrorRecallDeck {
     }
 
     const grid = container.createDiv({ cls: "aos-study-error-grid" });
+    const mainStack = grid.createDiv({ cls: "aos-study-main-stack" });
 
-    // Left/Main column: Due cards list
-    const listPanel = AosUI.panel(grid, {
+    // Left/Main column: Due cards list + collapsible deferred backlog
+    const listPanel = AosUI.panel(mainStack, {
       title: `今日待刷清单 (${filteredCards.length})`,
       className: "aos-recall-list-panel",
     }).panelEl;
@@ -297,7 +318,7 @@ export class ErrorRecallDeck {
       AosUI.empty(
         listPanel,
         todayProgress.clearedCount > 0
-          ? `今日 ${todayProgress.clearedCount} 道到期错题已全部清零，保持手感继续推进正课吧。`
+          ? `今日 ${todayProgress.clearedCount} 道推荐错题已全部清零，保持手感继续推进正课吧。`
           : "当前没有到期的待刷错题。",
       );
     } else {
@@ -338,9 +359,10 @@ export class ErrorRecallDeck {
           : card.nextReview
             ? "今日到期"
             : "首轮待刷";
+        const conceptTag = card.primaryConcept && card.primaryConcept !== card.chapter ? card.primaryConcept : "";
         info.createDiv({
           cls: `aos-recall-overview-meta ${card.overdueDays > 0 ? "is-overdue" : ""}`.trim(),
-          text: [card.subject, card.chapter, card.source, card.masteryStatus, dueLabel].filter(Boolean).join(" · "),
+          text: [card.subject, conceptTag, card.chapter, card.masteryStatus, dueLabel].filter(Boolean).join(" · "),
         });
 
         const rowActions = row.createDiv({ cls: "aos-recall-overview-actions" });
@@ -364,6 +386,59 @@ export class ErrorRecallDeck {
           });
         }
       });
+    }
+
+    const deferredList: DeferredErrorCard[] = (plan?.deferred ?? []).filter(
+      item => this.subjectFilter === "全部" || item.card.subject === this.subjectFilter,
+    );
+    if (deferredList.length > 0) {
+      const detailsEl = mainStack.createEl("details", { cls: "aos-panel aos-recall-deferred-panel" });
+      detailsEl.createEl("summary", {
+        cls: "aos-recall-deferred-summary",
+        text: `顺延排队池 (${deferredList.length} 题 · 同考点/超日配额已延后，展开可临时加练)`,
+      });
+      const deferredWrap = detailsEl.createDiv({ cls: "aos-recall-overview-list aos-recall-deferred-list" });
+      for (const item of deferredList) {
+        const card = item.card;
+        const tone = getErrorSubjectTone(card.subject);
+        const row = deferredWrap.createDiv({ cls: "aos-recall-overview-row is-deferred" });
+
+        const dot = row.createSpan({ cls: `aos-schedule-error-dot is-tone-${tone}` });
+        dot.setAttribute("aria-hidden", "true");
+
+        const info = row.createDiv({ cls: "aos-recall-overview-info" });
+        info.createDiv({
+          cls: "aos-recall-overview-title",
+          text: formatCompactErrorCardTitle(card.title, card.subject),
+        });
+        const dueLabel = card.overdueDays > 0 ? `逾期 ${card.overdueDays} 天` : "今日到期";
+        info.createDiv({
+          cls: "aos-recall-overview-meta",
+          text: [card.subject, card.primaryConcept, dueLabel, item.reasonLabel].filter(Boolean).join(" · "),
+        });
+
+        const rowActions = row.createDiv({ cls: "aos-recall-overview-actions" });
+        const drillBtn = this.createWorkbenchButton(rowActions, "加练", "play", "is-quiet", "立即进入此题盲刷");
+        drillBtn.addEventListener("click", event => {
+          event.stopPropagation();
+          this.queue = [card];
+          this.initialTotal = Math.max(1 + this.completedCount, 1);
+          this.currentIndex = 0;
+          this.answerRevealed = false;
+          this.hintRevealed = false;
+          this.mode = "recall";
+          this.cardMotion = "enter";
+          void this.render().then(() => this.options.onRecordHistory?.());
+        });
+        const openBtn = this.createWorkbenchButton(rowActions, "原文", "file-text", "is-quiet", "打开错题原笔记");
+        openBtn.addEventListener("click", event => {
+          event.stopPropagation();
+          this.options.onOpenNote?.(card.path, false);
+        });
+        attachMiddleClickOpen(openBtn, () => {
+          this.options.onOpenNote?.(card.path, true);
+        });
+      }
     }
 
     // Right column: Weak atomic concepts + Deck stats

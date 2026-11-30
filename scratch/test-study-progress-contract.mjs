@@ -453,6 +453,7 @@ const cardMd = qb.buildErrorCardMarkdown(shard.questions[0], {
 });
 assert.ok(cardMd.includes("type: error_card"));
 assert.ok(cardMd.includes("question_id: 408-2025-T36"));
+assert.ok(cardMd.includes("knowledge_tags:\n  - DHCP四步动态地址获取"));
 assert.ok(cardMd.includes("[[DHCP四步动态地址获取]]"));
 const recallSections = policy.splitErrorCardRecallSections(cardMd);
 assert.ok(recallSections.hasExplicitAnswerSection);
@@ -587,5 +588,69 @@ assert.equal(jumpTarget?.queryHint, "2.1-T");
 
 assert.ok(qbViewSrc.includes("看对应网课原档"));
 assert.ok(qbViewSrc.includes("未刷"));
+
+// 8. Anti-avalanche daily quota, cross-subject round-robin interleaving & same-concept dedup
+const conceptFm = policy.resolveErrorCardPrimaryConcept(
+  { knowledge_tags: ["TCP拥塞控制", "慢开始"], chapter: "Ch05-传输层" },
+  "Ch05-传输层",
+  "err/tcp1.md",
+  ["备选双链"],
+);
+assert.equal(conceptFm.primaryConcept, "TCP拥塞控制");
+
+const conceptAtomic = policy.resolveErrorCardPrimaryConcept(
+  { chapter: "Ch04-网络层" },
+  "Ch04-网络层",
+  "err/cidr.md",
+  ["CIDR子网划分"],
+);
+assert.equal(conceptAtomic.primaryConcept, "CIDR子网划分");
+
+const conceptChapter = policy.resolveErrorCardPrimaryConcept(
+  { chapter: "Ch03-指令流水线" },
+  "Ch03-指令流水线",
+  "err/pipe.md",
+);
+assert.equal(conceptChapter.primaryConcept, "Ch03-指令流水线");
+
+const mixNodes = [
+  { path: "err/net-cidr-1.md", title: "CIDR-1", frontmatter: { type: "error_card", subject: "408-计网", chapter: "Ch04", knowledge_tags: ["CIDR"], next_review: "2026-11-24" } },
+  { path: "err/net-cidr-2.md", title: "CIDR-2", frontmatter: { type: "error_card", subject: "408-计网", chapter: "Ch04", knowledge_tags: ["CIDR"], next_review: "2026-11-26" } },
+  { path: "err/net-tcp.md", title: "TCP-1", frontmatter: { type: "error_card", subject: "408-计网", chapter: "Ch05", knowledge_tags: ["TCP"], next_review: "2026-11-27" } },
+  { path: "err/net-dns.md", title: "DNS-1", frontmatter: { type: "error_card", subject: "408-计网", chapter: "Ch06", knowledge_tags: ["DNS"], next_review: "2026-11-28" } },
+  { path: "err/arch-cache.md", title: "Cache-1", frontmatter: { type: "error_card", subject: "408-计组", chapter: "Ch04", knowledge_tags: ["Cache"], next_review: "2026-11-25" } },
+  { path: "err/arch-pipe.md", title: "Pipe-1", frontmatter: { type: "error_card", subject: "408-计组", chapter: "Ch05", knowledge_tags: ["流水线"], next_review: "2026-11-26" } },
+  { path: "err/os-pv.md", title: "PV-1", frontmatter: { type: "error_card", subject: "408-OS", chapter: "Ch02", knowledge_tags: ["信号量"], next_review: "2026-11-26" } },
+  { path: "err/net-done-today.md", title: "ARP-Done", frontmatter: { type: "error_card", subject: "408-计网", chapter: "Ch03", knowledge_tags: ["ARP"], next_review: "2026-12-14", last_reviewed: "2026-11-30" } },
+  { path: "err/net-arp-due.md", title: "ARP-Due", frontmatter: { type: "error_card", subject: "408-计网", chapter: "Ch03", knowledge_tags: ["ARP"], next_review: "2026-11-29" } },
+];
+
+const mixPlan = policy.buildDailyErrorReviewPlan(
+  mixNodes,
+  "2026-11-30",
+  policy.resolveStudyProfile({ dailyErrorReviewLimit: 5, maxErrorCardsPerConceptPerDay: 1 }),
+);
+// 1 card already reviewed today (ARP-Done), so remainingQuota = 5 - 1 = 4; ARP-Due & CIDR-2 are deferred by same-concept dedup!
+assert.equal(mixPlan.clearedTodayCount, 1);
+assert.equal(mixPlan.remainingQuota, 4);
+assert.equal(mixPlan.todayBatch.length, 4);
+assert.deepEqual(
+  mixPlan.todayBatch.map(c => c.title),
+  ["CIDR-1", "Cache-1", "PV-1", "TCP-1"],
+  "Round-robin interleaving must rotate across 计网 -> 计组 -> OS -> 计网",
+);
+assert.equal(mixPlan.sameConceptDeferredCount, 2, "CIDR-2 and ARP-Due (already reviewed ARP today) must defer");
+assert.equal(mixPlan.quotaDeferredCount, 2, "Pipe-1 and DNS-1 exceed today's remaining quota=4 and must defer cleanly");
+assert.ok(mixPlan.deferred.some(d => d.card.title === "ARP-Due" && d.reason === "same_concept"));
+assert.ok(mixPlan.deferred.some(d => d.card.title === "Pipe-1" && d.reason === "daily_quota"));
+
+const unlimitedPlan = policy.buildDailyErrorReviewPlan(
+  mixNodes,
+  "2026-11-30",
+  policy.resolveStudyProfile({ dailyErrorReviewLimit: 0, maxErrorCardsPerConceptPerDay: 0 }),
+);
+assert.equal(unlimitedPlan.todayBatch.length, 8);
+assert.equal(unlimitedPlan.deferred.length, 0);
+assert.ok(deckSrc.includes("getDailyErrorReviewPlan") && deckSrc.includes("aos-recall-deferred-panel"));
 
 console.log("Study progress & schedule layout contract: all assertions passed");

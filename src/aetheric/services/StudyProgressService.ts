@@ -4,8 +4,8 @@ import { buildCourseLectureEntry, type CourseLectureEntry } from "../CourseArchi
 import {
   STUDY_STAGES,
   aggregateWeakConceptHotspots,
+  buildDailyErrorReviewPlan,
   computeErrorReviewDecision,
-  computeTodayErrorProgress,
   getStudyStageSpec,
   isErrorCardDue,
   isErrorCardFrontmatter,
@@ -18,6 +18,7 @@ import {
   summarizeSubjectStudyProgress,
   toErrorCardSummary,
   type ConceptTargetRef,
+  type DailyErrorReviewPlan,
   type ErrorCardConceptLinkInput,
   type ErrorCardSummary,
   type ErrorReviewDecision,
@@ -336,6 +337,10 @@ export class StudyProgressService {
     );
   }
 
+  private getAtomicConceptTitlesForCard(cardPath: string): string[] {
+    return this.getAtomicConceptTargetsForCard(cardPath).map(target => target.title);
+  }
+
   getWeakConceptHotspots(todayDateStr: string, limit = 8): WeakConceptHotspot[] {
     const profile = this.getStudyProfile();
     const nodes = this.listCandidateNodes();
@@ -354,14 +359,42 @@ export class StudyProgressService {
     return aggregateWeakConceptHotspots(records, limit, profile);
   }
 
+  getAllDueErrorCards(todayDateStr: string): ErrorCardSummary[] {
+    const enriched = this.listCandidateNodes().map(node => ({
+      ...node,
+      frontmatter: this.getNoteFrontmatter(node),
+    }));
+    return selectDueErrorCards(enriched, todayDateStr, path => this.getAtomicConceptTitlesForCard(path));
+  }
+
+  getDailyErrorReviewPlan(todayDateStr: string): DailyErrorReviewPlan {
+    const profile = this.getStudyProfile();
+    const enriched = this.listCandidateNodes().map(node => ({
+      ...node,
+      frontmatter: this.getNoteFrontmatter(node),
+    }));
+    return buildDailyErrorReviewPlan(
+      enriched,
+      todayDateStr,
+      profile,
+      path => this.getAtomicConceptTitlesForCard(path),
+    );
+  }
+
   getDueErrorCards(todayDateStr: string): ErrorCardSummary[] {
-    return selectDueErrorCards(this.listCandidateNodes(), todayDateStr);
+    return this.getDailyErrorReviewPlan(todayDateStr).todayBatch;
   }
 
   getAllErrorCards(todayDateStr: string): ErrorCardSummary[] {
     return this.listCandidateNodes()
       .filter(node => isErrorCardFrontmatter(this.getNoteFrontmatter(node), node.path))
-      .map(node => toErrorCardSummary({ ...node, frontmatter: this.getNoteFrontmatter(node) }, todayDateStr));
+      .map(node =>
+        toErrorCardSummary(
+          { ...node, frontmatter: this.getNoteFrontmatter(node) },
+          todayDateStr,
+          this.getAtomicConceptTitlesForCard(node.path),
+        ),
+      );
   }
 
   getSubjectStudySummaries(): SubjectStudySummary[] {
@@ -377,15 +410,17 @@ export class StudyProgressService {
     const index = this.plugin?.indexService;
     const version = index && typeof index.getVersion === "function" ? index.getVersion() : -1;
     const profile = this.getStudyProfile();
-    const cacheKey = `${version}::${todayDateStr}::${profile.studyRootPath}::${profile.errorCardsRootPath}`;
+    const cacheKey = `${version}::${todayDateStr}::${profile.studyRootPath}::${profile.errorCardsRootPath}::${profile.dailyErrorReviewLimit}::${profile.maxErrorCardsPerConceptPerDay}`;
     if (version >= 0 && this.todayErrorProgressCache?.key === cacheKey) {
       return this.todayErrorProgressCache.value;
     }
-    const enriched = this.listCandidateNodes().map(node => ({
-      path: node.path,
-      frontmatter: this.getNoteFrontmatter(node),
-    }));
-    const progress = computeTodayErrorProgress(enriched, todayDateStr);
+    const plan = this.getDailyErrorReviewPlan(todayDateStr);
+    const progress: TodayErrorProgress = {
+      clearedCount: plan.clearedTodayCount,
+      dueCount: plan.todayBatch.length,
+      totalCount: plan.clearedTodayCount + plan.todayBatch.length,
+      totalBacklogCount: plan.totalDueCount,
+    };
     if (version >= 0) {
       this.todayErrorProgressCache = { key: cacheKey, value: progress };
     }

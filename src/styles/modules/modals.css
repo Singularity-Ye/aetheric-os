@@ -420,6 +420,42 @@
   margin-bottom: 6px;
 }
 
+.aos-recall-summary-note {
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--aos-ink-muted);
+  line-height: 1.45;
+}
+
+.aos-study-main-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.aos-recall-deferred-panel {
+  padding: 12px 14px;
+}
+
+.aos-recall-deferred-summary {
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--aos-ink-muted);
+  user-select: none;
+}
+
+.aos-recall-deferred-panel[open] .aos-recall-deferred-summary {
+  color: var(--aos-ink);
+  margin-bottom: 10px;
+}
+
+.aos-recall-overview-row.is-deferred {
+  cursor: default;
+  opacity: 0.9;
+}
+
 .aos-recall-filter-bar {
   display: flex;
   flex-wrap: wrap;

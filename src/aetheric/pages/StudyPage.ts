@@ -274,7 +274,8 @@ export class StudyPage {
     const service = this.ctx.studyProgressService;
     const summaries = service.getSubjectStudySummaries();
     const profile = service.getStudyProfile();
-    const dueCount = service.getDueErrorCards(todayIso).length;
+    const reviewPlan = service.getDailyErrorReviewPlan(todayIso);
+    const dueCount = reviewPlan.todayBatch.length;
 
     const totalNotes = summaries.reduce((acc, s) => acc + s.total, 0);
     const trackedNotes = summaries.reduce((acc, s) => acc + s.stage1 + s.stage2 + s.stage3 + s.stage4, 0);
@@ -284,7 +285,12 @@ export class StudyPage {
     AosUI.metric(kpiGrid, "扫描学科文件夹", String(summaries.length), profile.studyRootPath);
     AosUI.metric(kpiGrid, "已标定四阶笔记", `${trackedNotes} / ${totalNotes}`);
     AosUI.metric(kpiGrid, "进入二刷 / 真题阶", String(stage34Notes));
-    AosUI.metric(kpiGrid, "今日到期错题", String(dueCount));
+    AosUI.metric(
+      kpiGrid,
+      "今日推荐盲刷",
+      String(dueCount),
+      reviewPlan.totalDueCount > dueCount ? `到期总池 ${reviewPlan.totalDueCount} 题` : undefined,
+    );
 
     if (!summaries.length) {
       const panel = AosUI.panel(page, { title: "学科四阶推进概览" }).panelEl;

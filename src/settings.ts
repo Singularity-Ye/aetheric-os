@@ -902,5 +902,39 @@ export class ScriptoriumSettingTab extends PluginSettingTab {
           };
           await this.plugin.saveSettings();
         }));
+
+    new Setting(containerEl)
+      .setName("每日错题盲刷配额上限")
+      .setDesc("防止到期错题堆积雪崩：每日「今日待刷清单」至多推送指定道数，超额部分自动放入折叠顺延池（填 0 表示不限制）。")
+      .addText(text => text
+        .setPlaceholder(String(DEFAULT_STUDY_PROFILE.dailyErrorReviewLimit))
+        .setValue(String(currentStudy.dailyErrorReviewLimit ?? DEFAULT_STUDY_PROFILE.dailyErrorReviewLimit))
+        .onChange(async value => {
+          const trimmed = value.trim();
+          const num = trimmed === "" ? DEFAULT_STUDY_PROFILE.dailyErrorReviewLimit : Math.floor(Number(trimmed));
+          if (!Number.isFinite(num) || num < 0) return;
+          this.plugin.settings.studyProfile = {
+            ...(this.plugin.settings.studyProfile ?? {}),
+            dailyErrorReviewLimit: num,
+          };
+          await this.plugin.saveSettings();
+        }));
+
+    new Setting(containerEl)
+      .setName("同科同考点每日去重上限")
+      .setDesc("跨学科轮询混排时，同一天同一学科同一个主考点最多抽取几道代表题（默认 1 道，填 0 表示不去重）。")
+      .addText(text => text
+        .setPlaceholder(String(DEFAULT_STUDY_PROFILE.maxErrorCardsPerConceptPerDay))
+        .setValue(String(currentStudy.maxErrorCardsPerConceptPerDay ?? DEFAULT_STUDY_PROFILE.maxErrorCardsPerConceptPerDay))
+        .onChange(async value => {
+          const trimmed = value.trim();
+          const num = trimmed === "" ? DEFAULT_STUDY_PROFILE.maxErrorCardsPerConceptPerDay : Math.floor(Number(trimmed));
+          if (!Number.isFinite(num) || num < 0) return;
+          this.plugin.settings.studyProfile = {
+            ...(this.plugin.settings.studyProfile ?? {}),
+            maxErrorCardsPerConceptPerDay: num,
+          };
+          await this.plugin.saveSettings();
+        }));
   }
 }

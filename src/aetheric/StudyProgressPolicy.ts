@@ -37,6 +37,10 @@ export interface StudyProfileConfig {
   excludedHubNames: string[];
   /** Spaced repetition day intervals before advancing to mastered. */
   reviewIntervalsDays: number[];
+  /** Soft cap on due error cards surfaced in today's blind-recall basket (0 = unlimited). */
+  dailyErrorReviewLimit: number;
+  /** Max error cards per (subject, primaryConcept) per day (0 = unlimited). */
+  maxErrorCardsPerConceptPerDay: number;
 }
 
 export type StudyActiveTab = "error_review" | "question_bank" | "course_archive" | "progress";
@@ -142,7 +146,16 @@ export const DEFAULT_STUDY_PROFILE: StudyProfileConfig = {
     "03_生活簿（生活区）",
   ],
   reviewIntervalsDays: [14, 30],
+  dailyErrorReviewLimit: 5,
+  maxErrorCardsPerConceptPerDay: 1,
 };
+
+function nonNegativeOptionalInt(value: unknown, fallback: number): number {
+  if (value === undefined || value === null || value === "") return fallback;
+  const num = Number(value);
+  if (!Number.isFinite(num) || num < 0) return fallback;
+  return Math.floor(num);
+}
 
 export function resolveStudyProfile(override?: Partial<StudyProfileConfig> | null): StudyProfileConfig {
   const root = normalizeText(override?.studyRootPath).replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
@@ -172,6 +185,14 @@ export function resolveStudyProfile(override?: Partial<StudyProfileConfig> | nul
     studyTags,
     excludedHubNames,
     reviewIntervalsDays: reviewIntervalsDays.length > 0 ? reviewIntervalsDays : [...DEFAULT_STUDY_PROFILE.reviewIntervalsDays],
+    dailyErrorReviewLimit: nonNegativeOptionalInt(
+      override?.dailyErrorReviewLimit,
+      DEFAULT_STUDY_PROFILE.dailyErrorReviewLimit,
+    ),
+    maxErrorCardsPerConceptPerDay: nonNegativeOptionalInt(
+      override?.maxErrorCardsPerConceptPerDay,
+      DEFAULT_STUDY_PROFILE.maxErrorCardsPerConceptPerDay,
+    ),
   };
 }
 
@@ -303,12 +324,46 @@ export interface ErrorCardSummary {
   title: string;
   subject: string;
   chapter: string;
+  primaryConcept: string;
+  conceptTags: string[];
   source: string;
   errorType: string;
   masteryStatus: string;
   nextReview: string;
   reviewCount: number;
   overdueDays: number;
+}
+
+function normalizeConceptTagList(raw: unknown): string[] {
+  if (Array.isArray(raw)) {
+    return raw.map(item => normalizeText(item)).filter(Boolean);
+  }
+  const str = normalizeText(raw);
+  if (!str) return [];
+  return str.split(/[,，]/).map(item => item.trim()).filter(Boolean);
+}
+
+/**
+ * Resolve the primary concept label used for same-day same-concept deduplication:
+ * 1) frontmatter `knowledge_tags[0]`, 2) first atomic `[[wikilink]]` concept,
+ * 3) `chapter`, 4) file basename.
+ */
+export function resolveErrorCardPrimaryConcept(
+  frontmatter: Record<string, unknown> | undefined,
+  chapter: string,
+  path: string,
+  atomicConceptTitles: readonly string[] = [],
+): { primaryConcept: string; conceptKey: string; conceptTags: string[] } {
+  const fmTags = normalizeConceptTagList(frontmatter?.knowledge_tags);
+  const atomic = atomicConceptTitles.map(item => normalizeText(item)).filter(Boolean);
+  const conceptTags = fmTags.length > 0 ? fmTags : atomic;
+  const fallbackName = path.split("/").pop()?.replace(/\.md$/i, "").trim() || path;
+  const primaryConcept = conceptTags[0] || normalizeText(chapter) || fallbackName;
+  return {
+    primaryConcept,
+    conceptKey: primaryConcept.toLowerCase(),
+    conceptTags,
+  };
 }
 
 export function isErrorCardFrontmatter(
@@ -369,19 +424,24 @@ export function isErrorCardDue(
 export function toErrorCardSummary(
   node: Pick<KnowledgeNodeViewModel, "path" | "title" | "frontmatter">,
   todayDateStr: string,
+  atomicConceptTitles: readonly string[] = [],
 ): ErrorCardSummary {
   const fm = node.frontmatter ?? {};
+  const chapter = normalizeText(fm.chapter);
   const nextReview = normalizeText(fm.next_review);
   const countRaw = Number(fm.review_count);
   const reviewCount = Number.isFinite(countRaw) && countRaw >= 0 ? Math.floor(countRaw) : 0;
   const overdueDays = nextReview && parseIsoDate(nextReview)
     ? Math.max(0, diffDaysBetweenIsoDates(todayDateStr, nextReview))
     : 0;
+  const { primaryConcept, conceptTags } = resolveErrorCardPrimaryConcept(fm, chapter, node.path, atomicConceptTitles);
   return {
     path: node.path,
     title: node.title,
     subject: normalizeText(fm.subject) || "未分科",
-    chapter: normalizeText(fm.chapter),
+    chapter,
+    primaryConcept,
+    conceptTags,
     source: normalizeText(fm.source),
     errorType: normalizeText(fm.error_type),
     masteryStatus: normalizeText(fm.mastery_status) || "待二刷",
@@ -398,10 +458,11 @@ export function toErrorCardSummary(
 export function selectDueErrorCards(
   nodes: readonly Pick<KnowledgeNodeViewModel, "path" | "title" | "frontmatter">[],
   todayDateStr: string,
+  resolveAtomicConceptTitles?: (path: string) => readonly string[],
 ): ErrorCardSummary[] {
   return nodes
     .filter(node => isErrorCardDue(node.frontmatter, todayDateStr, node.path))
-    .map(node => toErrorCardSummary(node, todayDateStr))
+    .map(node => toErrorCardSummary(node, todayDateStr, resolveAtomicConceptTitles?.(node.path) ?? []))
     .sort((left, right) => {
       if (Boolean(left.nextReview) !== Boolean(right.nextReview)) {
         return left.nextReview ? -1 : 1;
@@ -414,6 +475,129 @@ export function selectDueErrorCards(
       }
       return left.title.localeCompare(right.title, "zh-CN");
     });
+}
+
+export interface DeferredErrorCard {
+  card: ErrorCardSummary;
+  reason: "daily_quota" | "same_concept";
+  reasonLabel: string;
+}
+
+export interface DailyErrorReviewPlan {
+  todayBatch: ErrorCardSummary[];
+  deferred: DeferredErrorCard[];
+  totalDueCount: number;
+  clearedTodayCount: number;
+  dailyLimit: number;
+  remainingQuota: number;
+  sameConceptDeferredCount: number;
+  quotaDeferredCount: number;
+}
+
+/**
+ * Plan today's anti-avalanche blind-recall basket:
+ * 1) Deduplicate within each (subject, primaryConcept) up to `maxErrorCardsPerConceptPerDay`
+ *    (counting cards already reviewed today so refreshing does not sneak in duplicates).
+ * 2) Interleave across subjects in round-robin order so today's basket mixes disciplines.
+ * 3) Cap today's remaining basket at `dailyErrorReviewLimit - clearedTodayCount` (when limit > 0),
+ *    preserving deferred cards in a transparent backlog without mutating their `next_review`.
+ */
+export function planDailyErrorReviewQueue(
+  dueCards: readonly ErrorCardSummary[],
+  todayClearedCards: readonly Pick<ErrorCardSummary, "subject" | "primaryConcept">[] = [],
+  profile: StudyProfileConfig = DEFAULT_STUDY_PROFILE,
+): DailyErrorReviewPlan {
+  const dailyLimit = Math.max(0, Math.floor(profile.dailyErrorReviewLimit));
+  const maxPerConcept = Math.max(0, Math.floor(profile.maxErrorCardsPerConceptPerDay));
+  const clearedTodayCount = todayClearedCards.length;
+  const remainingQuota = dailyLimit > 0 ? Math.max(0, dailyLimit - clearedTodayCount) : dueCards.length;
+
+  const conceptCounts = new Map<string, number>();
+  for (const cleared of todayClearedCards) {
+    const key = `${cleared.subject}::${normalizeText(cleared.primaryConcept).toLowerCase()}`;
+    conceptCounts.set(key, (conceptCounts.get(key) ?? 0) + 1);
+  }
+
+  const subjectBuckets = new Map<string, ErrorCardSummary[]>();
+  const sameConceptDeferred: DeferredErrorCard[] = [];
+
+  for (const card of dueCards) {
+    const conceptKey = `${card.subject}::${normalizeText(card.primaryConcept).toLowerCase()}`;
+    const used = conceptCounts.get(conceptKey) ?? 0;
+    if (maxPerConcept > 0 && used >= maxPerConcept) {
+      sameConceptDeferred.push({
+        card,
+        reason: "same_concept",
+        reasonLabel: "同考点顺延",
+      });
+      continue;
+    }
+    conceptCounts.set(conceptKey, used + 1);
+    let bucket = subjectBuckets.get(card.subject);
+    if (!bucket) {
+      bucket = [];
+      subjectBuckets.set(card.subject, bucket);
+    }
+    bucket.push(card);
+  }
+
+  const queues = [...subjectBuckets.values()];
+  const todayBatch: ErrorCardSummary[] = [];
+  const quotaDeferred: DeferredErrorCard[] = [];
+
+  let cursor = 0;
+  let pickedAny = true;
+  while (pickedAny) {
+    pickedAny = false;
+    for (const queue of queues) {
+      if (cursor >= queue.length) continue;
+      pickedAny = true;
+      const card = queue[cursor];
+      if (todayBatch.length < remainingQuota) {
+        todayBatch.push(card);
+      } else {
+        quotaDeferred.push({
+          card,
+          reason: "daily_quota",
+          reasonLabel: "超日配额顺延",
+        });
+      }
+    }
+    cursor += 1;
+  }
+
+  return {
+    todayBatch,
+    deferred: [...quotaDeferred, ...sameConceptDeferred],
+    totalDueCount: dueCards.length,
+    clearedTodayCount,
+    dailyLimit,
+    remainingQuota,
+    sameConceptDeferredCount: sameConceptDeferred.length,
+    quotaDeferredCount: quotaDeferred.length,
+  };
+}
+
+/**
+ * Convenience helper to compute today's interleaved plan directly from Vault index nodes.
+ */
+export function buildDailyErrorReviewPlan(
+  nodes: readonly Pick<KnowledgeNodeViewModel, "path" | "title" | "frontmatter">[],
+  todayDateStr: string,
+  profile: StudyProfileConfig = DEFAULT_STUDY_PROFILE,
+  resolveAtomicConceptTitles?: (path: string) => readonly string[],
+): DailyErrorReviewPlan {
+  const dueCards = selectDueErrorCards(nodes, todayDateStr, resolveAtomicConceptTitles);
+  const todayClearedCards: ErrorCardSummary[] = [];
+  for (const node of nodes) {
+    const fm = node.frontmatter;
+    if (!isErrorCardFrontmatter(fm, node.path)) continue;
+    if (isErrorCardDue(fm, todayDateStr, node.path)) continue;
+    if (normalizeText(fm?.last_reviewed) === todayDateStr) {
+      todayClearedCards.push(toErrorCardSummary(node, todayDateStr, resolveAtomicConceptTitles?.(node.path) ?? []));
+    }
+  }
+  return planDailyErrorReviewQueue(dueCards, todayClearedCards, profile);
 }
 
 export interface ErrorReviewProgression {
@@ -445,6 +629,7 @@ export interface TodayErrorProgress {
   clearedCount: number;
   dueCount: number;
   totalCount: number;
+  totalBacklogCount?: number;
 }
 
 /**

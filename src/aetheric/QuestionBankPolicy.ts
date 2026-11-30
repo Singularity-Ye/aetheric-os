@@ -379,6 +379,9 @@ export function buildErrorCardMarkdown(
     "type: error_card",
     `subject: ${question.subject}`,
     `chapter: ${question.chapter || "未分章"}`,
+    ...(question.knowledge_tags.length > 0
+      ? ["knowledge_tags:", ...question.knowledge_tags.map(tag => `  - ${tag}`)]
+      : []),
     `source: ${question.source}`,
     `question_id: ${question.question_id}`,
     `error_type: ${errorType}`,
