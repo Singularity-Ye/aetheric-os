@@ -31,7 +31,6 @@ import { AgentGatewayService } from "./aetheric/gateway/AgentGateway";
 import { VaultToolHandler } from "./aetheric/gateway/VaultToolHandler";
 import { AethericDiagnosticsModal } from "./aetheric/pages/AethericDiagnosticsModal";
 import { HtmlDemoPopover } from "./aetheric/ui/HtmlDemoPopover";
-import { resolveProtocolNoteFile } from "./aetheric/DocMediaResolver";
 
 
 export interface DaemonProbe {
@@ -123,13 +122,6 @@ export default class ScriptoriumPlugin extends Plugin {
     this.planLedger = new PlanLedgerService(this.app);
     this.htmlDemoPopover = new HtmlDemoPopover(this.app);
     this.htmlDemoPopover.registerGlobalHooks(this);
-    this.registerObsidianProtocolHandler("aetheric-open", async params => {
-      const target = String(params.path ?? params.file ?? "").trim();
-      await this.openNoteInAetheric(target, {
-        mode: typeof params.mode === "string" ? params.mode : undefined,
-        newTab: params.newTab === "true" || params.newTab === "1",
-      });
-    });
     this.store = new AethericStore(this.settings.shellState, state => {
       this.settings.shellState = state;
       this.scheduleSave();
@@ -793,33 +785,6 @@ export default class ScriptoriumPlugin extends Plugin {
     await this.activateView();
     const leaf = this.app.workspace.getLeavesOfType(AETHERIC_SHELL_VIEW)[0];
     if (leaf?.view instanceof AethericShellView) leaf.view.selectFolder(folderPath);
-  }
-
-  async openNoteInAetheric(
-    rawTarget: string,
-    options: { mode?: string; newTab?: boolean } = {},
-  ): Promise<void> {
-    const file = resolveProtocolNoteFile(this.app, rawTarget);
-    if (!file) {
-      new Notice(`未找到目标笔记：${rawTarget}`);
-      return;
-    }
-    if (options.mode === "native") {
-      const leaf = this.app.workspace.getLeaf("tab");
-      await leaf.openFile(file);
-      this.app.workspace.setActiveLeaf(leaf, { focus: true });
-      return;
-    }
-    if (options.newTab) {
-      const leaf = this.app.workspace.getLeaf("tab");
-      await leaf.setViewState({ type: AETHERIC_SHELL_VIEW, active: true });
-      this.app.workspace.revealLeaf(leaf);
-      if (leaf.view instanceof AethericShellView) leaf.view.openNoteInReader(file);
-      return;
-    }
-    await this.activateView();
-    const leaf = this.app.workspace.getLeavesOfType(AETHERIC_SHELL_VIEW)[0];
-    if (leaf?.view instanceof AethericShellView) leaf.view.openNoteInReader(file);
   }
 
   async restoreNativeUi(): Promise<void> {
