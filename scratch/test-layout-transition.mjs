@@ -54,10 +54,10 @@ assert.match(
   /\.workspace-split\.mod-left-split,[\s\S]*?transition:\s*none\s*!important;[\s\S]*?animation:\s*none\s*!important;/,
   "Entering the workbench must collapse mounted sidebars without a visible CSS transition",
 );
-assert.match(
+assert.doesNotMatch(
   source,
-  /if \(this\.app\.workspace\.rightSplit\.collapsed\) \{\s*this\.app\.workspace\.rightSplit\.expand\(\);\s*\}/,
-  "Document activation must expand the right sidebar only when it is actually collapsed",
+  /rightSplit\.expand\(|ensureDocumentSidebar/,
+  "Document activation must respect user sidebar state and never auto-expand the right sidebar",
 );
 assert.match(nativeOverrides, /content-visibility:\s*hidden/, "Hidden mounted sidebars must skip subtree rendering");
 assert.match(nativeOverrides, /contain-intrinsic-size:\s*0 0/, "Hidden sidebars must reserve no phantom intrinsic size");
