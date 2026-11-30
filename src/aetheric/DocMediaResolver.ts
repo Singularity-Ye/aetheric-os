@@ -195,6 +195,47 @@ export function attachInteractiveHtmlPopovers(
   });
 }
 
+/** Resolve an `obsidian://aetheric-open` note path, relative target, or wikilink to a Vault TFile. */
+export function resolveProtocolNoteFile(app: App, rawTarget: string): TFile | null {
+  const cleaned = safeDecodeUri(String(rawTarget || ""))
+    .replace(/^[\\/]+/, "")
+    .replace(/\\/g, "/")
+    .split("#")[0]
+    .split("?")[0]
+    .trim();
+  if (!cleaned || EXTERNAL_OR_RESOLVED_SCHEME.test(cleaned)) return null;
+  if (cleaned.split("/").includes("..")) return null;
+
+  const normalized = normalizePath(cleaned);
+  for (const candidate of [normalized, normalized.toLowerCase().endsWith(".md") ? "" : `${normalized}.md`].filter(Boolean)) {
+    const direct = app.vault?.getAbstractFileByPath?.(candidate);
+    if (direct instanceof TFile) return direct;
+  }
+
+  const byCache = app.metadataCache?.getFirstLinkpathDest?.(normalized.replace(/\.md$/i, ""), "");
+  return byCache instanceof TFile ? byCache : null;
+}
+
+/** Synthesize a KnowledgeNodeViewModel when opening a newly created note prior to re-indexing. */
+export function buildFallbackKnowledgeNode(app: App, file: TFile, parentPath: string) {
+  const fm = (app.metadataCache?.getFileCache?.(file)?.frontmatter as Record<string, any>) ?? {};
+  return {
+    path: file.path,
+    name: file.name,
+    basename: file.basename,
+    extension: file.extension,
+    parentPath,
+    mtime: file.stat.mtime,
+    ctime: file.stat.ctime,
+    size: file.stat.size,
+    tags: [] as string[],
+    frontmatter: fm,
+    title: typeof fm.title === "string" ? fm.title : file.basename,
+    kind: (file.extension === "md" ? "note" : "other") as "note" | "other",
+    relationCount: 0,
+  };
+}
+
 /** Resolve a relative Markdown image path or wikilink target to a Vault TFile. */
 export function resolveVaultMediaFile(app: App, rawTarget: string, sourcePath: string): TFile | null {
   const cleaned = safeDecodeUri(rawTarget.trim())

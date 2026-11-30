@@ -8,6 +8,7 @@ import {
 } from "obsidian";
 import ScriptoriumPlugin from "../main";
 import { CompatAdapter } from "./CompatAdapter";
+import { buildFallbackKnowledgeNode } from "./DocMediaResolver";
 import { LogDock } from "./LogDock";
 import type { CreatePlanItemInput } from "./PlanLedgerService";
 import { AethericDiagnosticsModal } from "./pages/AethericDiagnosticsModal";
@@ -1111,6 +1112,30 @@ export class AethericShellView extends ItemView implements AethericShellHistoryH
 
   private openFileByPath(path: string, options?: { newTab?: boolean }): void {
     this.getNoteActions().openFileByPath(path, options);
+  }
+
+  public openNoteInReader(file: TFile): void {
+    const folderPath = file.parent?.path && file.parent.path !== "/" ? normalizePath(file.parent.path) : "";
+    const state = this.plugin.store.getSnapshot();
+    const matchedWs = this.plugin.settings.workspaces.find(w => this.isPathWithinWorkspace(file.path, w.rootPaths));
+    const wsId = matchedWs?.id ?? state.selectedWorkspaceId;
+    this.inspirationRecycleOpen = false;
+    this.plugin.store.patch({
+      selectedWorkspaceId: wsId, selectedFolderPath: folderPath, selectedFilePath: file.path,
+      expandedFolderPaths: folderPath ? this.getPathChain(folderPath) : state.expandedFolderPaths,
+      folderTreeVisible: true, searchQuery: "", activeModule: "navigation",
+      workspaceHistory: { ...state.workspaceHistory, [wsId]: { folderPath, selectedFilePath: file.path } },
+    });
+    this.selectedNode = this.toNode(file.path) ?? buildFallbackKnowledgeNode(this.app, file, folderPath);
+    this.topBarView?.updateWorkspacePicker(wsId);
+    this.getModeRailView().syncActiveState("navigation", false);
+    this.slotManager.markDirty("navigation");
+    this.renderNavigator();
+    this.renderMain();
+    this.renderContext();
+    this.navigatorView?.syncSelectedFile(file.path);
+    this.recordHistoryState(true);
+    requestAnimationFrame(() => this.navigator?.querySelector(".aos-pillar-file-row.is-selected")?.scrollIntoView({ block: "nearest" }));
   }
 
   private async addInspiration(text: string, metadata: { sourceNotePath?: string; area?: string } = {}): Promise<void> {
