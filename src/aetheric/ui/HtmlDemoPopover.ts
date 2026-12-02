@@ -22,6 +22,7 @@ export class HtmlDemoPopover implements HtmlDemoPopoverController {
   private titleEl: HTMLDivElement | null = null;
   private pinBtn: HTMLButtonElement | null = null;
   private expandBtn: HTMLButtonElement | null = null;
+  private bodyEl: HTMLDivElement | null = null;
   private statusEl: HTMLDivElement | null = null;
   private iframeEl: HTMLIFrameElement | null = null;
 
@@ -29,6 +30,7 @@ export class HtmlDemoPopover implements HtmlDemoPopoverController {
   private hoverCloseTimer: number | null = null;
   private isPinned = false;
   private isExpanded = false;
+  private hasCustomBounds = false;
   private activeAnchor: HTMLElement | null = null;
   private activeRequestSeq = 0;
   private currentTarget: { rawTarget: string; sourcePath: string; titleHint?: string } | null = null;
@@ -130,13 +132,10 @@ export class HtmlDemoPopover implements HtmlDemoPopoverController {
     this.clearTimers();
     this.activeRequestSeq += 1;
     this.isPinned = false;
+    this.hasCustomBounds = false;
     this.activeAnchor = null;
     this.currentTarget = null;
-    if (this.iframeEl) {
-      this.iframeEl.removeAttribute("srcdoc");
-      this.iframeEl.remove();
-      this.iframeEl = null;
-    }
+    this.disposeIframe();
     if (this.rootEl) {
       this.rootEl.remove();
       this.rootEl = null;
@@ -144,6 +143,7 @@ export class HtmlDemoPopover implements HtmlDemoPopoverController {
     this.titleEl = null;
     this.pinBtn = null;
     this.expandBtn = null;
+    this.bodyEl = null;
     this.statusEl = null;
   }
 
@@ -163,10 +163,10 @@ export class HtmlDemoPopover implements HtmlDemoPopoverController {
   }
 
   private async open(
-    anchor: HTMLElement,
+    anchor: HTMLElement | null,
     rawTarget: string,
     sourcePath: string,
-    options: { pinned: boolean; titleHint?: string },
+    options: { pinned: boolean; titleHint?: string; preserveBounds?: boolean },
   ): Promise<void> {
     const seq = ++this.activeRequestSeq;
     const resolved = await resolveVaultHtmlFile(this.app, rawTarget, sourcePath);
@@ -179,9 +179,11 @@ export class HtmlDemoPopover implements HtmlDemoPopoverController {
     }
 
     this.ensureDom();
-    if (!this.rootEl || !this.titleEl || !this.statusEl || !this.iframeEl) return;
+    if (!this.rootEl || !this.titleEl || !this.statusEl || !this.bodyEl) return;
 
-    this.activeAnchor = anchor;
+    if (anchor) {
+      this.activeAnchor = anchor;
+    }
     this.currentTarget = { rawTarget, sourcePath, titleHint: options.titleHint };
     this.setPinned(options.pinned);
 
@@ -189,21 +191,46 @@ export class HtmlDemoPopover implements HtmlDemoPopoverController {
     this.titleEl.textContent = `${displayLabel} · ${resolved.path.split("/").pop() || ""}`;
     this.statusEl.textContent = "正在沙箱中装载交互示意图…";
     this.statusEl.style.display = "block";
-    this.iframeEl.style.display = "none";
+    // Recreating the sandbox iframe guarantees Chromium/Electron re-runs inline scripts and paints on reload.
+    this.disposeIframe();
 
-    this.positionNearAnchor(anchor);
+    if (!options.preserveBounds && !this.hasCustomBounds) {
+      this.positionNearAnchor(anchor ?? this.activeAnchor);
+    } else {
+      this.clampBoundsToViewport();
+    }
 
     try {
       const html = await resolved.read();
-      if (seq !== this.activeRequestSeq || !this.iframeEl || !this.statusEl) return;
-      this.iframeEl.srcdoc = html;
-      this.iframeEl.style.display = "block";
+      if (seq !== this.activeRequestSeq || !this.bodyEl || !this.statusEl) return;
+      this.mountSandboxedHtml(html);
       this.statusEl.style.display = "none";
     } catch (error) {
       if (seq !== this.activeRequestSeq || !this.statusEl) return;
       this.statusEl.textContent = `加载 HTML 失败：${error instanceof Error ? error.message : String(error)}`;
       this.statusEl.style.display = "block";
     }
+  }
+
+  private disposeIframe(): void {
+    if (!this.iframeEl) return;
+    this.iframeEl.removeAttribute("srcdoc");
+    this.iframeEl.remove();
+    this.iframeEl = null;
+  }
+
+  private mountSandboxedHtml(html: string): void {
+    if (!this.bodyEl) return;
+    this.disposeIframe();
+    const iframe = this.bodyEl.createEl("iframe", {
+      cls: "aos-html-demo-frame",
+      attr: {
+        sandbox: "allow-scripts",
+        title: "交互示意图沙箱画布",
+      },
+    });
+    iframe.srcdoc = html;
+    this.iframeEl = iframe;
   }
 
   private ensureDom(): void {
@@ -238,10 +265,11 @@ export class HtmlDemoPopover implements HtmlDemoPopoverController {
     });
     setIcon(reloadBtn, "rotate-cw");
     reloadBtn.addEventListener("click", () => {
-      if (this.currentTarget && this.activeAnchor) {
+      if (this.currentTarget) {
         void this.open(this.activeAnchor, this.currentTarget.rawTarget, this.currentTarget.sourcePath, {
           pinned: this.isPinned,
           titleHint: this.currentTarget.titleHint,
+          preserveBounds: true,
         });
       }
     });
@@ -272,17 +300,15 @@ export class HtmlDemoPopover implements HtmlDemoPopoverController {
     this.attachHeaderDrag(header, root);
 
     const body = root.createDiv({ cls: "aos-html-demo-body" });
+    this.bodyEl = body;
     const status = body.createDiv({ cls: "aos-html-demo-status" });
     this.statusEl = status;
 
-    const iframe = body.createEl("iframe", {
-      cls: "aos-html-demo-frame",
-      attr: {
-        sandbox: "allow-scripts",
-        title: "交互示意图沙箱画布",
-      },
+    const resizer = root.createDiv({
+      cls: "aos-html-demo-resizer",
+      attr: { title: "拖拽调整浮窗大小", "aria-label": "拖拽调整浮窗大小" },
     });
-    this.iframeEl = iframe;
+    this.attachResizeHandle(resizer, root);
 
     document.body.appendChild(root);
     this.rootEl = root;
@@ -296,19 +322,17 @@ export class HtmlDemoPopover implements HtmlDemoPopoverController {
 
   private toggleExpanded(): void {
     this.isExpanded = !this.isExpanded;
+    this.hasCustomBounds = false;
     this.rootEl?.classList.toggle("is-expanded", this.isExpanded);
     if (this.expandBtn) {
       this.expandBtn.empty();
       setIcon(this.expandBtn, this.isExpanded ? "minimize-2" : "maximize-2");
     }
-    if (this.activeAnchor) {
-      this.positionNearAnchor(this.activeAnchor);
-    }
+    this.positionNearAnchor(this.activeAnchor);
   }
 
-  private positionNearAnchor(anchor: HTMLElement): void {
+  private positionNearAnchor(anchor: HTMLElement | null): void {
     if (!this.rootEl) return;
-    const rect = anchor.getBoundingClientRect();
     const vw = window.innerWidth;
     const vh = window.innerHeight;
     const width = this.isExpanded ? Math.min(1120, Math.round(vw * 0.94)) : Math.min(780, Math.round(vw * 0.84));
@@ -316,14 +340,38 @@ export class HtmlDemoPopover implements HtmlDemoPopoverController {
     this.rootEl.style.width = `${width}px`;
     this.rootEl.style.height = `${height}px`;
 
-    let top = rect.bottom + 10;
-    if (top + height > vh - 14) {
-      const aboveTop = rect.top - height - 10;
-      top = aboveTop >= 14 ? aboveTop : Math.max(14, vh - height - 14);
+    if (anchor && anchor.isConnected) {
+      const rect = anchor.getBoundingClientRect();
+      let top = rect.bottom + 10;
+      if (top + height > vh - 14) {
+        const aboveTop = rect.top - height - 10;
+        top = aboveTop >= 14 ? aboveTop : Math.max(14, vh - height - 14);
+      }
+      const left = Math.min(Math.max(14, rect.left), Math.max(14, vw - width - 14));
+      this.rootEl.style.left = `${left}px`;
+      this.rootEl.style.top = `${top}px`;
+      return;
     }
-    const left = Math.min(Math.max(14, rect.left), Math.max(14, vw - width - 14));
+
+    const left = Math.max(14, Math.round((vw - width) / 2));
+    const top = Math.max(14, Math.round((vh - height) / 2));
     this.rootEl.style.left = `${left}px`;
     this.rootEl.style.top = `${top}px`;
+  }
+
+  private clampBoundsToViewport(): void {
+    if (!this.rootEl) return;
+    const rect = this.rootEl.getBoundingClientRect();
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const width = Math.min(Math.max(380, rect.width || 780), vw - 24);
+    const height = Math.min(Math.max(260, rect.height || 540), vh - 24);
+    const left = Math.min(Math.max(12, rect.left), Math.max(12, vw - width - 12));
+    const top = Math.min(Math.max(12, rect.top), Math.max(12, vh - height - 12));
+    this.rootEl.style.width = `${Math.round(width)}px`;
+    this.rootEl.style.height = `${Math.round(height)}px`;
+    this.rootEl.style.left = `${Math.round(left)}px`;
+    this.rootEl.style.top = `${Math.round(top)}px`;
   }
 
   private attachHeaderDrag(header: HTMLElement, root: HTMLElement): void {
@@ -332,6 +380,8 @@ export class HtmlDemoPopover implements HtmlDemoPopoverController {
       if (event.target instanceof Element && event.target.closest("button")) return;
       event.preventDefault();
       this.setPinned(true);
+      this.hasCustomBounds = true;
+      root.classList.add("is-interacting");
       const startX = event.clientX;
       const startY = event.clientY;
       const rect = root.getBoundingClientRect();
@@ -344,6 +394,38 @@ export class HtmlDemoPopover implements HtmlDemoPopoverController {
         root.style.top = `${nextTop}px`;
       };
       const onUp = (): void => {
+        root.classList.remove("is-interacting");
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+      };
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+    });
+  }
+
+  private attachResizeHandle(resizer: HTMLElement, root: HTMLElement): void {
+    resizer.addEventListener("pointerdown", (event: PointerEvent) => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      event.stopPropagation();
+      this.setPinned(true);
+      this.hasCustomBounds = true;
+      root.classList.add("is-interacting");
+      const startX = event.clientX;
+      const startY = event.clientY;
+      const rect = root.getBoundingClientRect();
+      const onMove = (moveEvt: PointerEvent): void => {
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        const maxW = Math.max(380, vw - rect.left - 12);
+        const maxH = Math.max(260, vh - rect.top - 12);
+        const nextW = Math.min(Math.max(380, rect.width + (moveEvt.clientX - startX)), maxW);
+        const nextH = Math.min(Math.max(260, rect.height + (moveEvt.clientY - startY)), maxH);
+        root.style.width = `${Math.round(nextW)}px`;
+        root.style.height = `${Math.round(nextH)}px`;
+      };
+      const onUp = (): void => {
+        root.classList.remove("is-interacting");
         window.removeEventListener("pointermove", onMove);
         window.removeEventListener("pointerup", onUp);
       };
