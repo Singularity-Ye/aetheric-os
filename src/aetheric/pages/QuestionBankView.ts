@@ -1,12 +1,13 @@
 import type { QuestionBankJumpTarget } from "../CourseArchivePolicy";
 import type { StudyQuestionBankSessionState } from "../StudyProgressPolicy";
-import { App, Component, MarkdownRenderer, Notice } from "obsidian";
+import { App, Component, MarkdownRenderer, Notice, TFile } from "obsidian";
 import {
   collectQuestionBankFacets,
   computeQuestionBankStats,
   filterQuestionBankItems,
   getQuestionStatus,
   isShortPlainAnswer,
+  linkifyQuestionAnalysisMarkdown,
   type QuestionBankFilter,
   type QuestionBankManifest,
   type QuestionBankSortMode,
@@ -827,14 +828,87 @@ export class QuestionBankView {
         });
       }
       const analysisEl = answerBox.createDiv({ cls: "aos-qbank-analysis-md markdown-rendered" });
+      const renderedAnalysis = linkifyQuestionAnalysisMarkdown(
+        question.analysis || question.answer || "本题冷仓当前仅收录标准答案（原解析待补充）；点击上方「收入错题库」可自动建卡并交由学科窗口补全推导。",
+      );
       await MarkdownRenderer.render(
         this.app,
-        question.analysis || question.answer || "本题冷仓当前仅收录标准答案（原解析待补充）；点击上方「收入错题库」可自动建卡并交由学科窗口补全推导。",
+        renderedAnalysis,
         analysisEl,
         "",
         currentComp,
       );
+      this.attachAnalysisInternalLinkHandlers(analysisEl, currentComp);
     }
+  }
+
+  private resolveVaultTargetPath(rawLinktext: string): string | null {
+    const cleanTarget = rawLinktext.split("|")[0].split("#")[0].trim();
+    if (!cleanTarget) return null;
+    const cached = this.app.metadataCache.getFirstLinkpathDest(cleanTarget, "");
+    if (cached instanceof TFile) return cached.path;
+    const lower = cleanTarget.toLowerCase();
+    const files = this.app.vault.getFiles();
+    const matched = files.find(
+      f => f.basename.toLowerCase() === lower || f.name.toLowerCase() === lower || f.path.toLowerCase().endsWith(`/${lower}`),
+    );
+    return matched ? matched.path : null;
+  }
+
+  private attachAnalysisInternalLinkHandlers(containerEl: HTMLElement, comp: Component): void {
+    comp.registerDomEvent(containerEl, "mouseover", (event: MouseEvent) => {
+      const targetEl = (event.target as HTMLElement | null)?.closest<HTMLElement>("a.internal-link");
+      if (!targetEl) return;
+      const linktext = (targetEl.getAttribute("data-href") || targetEl.getAttribute("href") || "").trim();
+      if (!linktext) return;
+      this.app.workspace.trigger("hover-link", {
+        event,
+        source: "aetheric-os",
+        hoverParent: containerEl,
+        targetEl,
+        linktext,
+        sourcePath: "",
+      });
+    });
+
+    const openLinkTarget = (targetEl: HTMLElement) => {
+      const linktext = (targetEl.getAttribute("data-href") || targetEl.getAttribute("href") || "").trim();
+      if (!linktext) return;
+      const destPath = this.resolveVaultTargetPath(linktext);
+      if (!destPath) {
+        new Notice(`未在知识库中找到对应笔记或图片：${linktext}`);
+        return;
+      }
+      if (this.options?.onOpenNote) {
+        this.options.onOpenNote(destPath, true);
+      } else {
+        void this.app.workspace.openLinkText(linktext, "", true);
+      }
+    };
+
+    comp.registerDomEvent(containerEl, "click", (event: MouseEvent) => {
+      const targetEl = (event.target as HTMLElement | null)?.closest<HTMLElement>("a.internal-link");
+      if (!targetEl) return;
+      event.preventDefault();
+      event.stopPropagation();
+      openLinkTarget(targetEl);
+    });
+
+    comp.registerDomEvent(containerEl, "mousedown", (event: MouseEvent) => {
+      if (event.button !== 1) return;
+      if ((event.target as HTMLElement | null)?.closest("a.internal-link")) {
+        event.preventDefault();
+      }
+    });
+
+    comp.registerDomEvent(containerEl, "auxclick", (event: MouseEvent) => {
+      if (event.button !== 1) return;
+      const targetEl = (event.target as HTMLElement | null)?.closest<HTMLElement>("a.internal-link");
+      if (!targetEl) return;
+      event.preventDefault();
+      event.stopPropagation();
+      openLinkTarget(targetEl);
+    });
   }
 
   private async handleChoicePick(question: QuestionItem, key: string): Promise<void> {

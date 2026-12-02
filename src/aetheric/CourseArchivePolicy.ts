@@ -1,4 +1,4 @@
-import type { QuestionBankManifestEntry, QuestionItem } from "./QuestionBankPolicy";
+import { extractVideoSliceFromAnalysis, type QuestionBankManifestEntry, type QuestionItem } from "./QuestionBankPolicy";
 
 export type CourseSeriesKind = "knowledge" | "exercise";
 export type CourseSeriesFilter = "all" | CourseSeriesKind;
@@ -161,10 +161,30 @@ function subjectCanonicalKey(raw: string): string {
 
 /** Find the closest matching archived lecture note for a practice question. */
 export function findLectureForQuestion(
-  question: Pick<QuestionItem, "subject" | "source" | "chapter" | "title_summary" | "knowledge_tags" | "image_paths">,
+  question: Pick<QuestionItem, "subject" | "source" | "chapter" | "title_summary" | "knowledge_tags" | "image_paths"> & { analysis?: string },
   lectures: readonly CourseLectureEntry[],
 ): CourseLectureEntry | null {
   if (!lectures.length) return null;
+
+  // 0. Exact `视频切片：...` citation inside question analysis (maps past 408 exams directly to Wangdao exercise slices)
+  const citedSlice = extractVideoSliceFromAnalysis(question.analysis);
+  if (citedSlice) {
+    const exact = lectures.find(l => l.fileName.replace(/\.md$/i, "") === citedSlice);
+    if (exact) return exact;
+    const epMatch = citedSlice.match(/(?:^|_)(P\d{1,4})(?:_|$)/i);
+    if (epMatch) {
+      const code = epMatch[1].toUpperCase();
+      const subjKey = subjectCanonicalKey(`${citedSlice} ${question.subject}`);
+      const seriesHint = /习题/.test(citedSlice) ? "exercise" : /精讲/.test(citedSlice) ? "knowledge" : "";
+      const hit = lectures.find(
+        l =>
+          l.episodeCode === code
+          && subjectCanonicalKey(l.subjectDir) === subjKey
+          && (!seriesHint || l.seriesKind === seriesHint),
+      );
+      if (hit) return hit;
+    }
+  }
 
   // 1. Direct image frame path match (e.g. `.../408-计算机组成原理/王道_2027习题讲解/assets/王道2027计组习题_P104_...`)
   for (const imgPath of question.image_paths) {

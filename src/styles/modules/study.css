@@ -396,6 +396,22 @@
   line-height: 1.65;
   color: var(--aos-ink);
 }
+.aos-qbank-analysis-md a.internal-link {
+  color: var(--aos-gold);
+  font-weight: 700;
+  text-decoration: underline;
+  text-decoration-color: var(--aos-gold-soft);
+  text-underline-offset: 3px;
+  border-radius: 4px;
+  padding: 0 3px;
+  cursor: pointer;
+  transition: background-color var(--aos-dur-micro) ease, color var(--aos-dur-micro) ease;
+}
+.aos-qbank-analysis-md a.internal-link:hover {
+  background: color-mix(in srgb, var(--aos-gold-soft) 18%, var(--aos-paper));
+  color: var(--aos-ink);
+  text-decoration-color: var(--aos-gold);
+}
 
 /* Course Archive Embedded Reader ("讲义原档") */
 .aos-archive-split {

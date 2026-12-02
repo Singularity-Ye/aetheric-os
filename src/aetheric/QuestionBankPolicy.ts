@@ -345,6 +345,53 @@ export function isShortPlainAnswer(question: Pick<QuestionItem, "q_type" | "answ
   return ans.length <= 24;
 }
 
+/** Extract the primary `视频切片：...` lecture note basename/name if present in question analysis. */
+export function extractVideoSliceFromAnalysis(analysis?: string): string {
+  const text = typeof analysis === "string" ? analysis : "";
+  if (!text) return "";
+  const match = text.match(/视频切片[：:]\s*(?:\[\[|`?)([^\]`\s（）()\n·]+)(?:\]\]|`?)/);
+  if (!match) return "";
+  return match[1].split("|")[0].trim().replace(/\.md$/i, "");
+}
+
+/**
+ * Convert plain backtick-wrapped `视频切片：...` and `帧：...webp` references in
+ * question bank explanations into clickable Obsidian wikilinks without altering
+ * source JSON shards.
+ */
+export function linkifyQuestionAnalysisMarkdown(markdown: string): string {
+  if (!markdown) return "";
+  let next = markdown.replace(
+    /视频切片([：:])\s*`([^`\n]+)`/g,
+    (_full, colon: string, rawTarget: string) => {
+      const target = rawTarget.trim().replace(/^\[+|\]+$/g, "");
+      return target ? `视频切片${colon}[[${target}]]` : _full;
+    },
+  );
+  next = next.replace(
+    /视频切片([：:])\s*(?!\[\[|`)([^\s（()\[\]\n·`]+)/g,
+    (_full, colon: string, rawTarget: string) => {
+      const target = rawTarget.trim();
+      return target ? `视频切片${colon}[[${target}]]` : _full;
+    },
+  );
+  next = next.replace(
+    /帧([：:])\s*`([^`\n]+\.webp)`/gi,
+    (_full, colon: string, rawTarget: string) => {
+      const target = rawTarget.trim().replace(/^\[+|\]+$/g, "");
+      return target ? `帧${colon}[[${target}]]` : _full;
+    },
+  );
+  next = next.replace(
+    /帧([：:])\s*(?!\[\[|`)([^\s）()\[\]\n·`]+\.webp)/gi,
+    (_full, colon: string, rawTarget: string) => {
+      const target = rawTarget.trim();
+      return target ? `帧${colon}[[${target}]]` : _full;
+    },
+  );
+  return next;
+}
+
 export function buildErrorCardMarkdown(
   question: QuestionItem,
   opts: {
@@ -434,7 +481,7 @@ export function buildErrorCardMarkdown(
     "## 二、核心解析与正确推导",
     "",
     ...(isShortPlainAnswer(question) ? [`- **标准答案**：\`${question.answer}\``, ""] : []),
-    question.analysis || question.answer || "（请补充核心推导过程）",
+    linkifyQuestionAnalysisMarkdown(question.analysis || question.answer || "（请补充核心推导过程）"),
   ];
 
   const sectionThree: string[] = [
