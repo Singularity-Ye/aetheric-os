@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import ts from "typescript";
 
-function loadTsModule(relativePath) {
+function loadTsModule(relativePath, mockDeps = {}) {
   const source = fs.readFileSync(new URL(relativePath, import.meta.url), "utf8");
   const transpiled = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, esModuleInterop: true },
@@ -11,7 +11,7 @@ function loadTsModule(relativePath) {
   assert.equal((transpiled.diagnostics ?? []).filter(d => d.category === ts.DiagnosticCategory.Error).length, 0, `${relativePath} must transpile cleanly`);
   const mod = { exports: {} };
   const fn = new Function("exports", "module", "require", transpiled.outputText);
-  fn(mod.exports, mod, () => ({}));
+  fn(mod.exports, mod, id => mockDeps[id] ?? {});
   return { mod: mod.exports, source };
 }
 
@@ -536,7 +536,12 @@ assert.deepEqual(
 );
 
 // 7. CourseArchivePolicy parsing, filtering & bidirectional linkage
-const { mod: ca } = loadTsModule("../src/aetheric/CourseArchivePolicy.ts");
+const { mod: qbPolicy } = loadTsModule("../src/aetheric/QuestionBankPolicy.ts", {
+  "./StudyProgressPolicy": policy,
+});
+const { mod: ca } = loadTsModule("../src/aetheric/CourseArchivePolicy.ts", {
+  "./QuestionBankPolicy": qbPolicy,
+});
 const archiveRoot = policy.DEFAULT_STUDY_PROFILE.courseArchiveRootPath;
 const lec1 = ca.buildCourseLectureEntry(
   `${archiveRoot}/408-计算机网络/王道_知识点精讲/王道计网精讲_P039_VLAN划分.md`,
@@ -652,5 +657,46 @@ const unlimitedPlan = policy.buildDailyErrorReviewPlan(
 assert.equal(unlimitedPlan.todayBatch.length, 8);
 assert.equal(unlimitedPlan.deferred.length, 0);
 assert.ok(deckSrc.includes("getDailyErrorReviewPlan") && deckSrc.includes("aos-recall-deferred-panel"));
+
+// 9. Question bank analysis citation linkification & direct lecture slice matching
+const rawCitation = "结合板书总结：选 C。\n\n> 视频切片：`王道2027计网习题_P019_计网2.1选择26-28`（帧：`王道2027计网习题_P019_计网2.1选择26-28_seg_005.webp`）· 真题出处：2024-408-T34";
+const linkedCitation = qbPolicy.linkifyQuestionAnalysisMarkdown(rawCitation);
+assert.ok(linkedCitation.includes("视频切片：[[王道2027计网习题_P019_计网2.1选择26-28]]"));
+assert.ok(linkedCitation.includes("帧：[[王道2027计网习题_P019_计网2.1选择26-28_seg_005.webp]]"));
+assert.equal(
+  qbPolicy.linkifyQuestionAnalysisMarkdown(linkedCitation),
+  linkedCitation,
+  "linkifyQuestionAnalysisMarkdown must be idempotent for already linked references",
+);
+assert.equal(
+  qbPolicy.extractVideoSliceFromAnalysis(rawCitation),
+  "王道2027计网习题_P019_计网2.1选择26-28",
+);
+
+const exEntry = ca.buildCourseLectureEntry(
+  "01_藏经阁（知识库）/archive_raw（原始证据库）/网课原档/408-计算机网络/王道_2027习题讲解/王道2027计网习题_P019_计网2.1选择26-28.md",
+  "01_藏经阁（知识库）/archive_raw（原始证据库）/网课原档",
+  { title: "2.1选择26-28", course_series: "王道2027计网习题" },
+);
+const knEntry = ca.buildCourseLectureEntry(
+  "01_藏经阁（知识库）/archive_raw（原始证据库）/网课原档/408-计算机网络/王道_知识点精讲/王道计网精讲_P015_2.1.3_调制与编码.md",
+  "01_藏经阁（知识库）/archive_raw（原始证据库）/网课原档",
+  { title: "2.1.3_调制与编码", course_series: "王道计网精讲" },
+);
+const directSliceHit = ca.findLectureForQuestion(
+  {
+    subject: "408-计网",
+    source: "2024-408-T34",
+    chapter: "Ch02-物理层",
+    title_summary: "数字调制",
+    knowledge_tags: ["物理层数字调制"],
+    image_paths: [],
+    analysis: rawCitation,
+  },
+  [knEntry, exEntry],
+);
+assert.equal(directSliceHit?.fileName, "王道2027计网习题_P019_计网2.1选择26-28.md");
+assert.ok(qbViewSrc.includes("linkifyQuestionAnalysisMarkdown") && qbViewSrc.includes("attachAnalysisInternalLinkHandlers"));
+
 
 console.log("Study progress & schedule layout contract: all assertions passed");
