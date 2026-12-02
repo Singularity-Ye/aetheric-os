@@ -45,7 +45,7 @@ export interface StudyProfileConfig {
 
 export type StudyActiveTab = "error_review" | "question_bank" | "course_archive" | "progress";
 
-export type QuestionBankSortModeSetting = "default" | "unseen_first" | "errored_first";
+export type QuestionBankSortModeSetting = "default" | "section_asc" | "unseen_first" | "errored_first";
 
 export interface StudyQuestionBankSessionState {
   activeSubjectFile: string;
@@ -53,6 +53,8 @@ export interface StudyQuestionBankSessionState {
   status: "all" | "unseen" | "done" | "errored";
   year: number | "all";
   chapter: string;
+  section: string;
+  embeddedExamOnly: boolean;
   knowledgeTag: string;
   query: string;
   sortMode: QuestionBankSortModeSetting;
@@ -90,6 +92,8 @@ export const DEFAULT_STUDY_SESSION_STATE: StudySessionState = {
     status: "all",
     year: "all",
     chapter: "全部",
+    section: "全部",
+    embeddedExamOnly: false,
     knowledgeTag: "全部",
     query: "",
     sortMode: "default",
@@ -230,9 +234,11 @@ export function normalizeStudySessionState(raw?: Partial<StudySessionState> | nu
       status: qbStatus === "unseen" || qbStatus === "done" || qbStatus === "errored" ? qbStatus : "all",
       year: qbYear,
       chapter: normalizeText(qbRaw.chapter) || "全部",
+      section: normalizeText(qbRaw.section) || "全部",
+      embeddedExamOnly: qbRaw.embeddedExamOnly === true,
       knowledgeTag: normalizeText(qbRaw.knowledgeTag) || "全部",
       query: typeof qbRaw.query === "string" ? qbRaw.query : "",
-      sortMode: qbSort === "unseen_first" || qbSort === "errored_first" ? qbSort : "default",
+      sortMode: qbSort === "section_asc" || qbSort === "unseen_first" || qbSort === "errored_first" ? qbSort : "default",
       listLimit: Math.max(60, nonNegativeInt(qbRaw.listLimit, 60)),
       listScrollTop: nonNegativeInt(qbRaw.listScrollTop, 0),
     },

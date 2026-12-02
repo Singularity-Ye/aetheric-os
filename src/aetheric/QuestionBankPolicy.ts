@@ -2,7 +2,7 @@ import { addDaysToIsoDate } from "./StudyProgressPolicy";
 
 export type QuestionType = "choice" | "subjective" | string;
 export type QuestionStatus = "unseen" | "done" | "errored";
-export type QuestionBankSortMode = "default" | "unseen_first" | "errored_first";
+export type QuestionBankSortMode = "default" | "section_asc" | "unseen_first" | "errored_first";
 
 export interface QuestionBankManifestEntry {
   subject: string;
@@ -34,6 +34,7 @@ export interface QuestionItem {
   has_figure_placeholder: boolean;
   answer: string;
   analysis: string;
+  linked_question_ids?: string[];
 }
 
 export interface QuestionBankShard {
@@ -56,6 +57,8 @@ export interface QuestionProgressLedger {
 export interface QuestionBankFilter {
   year?: number | "all";
   chapter?: string;
+  section?: string;
+  embeddedExamOnly?: boolean;
   knowledgeTag?: string;
   status?: QuestionStatus | "all";
   query?: string;
@@ -70,10 +73,82 @@ export interface QuestionBankStats {
   accuracyPct: number;
 }
 
+export interface QuestionBankSectionFacet {
+  name: string;
+  chapter: string;
+  count: number;
+  embeddedCount: number;
+}
+
 export interface QuestionBankFacets {
+  isSectionBank: boolean;
   years: number[];
   chapters: Array<{ name: string; count: number }>;
+  sections: QuestionBankSectionFacet[];
+  embeddedExamCount: number;
   knowledgeTags: Array<{ name: string; count: number }>;
+}
+
+export interface WangdaoSourceMeta {
+  section: string;
+  sectionMajor: number;
+  sectionMinor: number;
+  qNum: number;
+  isEmbeddedExam: boolean;
+}
+
+/** Parse Wangdao section & item numbering such as `1.1-T15（2023-408-T33）`. */
+export function parseWangdaoSourceRef(source: string): WangdaoSourceMeta {
+  const clean = normalizeText(source);
+  const secMatch = clean.match(/^(\d+)\.(\d+)(?:-T(\d+))?/i);
+  const sectionMajor = secMatch ? Number(secMatch[1]) : 0;
+  const sectionMinor = secMatch ? Number(secMatch[2]) : 0;
+  const section = secMatch ? `${sectionMajor}.${sectionMinor}` : "";
+  const qMatch = clean.match(/-T(\d+)/i);
+  const qNum = secMatch?.[3] ? Number(secMatch[3]) : qMatch ? Number(qMatch[1]) : 0;
+  const isEmbeddedExam = /(?:408|\d{4}-408)/i.test(clean);
+  return { section, sectionMajor, sectionMinor, qNum, isEmbeddedExam };
+}
+
+/** Numeric comparison for `a.b` section codes (`1.2` before `1.10`, `2.1` before `10.1`). */
+export function compareSectionCode(left: string, right: string): number {
+  const l = parseWangdaoSourceRef(left);
+  const r = parseWangdaoSourceRef(right);
+  if (l.section && r.section) {
+    return l.sectionMajor - r.sectionMajor || l.sectionMinor - r.sectionMinor;
+  }
+  return left.localeCompare(right, "zh-CN");
+}
+
+/** Detect whether a shard follows chapter-section organization (e.g., Wangdao 2027) rather than exam year papers. */
+export function isChapterSectionBank(
+  questions: readonly QuestionItem[],
+  subjectOrFile = "",
+): boolean {
+  if (/王道/.test(subjectOrFile)) return true;
+  if (!questions.length) return false;
+  let sectionHits = 0;
+  const sampleLimit = Math.min(questions.length, 40);
+  for (let i = 0; i < sampleLimit; i += 1) {
+    if (parseWangdaoSourceRef(questions[i].source).section) sectionHits += 1;
+  }
+  return sectionHits * 2 >= sampleLimit;
+}
+
+/** Natural ascending comparator by `(sectionMajor, sectionMinor, qNum)` so `T2` precedes `T10`. */
+export function compareQuestionNaturalOrder(left: QuestionItem, right: QuestionItem): number {
+  const lm = parseWangdaoSourceRef(left.source);
+  const rm = parseWangdaoSourceRef(right.source);
+  if (lm.section && rm.section) {
+    const secCmp = lm.sectionMajor - rm.sectionMajor || lm.sectionMinor - rm.sectionMinor;
+    if (secCmp !== 0) return secCmp;
+    const lq = lm.qNum || left.q_num || 0;
+    const rq = rm.qNum || right.q_num || 0;
+    if (lq !== rq) return lq - rq;
+    return left.source.localeCompare(right.source, "zh-CN") || left.question_id.localeCompare(right.question_id);
+  }
+  if (lm.section !== rm.section) return lm.section ? -1 : 1;
+  return (left.year - right.year) || (left.q_num - right.q_num) || left.question_id.localeCompare(right.question_id);
 }
 
 function normalizeText(value: unknown): string {
@@ -128,6 +203,7 @@ export function normalizeQuestionItem(raw: unknown, fallbackSubject = ""): Quest
     }
   }
 
+  const linkedIds = normalizeStringArray(row.linked_question_ids);
   return {
     question_id: questionId,
     subject,
@@ -145,6 +221,7 @@ export function normalizeQuestionItem(raw: unknown, fallbackSubject = ""): Quest
     has_figure_placeholder: row.has_figure_placeholder === true,
     answer: normalizeText(row.answer),
     analysis: typeof row.analysis === "string" ? row.analysis.trim() : normalizeText(row.analysis),
+    ...(linkedIds.length > 0 ? { linked_question_ids: linkedIds } : {}),
   };
 }
 
@@ -186,11 +263,64 @@ export function normalizeQuestionProgressLedger(raw: unknown): QuestionProgressL
   };
 }
 
+/** Return deduplicated primary + linked question IDs for bidirectional progress/error-card sync. */
+export function collectLinkedQuestionIds(
+  target: string | Pick<QuestionItem, "question_id" | "linked_question_ids">,
+): string[] {
+  if (typeof target === "string") {
+    const clean = normalizeText(target);
+    return clean ? [clean] : [];
+  }
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const id of [target.question_id, ...(target.linked_question_ids ?? [])]) {
+    const clean = normalizeText(id);
+    if (!clean || seen.has(clean)) continue;
+    seen.add(clean);
+    out.push(clean);
+  }
+  return out;
+}
+
+/**
+ * Resolve effective progress across `question_id` and its `linked_question_ids`.
+ * Status/choice come from the newest `updated_at` record while preserving any shared `error_card_path`.
+ */
+export function resolveEffectiveProgressRecord(
+  target: string | Pick<QuestionItem, "question_id" | "linked_question_ids">,
+  records: Readonly<Record<string, QuestionProgressRecord>>,
+): QuestionProgressRecord | undefined {
+  const ids = collectLinkedQuestionIds(target);
+  let latest: QuestionProgressRecord | undefined;
+  let latestMs = -1;
+  let sharedErrorCardPath = "";
+
+  for (const id of ids) {
+    const rec = records[id];
+    if (!rec) continue;
+    if (rec.error_card_path && !sharedErrorCardPath) {
+      sharedErrorCardPath = rec.error_card_path;
+    }
+    const ts = rec.updated_at ? Date.parse(rec.updated_at) : 0;
+    const score = Number.isFinite(ts) ? ts : 0;
+    if (!latest || score > latestMs || (score === latestMs && id === ids[0])) {
+      latest = rec;
+      latestMs = score;
+      if (rec.error_card_path) sharedErrorCardPath = rec.error_card_path;
+    }
+  }
+  if (!latest) return undefined;
+  const effectiveErrorPath = latest.error_card_path || sharedErrorCardPath;
+  return effectiveErrorPath && effectiveErrorPath !== latest.error_card_path
+    ? { ...latest, error_card_path: effectiveErrorPath }
+    : latest;
+}
+
 export function getQuestionStatus(
-  questionId: string,
+  target: string | Pick<QuestionItem, "question_id" | "linked_question_ids">,
   records: Readonly<Record<string, QuestionProgressRecord>>,
 ): QuestionStatus {
-  return records[questionId]?.status ?? "unseen";
+  return resolveEffectiveProgressRecord(target, records)?.status ?? "unseen";
 }
 
 export function sortQuestionBankItems(
@@ -198,6 +328,9 @@ export function sortQuestionBankItems(
   records: Readonly<Record<string, QuestionProgressRecord>>,
   sortMode: QuestionBankSortMode = "default",
 ): QuestionItem[] {
+  if (sortMode === "section_asc") {
+    return [...questions].sort(compareQuestionNaturalOrder);
+  }
   if (sortMode === "default") return [...questions];
   const rankOf = (status: QuestionStatus): number => {
     if (sortMode === "unseen_first") {
@@ -206,7 +339,7 @@ export function sortQuestionBankItems(
     return status === "errored" ? 0 : status === "unseen" ? 1 : 2;
   };
   return questions
-    .map((q, index) => ({ q, index, rank: rankOf(getQuestionStatus(q.question_id, records)) }))
+    .map((q, index) => ({ q, index, rank: rankOf(getQuestionStatus(q, records)) }))
     .sort((a, b) => a.rank - b.rank || a.index - b.index)
     .map(entry => entry.q);
 }
@@ -218,6 +351,8 @@ export function filterQuestionBankItems(
 ): QuestionItem[] {
   const query = normalizeText(filter.query).toLowerCase();
   const chapterFilter = normalizeText(filter.chapter);
+  const sectionFilter = normalizeText(filter.section);
+  const embeddedExamOnly = filter.embeddedExamOnly === true;
   const tagFilter = normalizeText(filter.knowledgeTag);
   const statusFilter = filter.status ?? "all";
   const yearFilter = filter.year ?? "all";
@@ -226,8 +361,12 @@ export function filterQuestionBankItems(
   const matched = questions.filter(q => {
     if (yearFilter !== "all" && q.year !== yearFilter) return false;
     if (chapterFilter && chapterFilter !== "全部" && q.chapter !== chapterFilter) return false;
+    if (sectionFilter && sectionFilter !== "全部") {
+      if (parseWangdaoSourceRef(q.source).section !== sectionFilter) return false;
+    }
+    if (embeddedExamOnly && !parseWangdaoSourceRef(q.source).isEmbeddedExam) return false;
     if (tagFilter && tagFilter !== "全部" && !q.knowledge_tags.includes(tagFilter)) return false;
-    if (statusFilter !== "all" && getQuestionStatus(q.question_id, records) !== statusFilter) return false;
+    if (statusFilter !== "all" && getQuestionStatus(q, records) !== statusFilter) return false;
     if (!query) return true;
     const haystack = [
       q.question_id,
@@ -246,14 +385,35 @@ export function filterQuestionBankItems(
   return sortQuestionBankItems(matched, records, sortMode);
 }
 
-export function collectQuestionBankFacets(questions: readonly QuestionItem[]): QuestionBankFacets {
+export function collectQuestionBankFacets(
+  questions: readonly QuestionItem[],
+  subjectOrFile = "",
+): QuestionBankFacets {
   const yearsSet = new Set<number>();
   const chapterCounts = new Map<string, number>();
+  const sectionMap = new Map<string, QuestionBankSectionFacet>();
   const tagCounts = new Map<string, number>();
+  let embeddedExamCount = 0;
 
   for (const q of questions) {
     if (q.year > 0) yearsSet.add(q.year);
     if (q.chapter) chapterCounts.set(q.chapter, (chapterCounts.get(q.chapter) ?? 0) + 1);
+    const meta = parseWangdaoSourceRef(q.source);
+    if (meta.isEmbeddedExam) embeddedExamCount += 1;
+    if (meta.section) {
+      const prev = sectionMap.get(meta.section);
+      if (prev) {
+        prev.count += 1;
+        if (meta.isEmbeddedExam) prev.embeddedCount += 1;
+      } else {
+        sectionMap.set(meta.section, {
+          name: meta.section,
+          chapter: q.chapter,
+          count: 1,
+          embeddedCount: meta.isEmbeddedExam ? 1 : 0,
+        });
+      }
+    }
     for (const tag of q.knowledge_tags) {
       if (tag === q.subject) continue;
       tagCounts.set(tag, (tagCounts.get(tag) ?? 0) + 1);
@@ -261,10 +421,13 @@ export function collectQuestionBankFacets(questions: readonly QuestionItem[]): Q
   }
 
   return {
+    isSectionBank: isChapterSectionBank(questions, subjectOrFile),
     years: [...yearsSet].sort((a, b) => b - a),
     chapters: [...chapterCounts.entries()]
       .map(([name, count]) => ({ name, count }))
       .sort((a, b) => a.name.localeCompare(b.name, "zh-CN")),
+    sections: [...sectionMap.values()].sort((a, b) => compareSectionCode(a.name, b.name)),
+    embeddedExamCount,
     knowledgeTags: [...tagCounts.entries()]
       .map(([name, count]) => ({ name, count }))
       .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, "zh-CN")),
@@ -279,7 +442,7 @@ export function computeQuestionBankStats(
   let errored = 0;
   let unseen = 0;
   for (const q of questions) {
-    const status = getQuestionStatus(q.question_id, records);
+    const status = getQuestionStatus(q, records);
     if (status === "done") done += 1;
     else if (status === "errored") errored += 1;
     else unseen += 1;

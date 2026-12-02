@@ -3,9 +3,11 @@ import { ensureVaultFolder } from "../VaultFsUtils";
 import {
   buildErrorCardMarkdown,
   buildErrorCardTargetPath,
+  collectLinkedQuestionIds,
   normalizeQuestionBankManifest,
   normalizeQuestionBankShard,
   normalizeQuestionProgressLedger,
+  resolveEffectiveProgressRecord,
   resolveQuestionImageVaultPath,
   type QuestionBankManifest,
   type QuestionBankManifestEntry,
@@ -163,16 +165,19 @@ export class QuestionBankService {
   }
 
   async recordAttempt(
-    questionId: string,
+    target: string | Pick<QuestionItem, "question_id" | "linked_question_ids">,
     patch: { status: QuestionStatus; last_choice?: string; error_card_path?: string },
   ): Promise<QuestionProgressLedger> {
     const basePath = this.getBankBasePath();
     if (!basePath) return { schema_version: "1.0", records: {} };
 
+    const targetIds = collectLinkedQuestionIds(target);
+    if (!targetIds.length) return this.loadProgress();
+
     let latestLedger: QuestionProgressLedger = await this.loadProgress();
     const task = this.writeQueue.then(async () => {
       const current = await this.loadProgress();
-      const prev = current.records[questionId];
+      const prev = resolveEffectiveProgressRecord(target, current.records);
       const nextRecord: QuestionProgressRecord = {
         status: patch.status,
         updated_at: new Date().toISOString(),
@@ -187,12 +192,13 @@ export class QuestionBankService {
             ? { error_card_path: prev.error_card_path }
             : {}),
       };
+      const mergedRecords: Record<string, QuestionProgressRecord> = { ...current.records };
+      for (const qid of targetIds) {
+        mergedRecords[qid] = { ...nextRecord };
+      }
       const updatedLedger: QuestionProgressLedger = {
         schema_version: current.schema_version || "1.0",
-        records: {
-          ...current.records,
-          [questionId]: nextRecord,
-        },
+        records: mergedRecords,
       };
       await this.ensureAdapterFolder(basePath);
       await this.app.vault.adapter.write(
@@ -217,11 +223,11 @@ export class QuestionBankService {
     opts: { todayIso: string; chosenAnswer?: string; errorType?: string },
   ): Promise<{ path: string; created: boolean }> {
     const progress = await this.loadProgress();
-    const existingRecorded = progress.records[question.question_id]?.error_card_path;
+    const existingRecorded = resolveEffectiveProgressRecord(question, progress.records)?.error_card_path;
     if (existingRecorded) {
       const existingFile = this.app.vault.getAbstractFileByPath(existingRecorded);
       if (existingFile instanceof TFile) {
-        await this.recordAttempt(question.question_id, {
+        await this.recordAttempt(question, {
           status: "errored",
           last_choice: opts.chosenAnswer,
           error_card_path: existingRecorded,
@@ -254,7 +260,7 @@ export class QuestionBankService {
       await this.app.vault.create(targetPath, markdown);
     }
 
-    await this.recordAttempt(question.question_id, {
+    await this.recordAttempt(question, {
       status: "errored",
       last_choice: opts.chosenAnswer,
       error_card_path: targetPath,

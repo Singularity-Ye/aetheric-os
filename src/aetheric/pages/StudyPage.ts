@@ -252,6 +252,8 @@ export class StudyPage {
                 status: "all",
                 year: "all",
                 chapter: "全部",
+                section: "全部",
+                embeddedExamOnly: false,
                 knowledgeTag: "全部",
                 query: target.queryHint ?? "",
                 listScrollTop: 0,

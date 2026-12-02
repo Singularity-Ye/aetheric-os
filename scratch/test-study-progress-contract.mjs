@@ -698,5 +698,76 @@ const directSliceHit = ca.findLectureForQuestion(
 assert.equal(directSliceHit?.fileName, "王道2027计网习题_P019_计网2.1选择26-28.md");
 assert.ok(qbViewSrc.includes("linkifyQuestionAnalysisMarkdown") && qbViewSrc.includes("attachAnalysisInternalLinkHandlers"));
 
+// 10. Wangdao chapter-section facet extraction, embedded 408 filter & natural section/qNum sorting
+const wangdaoItems = [
+  qbPolicy.normalizeQuestionItem({ question_id: "W-10", source: "2.10-T2", chapter: "Ch02-物理层", year: 2027, q_num: 2, stem: "s10" }, "王道2027-计网"),
+  qbPolicy.normalizeQuestionItem({ question_id: "W-1-10", source: "1.1-T10", chapter: "Ch01-概述", year: 2027, q_num: 10, stem: "s1-10" }, "王道2027-计网"),
+  qbPolicy.normalizeQuestionItem({ question_id: "W-1-2", source: "1.1-T2", chapter: "Ch01-概述", year: 2027, q_num: 2, stem: "s1-2" }, "王道2027-计网"),
+  qbPolicy.normalizeQuestionItem({ question_id: "W-1-15", source: "1.1-T15（2023-408-T33）", chapter: "Ch01-概述", year: 2023, q_num: 15, stem: "s1-15" }, "王道2027-计网"),
+  qbPolicy.normalizeQuestionItem({ question_id: "W-2-1", source: "2.2-T1（2015-408）", chapter: "Ch02-物理层", year: 2015, q_num: 1, stem: "s2-1" }, "王道2027-计网"),
+];
+const wdFacets = qbPolicy.collectQuestionBankFacets(wangdaoItems, "王道2027-计网习题.json");
+assert.equal(wdFacets.isSectionBank, true);
+assert.equal(wdFacets.embeddedExamCount, 2);
+assert.deepEqual(wdFacets.sections.map(s => s.name), ["1.1", "2.2", "2.10"], "2.2 must precede 2.10 numerically");
+
+const wdSorted = qbPolicy.filterQuestionBankItems(wangdaoItems, {}, { sortMode: "section_asc" });
+assert.deepEqual(
+  wdSorted.map(q => q.question_id),
+  ["W-1-2", "W-1-10", "W-1-15", "W-2-1", "W-10"],
+  "Natural sort must place 1.1-T2 before 1.1-T10 and 2.2 before 2.10",
+);
+
+const wdSection11 = qbPolicy.filterQuestionBankItems(wangdaoItems, {}, { chapter: "Ch01-概述", section: "1.1", sortMode: "section_asc" });
+assert.deepEqual(wdSection11.map(q => q.question_id), ["W-1-2", "W-1-10", "W-1-15"]);
+
+const wdEmbeddedOnly = qbPolicy.filterQuestionBankItems(wangdaoItems, {}, { embeddedExamOnly: true, sortMode: "section_asc" });
+assert.deepEqual(wdEmbeddedOnly.map(q => q.question_id), ["W-1-15", "W-2-1"]);
+
+const realExamItems = [
+  qbPolicy.normalizeQuestionItem({ question_id: "408-2024-T34", source: "2024-408-T34", chapter: "Ch02-物理层", year: 2024, q_num: 34, stem: "real1" }, "408-计网"),
+];
+assert.equal(qbPolicy.collectQuestionBankFacets(realExamItems, "408-计网.json").isSectionBank, false);
+assert.ok(qbViewSrc.includes("小节筛选") || qbViewSrc.includes("全部小节"));
+assert.ok(qbViewSrc.includes("仅看嵌入式 408 真题") && qbViewSrc.includes("小节题号正序"));
+
+// 11. Bidirectional sync via linked_question_ids across 408 real exam <-> Wangdao exercises
+const wdLinked = qbPolicy.normalizeQuestionItem({
+  question_id: "WD2027-JW-1.1-Q17",
+  source: "1.1-T17（2025-408-T33）",
+  linked_question_ids: ["408-2025-T33"],
+  stem: "linked wd",
+}, "王道2027-计网");
+const realLinked = qbPolicy.normalizeQuestionItem({
+  question_id: "408-2025-T33",
+  source: "2025-408-T33",
+  linked_question_ids: ["WD2027-JW-1.1-Q17"],
+  stem: "linked real",
+}, "408-计网");
+const sharedRecords = {
+  "WD2027-JW-1.1-Q17": {
+    status: "errored",
+    updated_at: "2026-12-02T03:00:00.000Z",
+    last_choice: "B",
+    error_card_path: "01_藏经阁/408-计网/2026-12-02_T33.md",
+  },
+  "408-2025-T33": {
+    status: "done",
+    updated_at: "2026-12-02T03:20:00.000Z",
+    last_choice: "C",
+  },
+};
+const mergedReal = qbPolicy.resolveEffectiveProgressRecord(realLinked, sharedRecords);
+assert.equal(mergedReal?.status, "done", "Latest updated_at record must win status across linked pairs");
+assert.equal(mergedReal?.last_choice, "C");
+assert.equal(mergedReal?.error_card_path, "01_藏经阁/408-计网/2026-12-02_T33.md", "Existing error_card_path on linked partner must stay preserved");
+assert.equal(qbPolicy.getQuestionStatus(wdLinked, sharedRecords), "done");
+assert.deepEqual(
+  qbPolicy.collectLinkedQuestionIds(realLinked),
+  ["408-2025-T33", "WD2027-JW-1.1-Q17"],
+);
+const qbSvcCheck = fs.readFileSync(new URL("../src/aetheric/services/QuestionBankService.ts", import.meta.url), "utf8");
+assert.ok(qbSvcCheck.includes("collectLinkedQuestionIds") && qbSvcCheck.includes("resolveEffectiveProgressRecord"));
+
 
 console.log("Study progress & schedule layout contract: all assertions passed");

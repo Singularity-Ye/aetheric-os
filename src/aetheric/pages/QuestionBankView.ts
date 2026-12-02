@@ -6,8 +6,10 @@ import {
   computeQuestionBankStats,
   filterQuestionBankItems,
   getQuestionStatus,
+  isChapterSectionBank,
   isShortPlainAnswer,
   linkifyQuestionAnalysisMarkdown,
+  resolveEffectiveProgressRecord,
   type QuestionBankFilter,
   type QuestionBankManifest,
   type QuestionBankSortMode,
@@ -48,6 +50,8 @@ export class QuestionBankView {
     status: "all",
     year: "all",
     chapter: "全部",
+    section: "全部",
+    embeddedExamOnly: false,
     knowledgeTag: "全部",
     query: "",
     sortMode: "default",
@@ -80,6 +84,8 @@ export class QuestionBankView {
         status: options.initialSession.status,
         year: options.initialSession.year,
         chapter: options.initialSession.chapter,
+        section: options.initialSession.section || "全部",
+        embeddedExamOnly: options.initialSession.embeddedExamOnly === true,
         knowledgeTag: options.initialSession.knowledgeTag,
         query: options.initialSession.query,
         sortMode: options.initialSession.sortMode,
@@ -96,6 +102,8 @@ export class QuestionBankView {
         status: "all",
         year: "all",
         chapter: "全部",
+        section: "全部",
+        embeddedExamOnly: false,
         knowledgeTag: "全部",
         query: this.pendingJump.queryHint ?? "",
         sortMode: this.filter.sortMode ?? "default",
@@ -137,6 +145,8 @@ export class QuestionBankView {
         status: this.filter.status ?? "all",
         year: this.filter.year ?? "all",
         chapter: this.filter.chapter || "全部",
+        section: this.filter.section || "全部",
+        embeddedExamOnly: this.filter.embeddedExamOnly === true,
         knowledgeTag: this.filter.knowledgeTag || "全部",
         query: this.filter.query ?? "",
         sortMode: (this.filter.sortMode ?? "default") as QuestionBankSortMode,
@@ -211,9 +221,27 @@ export class QuestionBankView {
     if (seq !== this.loadSeq || !this.host?.isConnected) return;
 
     this.applyPendingJumpFacets();
+    this.syncBankModeDefaults();
     this.loading = false;
     this.persistSession(true);
     this.renderShell();
+  }
+
+  private syncBankModeDefaults(): void {
+    const isSecBank = isChapterSectionBank(this.subjectQuestions, this.activeSubjectFile);
+    if (isSecBank) {
+      this.filter.year = "all";
+      if (!this.filter.sortMode || this.filter.sortMode === "default") {
+        this.filter.sortMode = "section_asc";
+      }
+      if (!this.filter.section) this.filter.section = "全部";
+    } else {
+      this.filter.section = "全部";
+      this.filter.embeddedExamOnly = false;
+      if (this.filter.sortMode === "section_asc") {
+        this.filter.sortMode = "default";
+      }
+    }
   }
 
   private applyPendingJumpFacets(): void {
@@ -252,6 +280,8 @@ export class QuestionBankView {
       status: "all",
       year: "all",
       chapter: "全部",
+      section: "全部",
+      embeddedExamOnly: false,
       knowledgeTag: "全部",
       query: "",
       sortMode: this.filter.sortMode ?? "default",
@@ -267,7 +297,9 @@ export class QuestionBankView {
 
     this.subjectQuestions = await this.bankService.loadSubjectQuestions(entry, false);
     if (seq !== this.loadSeq || !this.host?.isConnected) return;
+    this.syncBankModeDefaults();
     this.loading = false;
+    this.persistSession(true);
     this.renderShell();
   }
 
@@ -384,24 +416,9 @@ export class QuestionBankView {
       });
     }
 
-    const facets = collectQuestionBankFacets(this.subjectQuestions);
+    const facets = collectQuestionBankFacets(this.subjectQuestions, this.activeSubjectFile);
     {
       const selectsRow = filterPanel.createDiv({ cls: "aos-qbank-select-row" });
-      if (facets.years.length > 0) {
-        const yearSel = selectsRow.createEl("select", { cls: "aos-qbank-select" });
-        yearSel.createEl("option", { value: "all", text: "全部年份" });
-        for (const y of facets.years) {
-          yearSel.createEl("option", { value: String(y), text: `${y} 年` });
-        }
-        yearSel.value = this.filter.year === "all" || !this.filter.year ? "all" : String(this.filter.year);
-        yearSel.addEventListener("change", () => {
-          this.filter.year = yearSel.value === "all" ? "all" : Number(yearSel.value);
-          this.listLimit = PAGE_BATCH_SIZE;
-          this.listScrollTop = 0;
-          this.persistSession(true);
-          void this.renderFilteredSplit();
-        });
-      }
       if (facets.chapters.length > 0) {
         const chapSel = selectsRow.createEl("select", { cls: "aos-qbank-select" });
         chapSel.createEl("option", { value: "全部", text: "全部章节" });
@@ -411,6 +428,53 @@ export class QuestionBankView {
         chapSel.value = this.filter.chapter || "全部";
         chapSel.addEventListener("change", () => {
           this.filter.chapter = chapSel.value;
+          if (facets.isSectionBank && this.filter.section && this.filter.section !== "全部") {
+            const scoped = this.filter.chapter === "全部"
+              ? facets.sections
+              : facets.sections.filter(s => s.chapter === this.filter.chapter);
+            if (!scoped.some(s => s.name === this.filter.section)) {
+              this.filter.section = "全部";
+            }
+          }
+          this.listLimit = PAGE_BATCH_SIZE;
+          this.listScrollTop = 0;
+          this.persistSession(true);
+          if (facets.isSectionBank) {
+            this.renderShell(true);
+          } else {
+            void this.renderFilteredSplit();
+          }
+        });
+      }
+      if (facets.isSectionBank && facets.sections.length > 0) {
+        const visibleSections = this.filter.chapter && this.filter.chapter !== "全部"
+          ? facets.sections.filter(s => s.chapter === this.filter.chapter)
+          : facets.sections;
+        if (this.filter.section && this.filter.section !== "全部" && !visibleSections.some(s => s.name === this.filter.section)) {
+          this.filter.section = "全部";
+        }
+        const sectionSel = selectsRow.createEl("select", { cls: "aos-qbank-select" });
+        sectionSel.createEl("option", { value: "全部", text: `全部小节 (${visibleSections.length})` });
+        for (const sec of visibleSections) {
+          sectionSel.createEl("option", { value: sec.name, text: `${sec.name} 节 (${sec.count})` });
+        }
+        sectionSel.value = this.filter.section || "全部";
+        sectionSel.addEventListener("change", () => {
+          this.filter.section = sectionSel.value;
+          this.listLimit = PAGE_BATCH_SIZE;
+          this.listScrollTop = 0;
+          this.persistSession(true);
+          void this.renderFilteredSplit();
+        });
+      } else if (!facets.isSectionBank && facets.years.length > 0) {
+        const yearSel = selectsRow.createEl("select", { cls: "aos-qbank-select" });
+        yearSel.createEl("option", { value: "all", text: "全部年份" });
+        for (const y of facets.years) {
+          yearSel.createEl("option", { value: String(y), text: `${y} 年` });
+        }
+        yearSel.value = this.filter.year === "all" || !this.filter.year ? "all" : String(this.filter.year);
+        yearSel.addEventListener("change", () => {
+          this.filter.year = yearSel.value === "all" ? "all" : Number(yearSel.value);
           this.listLimit = PAGE_BATCH_SIZE;
           this.listScrollTop = 0;
           this.persistSession(true);
@@ -433,10 +497,17 @@ export class QuestionBankView {
         });
       }
       const sortSel = selectsRow.createEl("select", { cls: "aos-qbank-select" });
-      sortSel.createEl("option", { value: "default", text: "排序：默认题序" });
+      if (facets.isSectionBank) {
+        sortSel.createEl("option", { value: "section_asc", text: "排序：小节题号正序" });
+      } else {
+        sortSel.createEl("option", { value: "default", text: "排序：默认题序" });
+      }
       sortSel.createEl("option", { value: "unseen_first", text: "排序：未刷优先" });
       sortSel.createEl("option", { value: "errored_first", text: "排序：错题优先" });
-      sortSel.value = this.filter.sortMode ?? "default";
+      const activeSort = facets.isSectionBank
+        ? (this.filter.sortMode === "unseen_first" || this.filter.sortMode === "errored_first" ? this.filter.sortMode : "section_asc")
+        : (this.filter.sortMode === "section_asc" ? "default" : (this.filter.sortMode ?? "default"));
+      sortSel.value = activeSort;
       sortSel.addEventListener("change", () => {
         this.filter.sortMode = sortSel.value as QuestionBankSortMode;
         this.listLimit = PAGE_BATCH_SIZE;
@@ -444,6 +515,20 @@ export class QuestionBankView {
         this.persistSession(true);
         void this.renderFilteredSplit();
       });
+
+      if (facets.isSectionBank && facets.embeddedExamCount > 0) {
+        AosUI.chip(selectsRow, {
+          label: `仅看嵌入式 408 真题 (${facets.embeddedExamCount})`,
+          active: this.filter.embeddedExamOnly === true,
+          onClick: () => {
+            this.filter.embeddedExamOnly = !this.filter.embeddedExamOnly;
+            this.listLimit = PAGE_BATCH_SIZE;
+            this.listScrollTop = 0;
+            this.persistSession(true);
+            this.renderShell(true);
+          },
+        });
+      }
 
       if (this.filter.knowledgeTag && this.filter.knowledgeTag !== "全部") {
         AosUI.workbenchButton(selectsRow, {
@@ -549,7 +634,7 @@ export class QuestionBankView {
       });
       const slice = filtered.slice(0, this.listLimit);
       for (const item of slice) {
-        const st = getQuestionStatus(item.question_id, this.progress.records);
+        const st = getQuestionStatus(item, this.progress.records);
         const isSelected = item.question_id === selected!.question_id;
         const row = listWrap.createDiv({
           cls: `aos-qbank-item-row ${isSelected ? "is-selected" : ""}`,
@@ -644,8 +729,8 @@ export class QuestionBankView {
     this.renderComponent.load();
     const currentComp = this.renderComponent;
 
-    const record = this.progress.records[question.question_id];
-    const status = getQuestionStatus(question.question_id, this.progress.records);
+    const record = resolveEffectiveProgressRecord(question, this.progress.records);
+    const status = getQuestionStatus(question, this.progress.records);
     const isRevealed = this.revealedQuestionIds.has(question.question_id) || status !== "unseen";
 
     // Header badges
@@ -916,7 +1001,7 @@ export class QuestionBankView {
     const hasAnswer = Boolean(question.answer);
     const isCorrect = hasAnswer && key.toUpperCase() === question.answer.toUpperCase();
     const nextStatus: QuestionStatus = hasAnswer ? (isCorrect ? "done" : "errored") : "done";
-    this.progress = await this.bankService.recordAttempt(question.question_id, {
+    this.progress = await this.bankService.recordAttempt(question, {
       status: nextStatus,
       last_choice: key,
     });
@@ -925,7 +1010,7 @@ export class QuestionBankView {
 
   private async markStatus(question: QuestionItem, status: QuestionStatus): Promise<void> {
     this.revealedQuestionIds.add(question.question_id);
-    this.progress = await this.bankService.recordAttempt(question.question_id, { status });
+    this.progress = await this.bankService.recordAttempt(question, { status });
     this.renderShell(true);
   }
 

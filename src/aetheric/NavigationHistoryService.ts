@@ -187,6 +187,8 @@ export class NavigationHistoryService {
       && left.questionBank.selectedQuestionId === right.questionBank.selectedQuestionId
       && left.questionBank.status === right.questionBank.status
       && left.questionBank.chapter === right.questionBank.chapter
+      && left.questionBank.section === right.questionBank.section
+      && left.questionBank.embeddedExamOnly === right.questionBank.embeddedExamOnly
       && left.questionBank.knowledgeTag === right.questionBank.knowledgeTag
       && left.courseArchive.selectedSubjectDir === right.courseArchive.selectedSubjectDir
       && left.courseArchive.seriesFilter === right.courseArchive.seriesFilter
