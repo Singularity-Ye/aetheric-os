@@ -176,12 +176,31 @@ export interface AosChatComposerOptions {
   onSend: (text: string) => void;
 }
 
+export interface AosSelectOption {
+  value: string;
+  label: string;
+  meta?: string;
+}
+
+export interface AosSelectOptions {
+  options: readonly AosSelectOption[];
+  value: string;
+  placeholder?: string;
+  searchPlaceholder?: string;
+  searchable?: boolean;
+  ariaLabel?: string;
+  title?: string;
+  className?: string;
+  onChange: (value: string) => void;
+}
+
 /**
  * AosUI: Centralized UI Primitives Factory for Aetheric OS.
  * Decouples all DOM element construction and design system classes
  * from business logic, ensuring 100% component reuse and consistent aesthetic.
  */
 export class AosUI {
+  private static closeActiveSelect: (() => void) | null = null;
   /**
    * Creates a standardized, beautifully styled Aetheric OS button.
    */
@@ -910,5 +929,200 @@ export class AosUI {
     };
 
     return { composerEl: composer, inputEl: textarea, sendBtnEl: sendBtn, setSending };
+  }
+
+  /**
+   * Warm-ivory custom dropdown select replacing clunky native OS <select> popups.
+   * Supports smooth open/close paper easing, viewport edge flipping, keyboard nav,
+   * optional search filtering for long lists, and zero orphaned global listeners.
+   */
+  static select(parent: HTMLElement, options: AosSelectOptions): {
+    containerEl: HTMLDivElement;
+    triggerEl: HTMLButtonElement;
+    close: () => void;
+  } {
+    const wrap = parent.createDiv({
+      cls: `aos-select ${options.className || ""}`.trim(),
+    });
+    const currentOpt = options.options.find(opt => opt.value === options.value) ?? options.options[0];
+    const trigger = wrap.createEl("button", {
+      cls: "aos-select-trigger",
+      attr: {
+        type: "button",
+        "aria-haspopup": "listbox",
+        "aria-expanded": "false",
+        ...(options.ariaLabel ? { "aria-label": options.ariaLabel } : {}),
+        ...(options.title ? { title: options.title } : {}),
+      },
+    });
+    const triggerLabel = trigger.createSpan({
+      cls: "aos-select-label",
+      text: currentOpt?.label ?? options.placeholder ?? "请选择",
+    });
+    const chevronEl = trigger.createSpan({ cls: "aos-select-chevron" });
+    setIcon(chevronEl, "chevron-down");
+
+    const menu = wrap.createDiv({
+      cls: "aos-select-menu",
+      attr: { role: "listbox" },
+    });
+
+    const showSearch = options.searchable ?? options.options.length >= 12;
+    let searchInputEl: HTMLInputElement | null = null;
+    if (showSearch) {
+      const searchWrap = menu.createDiv({ cls: "aos-select-search-wrap" });
+      const searchIcon = searchWrap.createSpan({ cls: "aos-select-search-icon" });
+      setIcon(searchIcon, "search");
+      searchInputEl = searchWrap.createEl("input", {
+        cls: "aos-select-search",
+        attr: {
+          type: "text",
+          placeholder: options.searchPlaceholder || "筛选…",
+        },
+      });
+    }
+
+    const listEl = menu.createDiv({ cls: "aos-select-list" });
+    let isOpen = false;
+    let focusedIdx = -1;
+    let visibleButtons: HTMLButtonElement[] = [];
+
+    const renderOptions = (query = ""): void => {
+      listEl.empty();
+      visibleButtons = [];
+      focusedIdx = -1;
+      const needle = query.trim().toLowerCase();
+      const matched = needle
+        ? options.options.filter(
+            opt =>
+              opt.label.toLowerCase().includes(needle) ||
+              (opt.meta ? opt.meta.toLowerCase().includes(needle) : false),
+          )
+        : options.options;
+
+      if (matched.length === 0) {
+        listEl.createDiv({ cls: "aos-select-empty", text: "无匹配选项" });
+        return;
+      }
+
+      for (const opt of matched) {
+        const isSelected = opt.value === options.value;
+        const itemBtn = listEl.createEl("button", {
+          cls: `aos-select-option ${isSelected ? "is-selected" : ""}`.trim(),
+          attr: {
+            type: "button",
+            role: "option",
+            "aria-selected": isSelected ? "true" : "false",
+          },
+        });
+        itemBtn.createSpan({ cls: "aos-select-option-label", text: opt.label });
+        if (opt.meta) {
+          itemBtn.createSpan({ cls: "aos-select-option-meta", text: opt.meta });
+        }
+        const checkEl = itemBtn.createSpan({ cls: "aos-select-option-check" });
+        if (isSelected) setIcon(checkEl, "check");
+
+        itemBtn.addEventListener("click", event => {
+          event.stopPropagation();
+          triggerLabel.setText(opt.label);
+          closeMenu();
+          if (opt.value !== options.value) {
+            options.onChange(opt.value);
+          }
+        });
+        visibleButtons.push(itemBtn);
+      }
+    };
+
+    const doc = parent.ownerDocument;
+    const setFocused = (nextIdx: number): void => {
+      if (visibleButtons.length === 0) return;
+      visibleButtons.forEach(btn => btn.classList.remove("is-focused"));
+      focusedIdx = (nextIdx + visibleButtons.length) % visibleButtons.length;
+      const target = visibleButtons[focusedIdx];
+      target.classList.add("is-focused");
+      target.scrollIntoView?.({ block: "nearest" });
+    };
+
+    const onDocPointerDown = (event: PointerEvent): void => {
+      if (!wrap.isConnected || !wrap.contains(event.target as Node)) {
+        closeMenu();
+      }
+    };
+
+    const onDocKeyDown = (event: KeyboardEvent): void => {
+      if (!wrap.isConnected) {
+        closeMenu();
+        return;
+      }
+      if (event.key === "Escape") {
+        event.preventDefault();
+        closeMenu();
+        trigger.focus();
+      } else if (event.key === "ArrowDown") {
+        event.preventDefault();
+        setFocused(focusedIdx + 1);
+      } else if (event.key === "ArrowUp") {
+        event.preventDefault();
+        setFocused(focusedIdx <= 0 ? visibleButtons.length - 1 : focusedIdx - 1);
+      } else if (event.key === "Enter" && focusedIdx >= 0 && visibleButtons[focusedIdx]) {
+        event.preventDefault();
+        visibleButtons[focusedIdx].click();
+      }
+    };
+
+    const closeMenu = (): void => {
+      if (!isOpen) return;
+      isOpen = false;
+      wrap.removeClass("is-open");
+      trigger.setAttribute("aria-expanded", "false");
+      doc?.removeEventListener("pointerdown", onDocPointerDown, true);
+      doc?.removeEventListener("keydown", onDocKeyDown);
+      if (AosUI.closeActiveSelect === closeMenu) {
+        AosUI.closeActiveSelect = null;
+      }
+    };
+
+    const openMenu = (): void => {
+      if (isOpen) return;
+      if (AosUI.closeActiveSelect && AosUI.closeActiveSelect !== closeMenu) {
+        AosUI.closeActiveSelect();
+      }
+      if (searchInputEl) searchInputEl.value = "";
+      renderOptions("");
+
+      const rect = trigger.getBoundingClientRect?.();
+      const win = doc?.defaultView;
+      if (rect && win) {
+        wrap.toggleClass("is-align-right", rect.left + 240 > win.innerWidth - 16);
+        wrap.toggleClass("is-drop-up", rect.bottom + 280 > win.innerHeight && rect.top > 280);
+      }
+
+      isOpen = true;
+      wrap.addClass("is-open");
+      trigger.setAttribute("aria-expanded", "true");
+      AosUI.closeActiveSelect = closeMenu;
+      doc?.addEventListener("pointerdown", onDocPointerDown, true);
+      doc?.addEventListener("keydown", onDocKeyDown);
+
+      const selectedBtn = listEl.querySelector<HTMLElement>(".aos-select-option.is-selected");
+      selectedBtn?.scrollIntoView?.({ block: "nearest" });
+      if (searchInputEl) {
+        win?.requestAnimationFrame?.(() => searchInputEl?.focus());
+      }
+    };
+
+    searchInputEl?.addEventListener("input", () => {
+      renderOptions(searchInputEl?.value ?? "");
+    });
+    searchInputEl?.addEventListener("click", event => event.stopPropagation());
+
+    trigger.addEventListener("click", event => {
+      event.stopPropagation();
+      if (isOpen) closeMenu();
+      else openMenu();
+    });
+
+    return { containerEl: wrap, triggerEl: trigger, close: closeMenu };
   }
 }

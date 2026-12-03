@@ -422,30 +422,32 @@ export class QuestionBankView {
     {
       const selectsRow = filterPanel.createDiv({ cls: "aos-qbank-select-row" });
       if (facets.chapters.length > 0) {
-        const chapSel = selectsRow.createEl("select", { cls: "aos-qbank-select" });
-        chapSel.createEl("option", { value: "全部", text: "全部章节" });
-        for (const c of facets.chapters) {
-          chapSel.createEl("option", { value: c.name, text: `${c.name} (${c.count})` });
-        }
-        chapSel.value = this.filter.chapter || "全部";
-        chapSel.addEventListener("change", () => {
-          this.filter.chapter = chapSel.value;
-          if (facets.isSectionBank && this.filter.section && this.filter.section !== "全部") {
-            const scoped = this.filter.chapter === "全部"
-              ? facets.sections
-              : facets.sections.filter(s => s.chapter === this.filter.chapter);
-            if (!scoped.some(s => s.name === this.filter.section)) {
-              this.filter.section = "全部";
+        AosUI.select(selectsRow, {
+          ariaLabel: "按章节筛选",
+          value: this.filter.chapter || "全部",
+          options: [
+            { value: "全部", label: "全部章节" },
+            ...facets.chapters.map(c => ({ value: c.name, label: c.name, meta: String(c.count) })),
+          ],
+          onChange: value => {
+            this.filter.chapter = value;
+            if (facets.isSectionBank && this.filter.section && this.filter.section !== "全部") {
+              const scoped = this.filter.chapter === "全部"
+                ? facets.sections
+                : facets.sections.filter(s => s.chapter === this.filter.chapter);
+              if (!scoped.some(s => s.name === this.filter.section)) {
+                this.filter.section = "全部";
+              }
             }
-          }
-          this.listLimit = PAGE_BATCH_SIZE;
-          this.listScrollTop = 0;
-          this.persistSession(true);
-          if (facets.isSectionBank) {
-            this.renderShell(true);
-          } else {
-            void this.renderFilteredSplit();
-          }
+            this.listLimit = PAGE_BATCH_SIZE;
+            this.listScrollTop = 0;
+            this.persistSession(true);
+            if (facets.isSectionBank) {
+              this.renderShell(true);
+            } else {
+              void this.renderFilteredSplit();
+            }
+          },
         });
       }
       if (facets.isSectionBank && facets.sections.length > 0) {
@@ -455,67 +457,77 @@ export class QuestionBankView {
         if (this.filter.section && this.filter.section !== "全部" && !visibleSections.some(s => s.name === this.filter.section)) {
           this.filter.section = "全部";
         }
-        const sectionSel = selectsRow.createEl("select", { cls: "aos-qbank-select" });
-        sectionSel.createEl("option", { value: "全部", text: `全部小节 (${visibleSections.length})` });
-        for (const sec of visibleSections) {
-          sectionSel.createEl("option", { value: sec.name, text: `${sec.name} 节 (${sec.count})` });
-        }
-        sectionSel.value = this.filter.section || "全部";
-        sectionSel.addEventListener("change", () => {
-          this.filter.section = sectionSel.value;
-          this.listLimit = PAGE_BATCH_SIZE;
-          this.listScrollTop = 0;
-          this.persistSession(true);
-          void this.renderFilteredSplit();
+        AosUI.select(selectsRow, {
+          ariaLabel: "按小节筛选",
+          value: this.filter.section || "全部",
+          options: [
+            { value: "全部", label: "全部小节", meta: String(visibleSections.length) },
+            ...visibleSections.map(sec => ({ value: sec.name, label: `${sec.name} 节`, meta: String(sec.count) })),
+          ],
+          onChange: value => {
+            this.filter.section = value;
+            this.listLimit = PAGE_BATCH_SIZE;
+            this.listScrollTop = 0;
+            this.persistSession(true);
+            void this.renderFilteredSplit();
+          },
         });
       } else if (!facets.isSectionBank && facets.years.length > 0) {
-        const yearSel = selectsRow.createEl("select", { cls: "aos-qbank-select" });
-        yearSel.createEl("option", { value: "all", text: "全部年份" });
-        for (const y of facets.years) {
-          yearSel.createEl("option", { value: String(y), text: `${y} 年` });
-        }
-        yearSel.value = this.filter.year === "all" || !this.filter.year ? "all" : String(this.filter.year);
-        yearSel.addEventListener("change", () => {
-          this.filter.year = yearSel.value === "all" ? "all" : Number(yearSel.value);
-          this.listLimit = PAGE_BATCH_SIZE;
-          this.listScrollTop = 0;
-          this.persistSession(true);
-          void this.renderFilteredSplit();
+        AosUI.select(selectsRow, {
+          ariaLabel: "按年份筛选",
+          value: this.filter.year === "all" || !this.filter.year ? "all" : String(this.filter.year),
+          options: [
+            { value: "all", label: "全部年份" },
+            ...facets.years.map(y => ({ value: String(y), label: `${y} 年` })),
+          ],
+          onChange: value => {
+            this.filter.year = value === "all" ? "all" : Number(value);
+            this.listLimit = PAGE_BATCH_SIZE;
+            this.listScrollTop = 0;
+            this.persistSession(true);
+            void this.renderFilteredSplit();
+          },
         });
       }
       if (facets.knowledgeTags.length > 0) {
-        const tagSel = selectsRow.createEl("select", { cls: "aos-qbank-select" });
-        tagSel.createEl("option", { value: "全部", text: `全部考点专题 (${facets.knowledgeTags.length})` });
-        for (const t of facets.knowledgeTags) {
-          tagSel.createEl("option", { value: t.name, text: `${t.name} (${t.count})` });
-        }
-        tagSel.value = this.filter.knowledgeTag || "全部";
-        tagSel.addEventListener("change", () => {
-          this.filter.knowledgeTag = tagSel.value;
-          this.listLimit = PAGE_BATCH_SIZE;
-          this.listScrollTop = 0;
-          this.persistSession(true);
-          this.renderShell();
+        AosUI.select(selectsRow, {
+          ariaLabel: "按考点专题筛选",
+          searchPlaceholder: "搜索考点关键词…",
+          value: this.filter.knowledgeTag || "全部",
+          options: [
+            { value: "全部", label: "全部考点专题", meta: String(facets.knowledgeTags.length) },
+            ...facets.knowledgeTags.map(t => ({ value: t.name, label: t.name, meta: String(t.count) })),
+          ],
+          onChange: value => {
+            this.filter.knowledgeTag = value;
+            this.listLimit = PAGE_BATCH_SIZE;
+            this.listScrollTop = 0;
+            this.persistSession(true);
+            this.renderShell();
+          },
         });
       }
-      const sortSel = selectsRow.createEl("select", { cls: "aos-qbank-select" });
-      if (facets.isSectionBank) {
-        sortSel.createEl("option", { value: "section_asc", text: "排序：小节题号正序" });
-      } else {
-        sortSel.createEl("option", { value: "default", text: "排序：默认题序" });
-      }
-      sortSel.createEl("option", { value: "unseen_first", text: "排序：未刷优先" });
-      sortSel.createEl("option", { value: "errored_first", text: "排序：错题优先" });
       const activeSort = facets.isSectionBank
         ? (this.filter.sortMode === "unseen_first" || this.filter.sortMode === "errored_first" ? this.filter.sortMode : "section_asc")
         : (this.filter.sortMode === "section_asc" ? "default" : (this.filter.sortMode ?? "default"));
-      sortSel.value = activeSort;
-      sortSel.addEventListener("change", () => {
-        this.filter.sortMode = sortSel.value as QuestionBankSortMode;
-        this.listLimit = PAGE_BATCH_SIZE;
-        this.listScrollTop = 0;
-        this.persistSession(true);
-        void this.renderFilteredSplit();
+      AosUI.select(selectsRow, {
+        ariaLabel: "题目排序",
+        searchable: false,
+        value: activeSort,
+        options: [
+          facets.isSectionBank
+            ? { value: "section_asc", label: "排序：小节题号正序" }
+            : { value: "default", label: "排序：默认题序" },
+          { value: "unseen_first", label: "排序：未刷优先" },
+          { value: "errored_first", label: "排序：错题优先" },
+        ],
+        onChange: value => {
+          this.filter.sortMode = value as QuestionBankSortMode;
+          this.listLimit = PAGE_BATCH_SIZE;
+          this.listScrollTop = 0;
+          this.persistSession(true);
+          void this.renderFilteredSplit();
+        },
       });
 
       if (facets.isSectionBank && facets.embeddedExamCount > 0) {
@@ -548,29 +560,34 @@ export class QuestionBankView {
 
     if (facets.knowledgeTags.length > 0) {
       const tagBar = filterPanel.createDiv({ cls: "aos-qbank-tag-bar" });
-      const visibleTags = this.tagsExpanded ? facets.knowledgeTags : facets.knowledgeTags.slice(0, 14);
-      for (const tag of visibleTags) {
-        AosUI.chip(tagBar, {
-          label: `${tag.name} · ${tag.count}`,
-          active: this.filter.knowledgeTag === tag.name,
-          onClick: () => {
-            this.filter.knowledgeTag = this.filter.knowledgeTag === tag.name ? "全部" : tag.name;
-            this.listLimit = PAGE_BATCH_SIZE;
-            this.renderShell();
-          },
-        });
-      }
-      if (facets.knowledgeTags.length > 14) {
-        AosUI.chip(tagBar, {
-          label: this.tagsExpanded ? "收起考点" : `展开全部 ${facets.knowledgeTags.length} 个考点`,
-          icon: this.tagsExpanded ? "chevron-up" : "chevron-down",
-          active: this.tagsExpanded,
-          onClick: () => {
-            this.tagsExpanded = !this.tagsExpanded;
-            this.renderShell(true);
-          },
-        });
-      }
+      const renderTagBar = (animateExpand = false): void => {
+        tagBar.empty();
+        tagBar.classList.toggle("is-expanded-enter", animateExpand && this.tagsExpanded);
+        const visibleTags = this.tagsExpanded ? facets.knowledgeTags : facets.knowledgeTags.slice(0, 14);
+        for (const tag of visibleTags) {
+          AosUI.chip(tagBar, {
+            label: `${tag.name} · ${tag.count}`,
+            active: this.filter.knowledgeTag === tag.name,
+            onClick: () => {
+              this.filter.knowledgeTag = this.filter.knowledgeTag === tag.name ? "全部" : tag.name;
+              this.listLimit = PAGE_BATCH_SIZE;
+              this.renderShell();
+            },
+          });
+        }
+        if (facets.knowledgeTags.length > 14) {
+          AosUI.chip(tagBar, {
+            label: this.tagsExpanded ? "收起考点" : `展开全部 ${facets.knowledgeTags.length} 个考点`,
+            icon: this.tagsExpanded ? "chevron-up" : "chevron-down",
+            active: this.tagsExpanded,
+            onClick: () => {
+              this.tagsExpanded = !this.tagsExpanded;
+              renderTagBar(true);
+            },
+          });
+        }
+      };
+      renderTagBar(false);
     }
 
     // Two-column split: left list + right practice card

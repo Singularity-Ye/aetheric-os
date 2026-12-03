@@ -285,15 +285,10 @@ input.aos-intel-search-input:focus {
   background: var(--aos-gold);
 }
 
-.aos-intel-author-select {
+.aos-intel-author-select button.aos-select-trigger {
+  min-height: 26px;
   height: 26px;
   max-width: 170px;
-  padding: 0 8px;
-  border-radius: var(--aos-radius-sm);
-  border: 1px solid var(--aos-border);
-  background: var(--aos-surface);
-  color: var(--aos-ink);
-  font-size: var(--aos-text-xs);
 }
 
 /* 4. Master-Detail Split Layout (Native Warm Parchment Cards) */

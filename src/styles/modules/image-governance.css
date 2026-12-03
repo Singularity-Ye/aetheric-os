@@ -100,23 +100,28 @@
   gap: 6px;
   margin-top: 9px;
 }
-.aos-image-governance-filter,
-.aos-image-governance-sort {
+.aos-image-governance-filter {
   min-height: 26px;
   border: 1px solid var(--aos-border);
   border-radius: 999px;
   background: var(--aos-paper);
   color: var(--aos-ink-muted);
   font-size: 9px;
+  padding: 3px 9px;
+  cursor: pointer;
 }
-.aos-image-governance-filter { padding: 3px 9px; cursor: pointer; }
 .aos-image-governance-filter.is-active {
   border-color: color-mix(in srgb, var(--aos-accent) 58%, var(--aos-border));
   background: color-mix(in srgb, var(--aos-accent) 10%, var(--aos-paper));
   color: var(--aos-ink);
   font-weight: 800;
 }
-.aos-image-governance-sort { margin-left: auto; padding: 3px 24px 3px 9px; }
+.aos-image-governance-sort { margin-left: auto; }
+.aos-image-governance-sort button.aos-select-trigger {
+  min-height: 26px;
+  height: 26px;
+  border-radius: 999px;
+}
 .aos-image-governance-candidate-list,
 .aos-image-governance-result-list {
   display: grid;

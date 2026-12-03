@@ -1,4 +1,5 @@
 import { App, Notice } from "obsidian";
+import { AosUI } from "../ui/AosUI";
 import type {
   ImageGovernanceCandidate,
   ImageGovernanceCandidateSort,
@@ -147,18 +148,20 @@ export class ImageGovernancePanel {
           this.context.renderMain();
         });
       }
-      const sort = filterRow.createEl("select", { cls: "aos-image-governance-sort" });
-      for (const [value, label] of [
-        ["largest", "体积最大"],
-        ["newest", "最近更新"],
-        ["most-referenced", "引用最多"],
-      ] as const) {
-        sort.createEl("option", { value, text: label });
-      }
-      sort.value = this.imageGovernanceCandidateSort;
-      sort.addEventListener("change", () => {
-        this.imageGovernanceCandidateSort = sort.value as ImageGovernanceCandidateSort;
-        this.context.renderMain();
+      AosUI.select(filterRow, {
+        className: "aos-image-governance-sort",
+        ariaLabel: "候选图片排序",
+        searchable: false,
+        value: this.imageGovernanceCandidateSort,
+        options: [
+          { value: "largest", label: "体积最大" },
+          { value: "newest", label: "最近更新" },
+          { value: "most-referenced", label: "引用最多" },
+        ],
+        onChange: value => {
+          this.imageGovernanceCandidateSort = value as ImageGovernanceCandidateSort;
+          this.context.renderMain();
+        },
       });
 
       const selectionActions = candidatePanel.createDiv({ cls: "aos-action-row aos-image-governance-selection-actions" });

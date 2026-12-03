@@ -1,5 +1,5 @@
 import { Notice, TFile, setIcon } from "obsidian";
-import { attachMiddleClickOpen } from "../ui/AosUI";
+import { AosUI, attachMiddleClickOpen } from "../ui/AosUI";
 import { attachHorizontalDragScroll } from "../ui/DragScrollHelper";
 import {
   buildAuthorBuckets,
@@ -288,21 +288,22 @@ export class IntelligencePage {
     attachHorizontalDragScroll(rail);
 
     if (buckets.length > 8) {
-      const select = bar.createEl("select", {
-        cls: "aos-intel-author-select",
-        attr: { "aria-label": "更多发起信源" },
-      });
-      select.createEl("option", { value: "all", text: `更多信源 (${buckets.length})` });
-      for (const bucket of buckets) {
-        const opt = select.createEl("option", {
-          value: bucket.authorKey,
-          text: `${bucket.displayName} (${bucket.total})`,
-        });
-        if (this.authorFilter === bucket.authorKey) opt.selected = true;
-      }
-      select.addEventListener("change", () => {
-        this.authorFilter = select.value || "all";
-        this.refreshBodyOnly();
+      AosUI.select(bar, {
+        className: "aos-intel-author-select",
+        ariaLabel: "更多发起信源",
+        value: this.authorFilter || "all",
+        options: [
+          { value: "all", label: "更多信源", meta: String(buckets.length) },
+          ...buckets.map(bucket => ({
+            value: bucket.authorKey,
+            label: bucket.displayName,
+            meta: String(bucket.total),
+          })),
+        ],
+        onChange: value => {
+          this.authorFilter = value || "all";
+          this.refreshBodyOnly();
+        },
       });
     }
   }

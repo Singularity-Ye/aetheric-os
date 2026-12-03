@@ -43,6 +43,7 @@ for (const method of [
   "statusBadge",
   "actionPill",
   "chatComposer",
+  "select",
 ]) {
   assert.equal(typeof AosUI[method], "function", `AosUI.${method} must exist`);
 }
@@ -84,6 +85,8 @@ assert.ok(qbViewUiSrc.includes("AosUI.chip"), "QuestionBankView must use AosUI.c
 assert.ok(qbViewUiSrc.includes("AosUI.badge"), "QuestionBankView must use AosUI.badge");
 assert.ok(qbViewUiSrc.includes("AosUI.searchCapsule"), "QuestionBankView must use AosUI.searchCapsule");
 assert.ok(qbViewUiSrc.includes("AosUI.progressBar"), "QuestionBankView must use AosUI.progressBar");
+assert.ok(qbViewUiSrc.includes("AosUI.select"), "QuestionBankView must use AosUI.select");
+assert.equal(qbViewUiSrc.includes('createEl("select"'), false, "QuestionBankView must not use boxy native <select>");
 
 const studyPageSrc = read("../src/aetheric/pages/StudyPage.ts");
 assert.ok(studyPageSrc.includes("AosUI.workbenchButton"), "StudyPage must use AosUI.workbenchButton");

@@ -122,6 +122,9 @@
 }
 
 .aos-qbank-filter-panel {
+  position: relative;
+  z-index: 8;
+  overflow: visible;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -146,6 +149,10 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 10px;
+}
+
+.aos-qbank-tag-bar.is-expanded-enter button.aos-chip {
+  animation: aos-qbank-soft-enter var(--aos-dur-fast) var(--aos-ease-paper) both;
 }
 
 .aos-shell select.aos-qbank-select {
@@ -379,6 +386,23 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
+  animation: aos-qbank-soft-enter var(--aos-dur-fast) var(--aos-ease-paper) both;
+}
+
+.aos-qbank-stem,
+.aos-qbank-options {
+  animation: aos-qbank-soft-enter var(--aos-dur-fast) var(--aos-ease-paper) both;
+}
+
+@keyframes aos-qbank-soft-enter {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .aos-qbank-analysis-head {
