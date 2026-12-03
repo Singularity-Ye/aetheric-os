@@ -508,6 +508,59 @@ export function isShortPlainAnswer(question: Pick<QuestionItem, "q_type" | "answ
   return ans.length <= 24;
 }
 
+export type ChoicePracticeMode =
+  | "single_choice"
+  | "incomplete_spoiler"
+  | "composite_or_manual"
+  | "subjective";
+
+/**
+ * Determine how a bank question should be rendered and graded in interactive practice:
+ * - `incomplete_spoiler`: missing video frames / fewer than 2 real options (hide options until reveal to prevent spoilers)
+ * - `composite_or_manual`: multi-blank answers like `①A; ②C` or non-single-letter answers (prevent false auto-fail)
+ * - `single_choice`: standard single-key A-E choice auto-gradable on click
+ */
+export function getChoicePracticeMode(
+  question: Pick<QuestionItem, "q_type" | "options" | "answer" | "knowledge_tags">,
+): ChoicePracticeMode {
+  const entries = Object.entries(question.options ?? {});
+  if (question.q_type !== "choice" || entries.length === 0) return "subjective";
+
+  const hasPlaceholderOpt = entries.some(([, val]) => /(?:缺帧|缺选项|未念|待补)/.test(val));
+  const realOptCount = entries.filter(([, val]) => !/(?:缺帧|缺选项|未念|待补)/.test(val)).length;
+  const hasMissingTag = (question.knowledge_tags ?? []).some(t => /缺选项|缺帧/.test(t));
+  if (hasPlaceholderOpt || hasMissingTag || realOptCount < 2) {
+    return "incomplete_spoiler";
+  }
+
+  const ans = normalizeText(question.answer).toUpperCase();
+  const validKeys = new Set(entries.map(([k]) => normalizeText(k).toUpperCase()));
+  if (!ans || (/^[A-E]$/.test(ans) && validKeys.has(ans))) {
+    return "single_choice";
+  }
+  return "composite_or_manual";
+}
+
+/** Strip raw inline TeX wrappers such as `$40\\text{ Gb/s}$` for clean plain-text list titles. */
+export function formatPlainQuestionTitle(titleSummary: string): string {
+  const clean = normalizeText(titleSummary);
+  if (!clean || !clean.includes("$")) return clean;
+  return clean
+    .replace(/\$\$([\s\S]+?)\$\$/g, "$1")
+    .replace(/\$([^$\n]+?)\$/g, (_m, inner: string) =>
+      inner
+        .replace(/\\text\{([^{}]+)\}/g, "$1")
+        .replace(/\\mathrm\{([^{}]+)\}/g, "$1")
+        .replace(/\\times/g, "×")
+        .replace(/\\div/g, "÷")
+        .replace(/\\leq/g, "≤")
+        .replace(/\\geq/g, "≥")
+        .replace(/\\neq/g, "≠")
+        .replace(/\\rightarrow/g, "→")
+        .trim(),
+    );
+}
+
 /** Extract the primary `视频切片：...` lecture note basename/name if present in question analysis. */
 export function extractVideoSliceFromAnalysis(analysis?: string): string {
   const text = typeof analysis === "string" ? analysis : "";

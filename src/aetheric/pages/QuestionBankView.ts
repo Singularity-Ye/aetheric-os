@@ -5,6 +5,8 @@ import {
   collectQuestionBankFacets,
   computeQuestionBankStats,
   filterQuestionBankItems,
+  formatPlainQuestionTitle,
+  getChoicePracticeMode,
   getQuestionStatus,
   isChapterSectionBank,
   isShortPlainAnswer,
@@ -666,7 +668,7 @@ export class QuestionBankView {
 
         row.createDiv({
           cls: "aos-qbank-item-title",
-          text: item.title_summary,
+          text: formatPlainQuestionTitle(item.title_summary),
         });
 
         const subParts = [item.chapter, ...item.knowledge_tags.slice(0, 2)].filter(Boolean);
@@ -776,7 +778,8 @@ export class QuestionBankView {
       });
     }
 
-    panel.createEl("h3", { cls: "aos-qbank-detail-title", text: question.title_summary });
+    const detailTitleEl = panel.createEl("h3", { cls: "aos-qbank-detail-title" });
+    detailTitleEl.setText(formatPlainQuestionTitle(question.title_summary));
 
     const detailTags = question.knowledge_tags.filter(t => t !== question.subject);
     if (detailTags.length > 0) {
@@ -821,16 +824,33 @@ export class QuestionBankView {
       });
     }
 
-    // Interactive Options for choice questions
+    // Interactive Options for choice questions (with anti-spoiler & composite-answer guards)
     const optionEntries = Object.entries(question.options);
-    if (question.q_type === "choice" && optionEntries.length > 0) {
+    const practiceMode = getChoicePracticeMode(question);
+    const canAutoGrade = practiceMode === "single_choice";
+    if (practiceMode === "incomplete_spoiler" && !isRevealed) {
+      const noticeWrap = panel.createDiv({ cls: "aos-qbank-figure-placeholder" });
+      AosUI.badge(noticeWrap, {
+        label: "原题缺帧/缺干扰项，已切换防剧透自测模式（先自主推算再点下方「查看答案与解析」）",
+        icon: "eye-off",
+        tone: "info",
+      });
+    } else if (practiceMode === "composite_or_manual") {
+      const noticeWrap = panel.createDiv({ cls: "aos-qbank-figure-placeholder" });
+      AosUI.badge(noticeWrap, {
+        label: "多空/复合选择或特殊口径题：请结合题干自检，点「查看答案与解析」核对后手动标记过关或错题",
+        icon: "layers",
+        tone: "info",
+      });
+    }
+    if (question.q_type === "choice" && optionEntries.length > 0 && (practiceMode !== "incomplete_spoiler" || isRevealed)) {
       const optList = panel.createDiv({ cls: "aos-qbank-options" });
       for (const [key, val] of optionEntries) {
-        const isCorrectKey = Boolean(question.answer) && key.toUpperCase() === question.answer.toUpperCase();
+        const isCorrectKey = canAutoGrade && Boolean(question.answer) && key.toUpperCase() === question.answer.toUpperCase();
         const isLastChoice = record?.last_choice?.toUpperCase() === key.toUpperCase();
         let stateCls = "";
         if (isRevealed && isCorrectKey) stateCls = "is-correct";
-        else if (isRevealed && isLastChoice && !isCorrectKey) stateCls = "is-wrong";
+        else if (isRevealed && canAutoGrade && isLastChoice && !isCorrectKey) stateCls = "is-wrong";
         else if (isLastChoice) stateCls = "is-picked";
 
         const btn = optList.createEl("button", {
@@ -842,9 +862,13 @@ export class QuestionBankView {
         await MarkdownRenderer.render(this.app, val, bodyEl, "", currentComp);
         if (this.renderComponent !== currentComp) return;
 
-        btn.addEventListener("click", () => {
-          void this.handleChoicePick(question, key);
-        });
+        if (canAutoGrade) {
+          btn.addEventListener("click", () => {
+            void this.handleChoicePick(question, key);
+          });
+        } else {
+          btn.disabled = true;
+        }
       }
     }
 
@@ -905,7 +929,7 @@ export class QuestionBankView {
           tone: "success",
         });
       }
-      if (record?.last_choice) {
+      if (canAutoGrade && record?.last_choice) {
         const right = question.answer && record.last_choice.toUpperCase() === question.answer.toUpperCase();
         AosUI.badge(ansHead, {
           label: `你选了 ${record.last_choice}`,

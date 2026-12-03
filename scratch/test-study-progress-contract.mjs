@@ -769,5 +769,48 @@ assert.deepEqual(
 const qbSvcCheck = fs.readFileSync(new URL("../src/aetheric/services/QuestionBankService.ts", import.meta.url), "utf8");
 assert.ok(qbSvcCheck.includes("collectLinkedQuestionIds") && qbSvcCheck.includes("resolveEffectiveProgressRecord"));
 
+// 12. Anti-spoiler mode for incomplete options, composite-answer non-auto-fail guard & title TeX cleanup
+assert.equal(
+  qbPolicy.getChoicePracticeMode({
+    q_type: "choice",
+    options: { A: "(缺帧未念)", B: "(缺帧未念)", C: "(缺帧未念)", D: "2047" },
+    answer: "D",
+    knowledge_tags: ["TCP三次握手"],
+  }),
+  "incomplete_spoiler",
+);
+assert.equal(
+  qbPolicy.getChoicePracticeMode({
+    q_type: "choice",
+    options: { C: "端口号用于在通信中识别进程" },
+    answer: "C",
+    knowledge_tags: ["缺选项待补"],
+  }),
+  "incomplete_spoiler",
+);
+assert.equal(
+  qbPolicy.getChoicePracticeMode({
+    q_type: "choice",
+    options: { A: "SYN=1", B: "ACK=1", C: "FIN=1", D: "RST=1" },
+    answer: "①A; ②C",
+    knowledge_tags: ["TCP三次握手"],
+  }),
+  "composite_or_manual",
+);
+assert.equal(
+  qbPolicy.getChoicePracticeMode({
+    q_type: "choice",
+    options: { A: "SYN", B: "ACK", C: "FIN", D: "RST" },
+    answer: "C",
+    knowledge_tags: ["TCP三次握手"],
+  }),
+  "single_choice",
+);
+assert.equal(
+  qbPolicy.formatPlainQuestionTitle("TCP 在 $40\\text{ Gb/s}$ 的线路上传输数据"),
+  "TCP 在 40 Gb/s 的线路上传输数据",
+);
+assert.ok(qbViewSrc.includes("getChoicePracticeMode") && qbViewSrc.includes("incomplete_spoiler"));
+
 
 console.log("Study progress & schedule layout contract: all assertions passed");
